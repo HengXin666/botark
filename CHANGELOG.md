@@ -2,6 +2,11 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.3.0] - 2026-11-29
+
+### Added
+- **侧栏额度指示**: 左侧账号列表每行底部新增 2px 可用性细条, 按剩余额度五档着色, 低于 20% 显示百分比, 低于 5% 标不可用, 悬停显示今日与本月剩余及重置时间.
+
 ## [1.2.0] - 2026-11-29
 
 ### Added
