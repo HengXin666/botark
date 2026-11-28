@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ConnectionStatus } from '@adapters/types'
 import { FolderInput, Pin, PinOff, Palette, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { BotAvatar } from '@/components/ui/Avatar'
@@ -9,6 +9,14 @@ import { cn } from '@/lib/cn'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotActivity, ChatMessage } from '@/types'
 import { t } from '@/lib/i18n'
+import { loadQuotaSamples, subscribeQuotaSamples } from '@/lib/quotaUsageHistory'
+import { formatTokensShort, nextResetText, type QuotaSample } from '@shared/quotaUsage'
+import {
+  accountQuotaAvailability,
+  remainingPercent,
+  type AccountQuotaAvailability,
+  type QuotaAvailabilityBand
+} from '@shared/quotaAvailability'
 
 export type BotRowLayout = 'expanded' | 'pinned' | 'collapsed'
 
@@ -19,6 +27,62 @@ interface BotListItemProps {
   selected: boolean
   layout?: BotRowLayout
   onSelect: (botId: string) => void
+}
+
+let quotaSampleSnapshot: QuotaSample[] | null = null
+let quotaSampleUnsubscribe: (() => void) | null = null
+const quotaSampleListeners = new Set<() => void>()
+
+function getQuotaSampleSnapshot(): QuotaSample[] {
+  if (!quotaSampleSnapshot) quotaSampleSnapshot = loadQuotaSamples()
+  return quotaSampleSnapshot
+}
+
+function subscribeQuotaSampleSnapshot(listener: () => void): () => void {
+  quotaSampleListeners.add(listener)
+  if (!quotaSampleUnsubscribe) {
+    quotaSampleUnsubscribe = subscribeQuotaSamples((samples) => {
+      quotaSampleSnapshot = samples
+      for (const notify of quotaSampleListeners) notify()
+    })
+  }
+  return () => {
+    quotaSampleListeners.delete(listener)
+    if (quotaSampleListeners.size === 0 && quotaSampleUnsubscribe) {
+      quotaSampleUnsubscribe()
+      quotaSampleUnsubscribe = null
+    }
+  }
+}
+
+function useQuotaSampleSnapshot(): QuotaSample[] {
+  return useSyncExternalStore(subscribeQuotaSampleSnapshot, getQuotaSampleSnapshot, getQuotaSampleSnapshot)
+}
+
+const QUOTA_BAR_CLASS: Record<QuotaAvailabilityBand, string> = {
+  healthy: 'bg-status-online',
+  watch: 'bg-status-attention/55',
+  low: 'bg-status-attention',
+  critical: 'bg-status-error',
+  unavailable: 'bg-status-offline'
+}
+
+function percentText(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%'
+}
+
+function tokenText(sample: QuotaSample): string {
+  return formatTokensShort(sample.used) + ' / ' + formatTokensShort(sample.limit)
+}
+
+function quotaTooltip(quota: AccountQuotaAvailability): string {
+  const daily = quota.daily ? percentText(remainingPercent(quota.daily)) : '-'
+  const monthly = quota.monthly ? percentText(remainingPercent(quota.monthly)) : '-'
+  const lines = ['今日 ' + daily + ' · 本月 ' + monthly]
+  if (quota.daily) lines.push('今日 ' + tokenText(quota.daily) + ', ' + nextResetText(quota.daily))
+  if (quota.monthly) lines.push('本月 ' + tokenText(quota.monthly) + ', ' + nextResetText(quota.monthly))
+  return lines.join('\n')
 }
 
 function activityPhrase(activity: BotActivity | undefined): string {
@@ -85,11 +149,28 @@ export const BotListItem = memo(function BotListItem({
   const [gaze, setGaze] = useState<[number, number] | null>(null)
   const [pokeSignal, setPokeSignal] = useState(0)
   const rowRef = useRef<HTMLButtonElement>(null)
+  const quotaSamples = useQuotaSampleSnapshot()
+  const quota = useMemo(
+    () => accountQuotaAvailability(quotaSamples, bot.activeAccountId),
+    [quotaSamples, bot.activeAccountId]
+  )
 
   const preview = previewText(last, typing, activity)
   const live = Boolean(activityPhrase(activity))
   const isWorking = typing || live
   const timeLabel = !isWorking && last?.createdAt ? formatShortTime(last.createdAt) : ''
+  const quotaBadge =
+    quota && quota.remainingPct < 20 ? (
+      <span
+        className={cn(
+          'shrink-0 text-[10px] leading-3 font-medium tabular-nums',
+          quota.band === 'unavailable' ? 'text-ink-muted' : 'text-status-error'
+        )}
+      >
+        {percentText(quota.remainingPct)}
+        {quota.band === 'unavailable' ? ' 不可用' : ''}
+      </span>
+    ) : null
   // Only a bot created a moment ago rises into the list; startup stays still.
   const [fresh] = useState(() => Date.now() - bot.createdAt < 3000)
 
@@ -196,11 +277,14 @@ export const BotListItem = memo(function BotListItem({
         ) : (
           <span className="flex items-baseline justify-between gap-1.5">
             <span className="truncate text-[14px] leading-5 font-medium text-ink">{bot.name}</span>
-            {timeLabel && (
-              <span className="shrink-0 text-[11px] leading-4 text-ink-faint tabular-nums group-hover:opacity-0">
-                {timeLabel}
-              </span>
-            )}
+            <span className="flex shrink-0 items-baseline gap-1.5">
+              {quotaBadge}
+              {timeLabel && (
+                <span className="shrink-0 text-[11px] leading-4 text-ink-faint tabular-nums group-hover:opacity-0">
+                  {timeLabel}
+                </span>
+              )}
+            </span>
           </span>
         )}
         {preview ? (
@@ -243,7 +327,7 @@ export const BotListItem = memo(function BotListItem({
           selected ? 'bg-active' : 'hover:bg-hover'
         )
       : cn(
-          'flex min-h-[54px] w-full items-center gap-2.5 rounded-[11px] p-2 pr-3 text-left transition-colors duration-[120ms]',
+          'relative flex min-h-[54px] w-full items-center gap-2.5 rounded-[11px] p-2 pr-3 text-left transition-colors duration-[120ms]',
           selected ? 'bg-active' : 'hover:bg-hover',
           menuOpen && !selected && 'bg-hover'
         )
@@ -265,12 +349,21 @@ export const BotListItem = memo(function BotListItem({
           ref={rowRef}
           type="button"
           data-bot-row
-          title={isCollapsedRail ? bot.name : undefined}
+          title={isCollapsedRail ? bot.name : !isPinnedTile && quota ? quotaTooltip(quota) : undefined}
           onClick={handleSelect}
           aria-current={selected ? 'page' : undefined}
           className={cn(rowClass, 'focus-visible:outline-offset-[-2px]')}
         >
           {body}
+          {!isPinnedTile && quota && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-b-[11px]',
+                QUOTA_BAR_CLASS[quota.band]
+              )}
+            />
+          )}
         </button>
       )}
 
