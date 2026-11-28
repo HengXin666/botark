@@ -13,13 +13,13 @@ import type { CreateWebViewRequest, WebViewBounds, WebViewInfo } from '@shared/i
  * URL). Platform automation/protocol work will build on top of this.
  */
 
-const IDLE_HIBERNATE_MS = 90_000
-const MAX_WARM_DETACHED_VIEWS = 1
+const IDLE_HIBERNATE_MS = 30 * 60_000
+const MAX_WARM_VIEWS = 12 // Ten tabs plus two spare slots.
 
 interface ManagedView {
   info: Omit<WebViewInfo, 'attached'>
   view: WebContentsView
-  lastUsedAt: number
+  lastUsedSeq: number
   attachedOnce?: boolean
   idleTimer?: ReturnType<typeof setTimeout>
 }
@@ -78,6 +78,7 @@ function toRectangle(bounds: WebViewBounds): Rectangle {
 export class WebContentsViewManager {
   private readonly views = new Map<string, ManagedView>()
   private attachedId: string | null = null
+  private useSeq = 0
 
   constructor(private readonly window: BrowserWindow) {
     // A renderer reload must not leave a native view floating over the new page.
@@ -91,7 +92,7 @@ export class WebContentsViewManager {
     const viewId = webViewId(request.botId, request.accountId)
     const existing = this.views.get(viewId)
     if (existing) {
-      existing.lastUsedAt = Date.now()
+      this.touch(existing)
       if (request.url && isHttpUrl(request.url) && request.url !== existing.info.url) {
         existing.info.url = request.url
         if (!existing.view.webContents.isDestroyed()) {
@@ -135,7 +136,7 @@ export class WebContentsViewManager {
     const managed: ManagedView = {
       info: { viewId, botId: request.botId, accountId: request.accountId, partition, url: request.url ?? 'about:placeholder' },
       view,
-      lastUsedAt: Date.now()
+      lastUsedSeq: this.nextUseSeq()
     }
     this.views.set(viewId, managed)
     return this.describe(managed)
@@ -143,7 +144,7 @@ export class WebContentsViewManager {
 
   attach(viewId: string, bounds: WebViewBounds): WebViewInfo {
     const managed = this.require(viewId)
-    managed.lastUsedAt = Date.now()
+    this.touch(managed)
     managed.attachedOnce = true
     if (managed.idleTimer) {
       clearTimeout(managed.idleTimer)
@@ -155,6 +156,7 @@ export class WebContentsViewManager {
       this.attachedId = viewId
     }
     managed.view.setBounds(toRectangle(bounds))
+    this.trimWarmViews(viewId)
     return this.describe(managed)
   }
 
@@ -168,13 +170,13 @@ export class WebContentsViewManager {
     if (!managed || this.attachedId !== viewId) return
     this.window.contentView.removeChildView(managed.view)
     this.attachedId = null
-    managed.lastUsedAt = Date.now()
-    this.trimDetachedViews(keepViewId)
+    this.touch(managed)
     if (managed.idleTimer) clearTimeout(managed.idleTimer)
     managed.idleTimer = setTimeout(() => {
       if (this.attachedId === viewId) return
       this.destroy(viewId)
     }, IDLE_HIBERNATE_MS)
+    this.trimWarmViews(keepViewId)
   }
 
   detachAll(): void {
@@ -197,16 +199,32 @@ export class WebContentsViewManager {
   getView(viewId: string): WebContentsView | undefined {
     const managed = this.views.get(viewId)
     if (!managed) return undefined
-    managed.lastUsedAt = Date.now()
+    this.touch(managed)
     return managed.view
   }
 
-  /** Keep only the newest detached view warm; close older Chromium renderers. */
-  private trimDetachedViews(keepViewId?: string): void {
-    const detached = [...this.views.entries()]
-      .filter(([id, managed]) => id !== this.attachedId && id !== keepViewId && managed.attachedOnce)
-      .sort((left, right) => right[1].lastUsedAt - left[1].lastUsedAt)
-    for (const [viewId] of detached.slice(MAX_WARM_DETACHED_VIEWS)) this.destroy(viewId)
+  /** Keep the warm view count at the cap; close the least recently used detached renderers. */
+  private trimWarmViews(keepViewId?: string): void {
+    const warm = [...this.views.entries()].filter(([, managed]) => managed.attachedOnce)
+    let excess = warm.length - MAX_WARM_VIEWS
+    if (excess <= 0) return
+    const candidates = warm
+      .filter(([viewId]) => viewId !== this.attachedId && viewId !== keepViewId)
+      .sort((left, right) => left[1].lastUsedSeq - right[1].lastUsedSeq)
+    for (const [viewId] of candidates) {
+      if (excess <= 0) break
+      this.destroy(viewId)
+      excess -= 1
+    }
+  }
+
+  private nextUseSeq(): number {
+    this.useSeq += 1
+    return this.useSeq
+  }
+
+  private touch(managed: ManagedView): void {
+    managed.lastUsedSeq = this.nextUseSeq()
   }
 
 
