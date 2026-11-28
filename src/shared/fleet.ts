@@ -12,12 +12,16 @@ export const FLEET_DEFAULT_PREFIX = 'hkfz'
 export const FLEET_DEFAULT_DELAY = 25
 export const FLEET_DEFAULT_SHOW_RATE = 0.25
 export const STALE_AFTER_S = 900
+export const FLEET_DEFAULT_TIER: FleetTier = 'pro2'
+
+export type FleetTier = 'pro1' | 'pro2'
 
 export interface FleetPlanRequest {
   target_pro2?: number
   add?: number
   inviter_count?: number
   show_rate?: number
+  tier?: FleetTier
   refresh?: boolean
 }
 
@@ -77,8 +81,11 @@ export interface FleetPlan {
   fuel_needed: number | null
   fuel_count: number | null
   target_pro2: number | null
+  target_pro1: number | null
   target_gap: number | null
   derived_target_pro2: number | null
+  derived_target_pro1: number | null
+  tier: FleetTier | null
   inviter_have: number | null
   no_expansion: boolean
   inviter_count: number | null
@@ -123,6 +130,7 @@ export interface FleetStatus {
   job_id: string
   running: boolean
   dry_run: boolean
+  tier: FleetTier | null
   stage: string
   stages: FleetStage[]
   summary: Record<string, unknown>
@@ -133,6 +141,7 @@ export interface FleetRunRequest {
   add?: number
   target_pro2?: number
   inviter_count?: number
+  tier?: FleetTier
   register_count?: number
   fuel_per_inviter?: number
   prefix?: string
@@ -147,6 +156,7 @@ export interface FleetRunReply {
   job_id: string
   running: boolean
   dry_run: boolean
+  tier: FleetTier | null
   stages: FleetStage[]
   error: string
   already_running: boolean
@@ -179,6 +189,11 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
+}
+
+function parseTier(value: unknown): FleetTier | null {
+  const text = asText(value).toLowerCase()
+  return text === 'pro1' || text === 'pro2' ? text : null
 }
 
 function parseInviters(raw: unknown): FleetInviter[] {
@@ -289,8 +304,11 @@ export function parseFleetPlan(raw: unknown, status = 200): FleetPlan {
     fuel_needed: asNumber(doc.fuel_needed),
     fuel_count: asNumber(doc.fuel_count),
     target_pro2: asNumber(doc.target_pro2),
+    target_pro1: asNumber(doc.target_pro1),
     target_gap: asNumber(doc.target_gap) ?? asNumber(doc.pro2_gap),
     derived_target_pro2: asNumber(doc.derived_target_pro2),
+    derived_target_pro1: asNumber(doc.derived_target_pro1),
+    tier: parseTier(doc.tier),
     inviter_have: asNumber(doc.inviter_have),
     no_expansion: asBool(doc.no_expansion),
     inviter_count: asNumber(doc.inviter_count),
@@ -370,6 +388,7 @@ export function parseFleetStatus(raw: unknown, status = 200): FleetStatus {
     job_id: asText(doc.job_id),
     running: asBool(doc.running),
     dry_run: asBool(doc.dry_run),
+    tier: parseTier(doc.tier),
     stage: asText(doc.stage),
     stages: parseFleetStages(doc.stages),
     summary: asRecord(doc.summary),
@@ -386,6 +405,7 @@ export function parseFleetRunReply(raw: unknown, status = 200): FleetRunReply {
     job_id: asText(doc.job_id),
     running: asBool(doc.running),
     dry_run: asBool(doc.dry_run),
+    tier: parseTier(doc.tier),
     stages: parseFleetStages(doc.stages),
     error: errorText(doc, status),
     already_running: already
@@ -408,6 +428,7 @@ export function fleetPlanQuery(request: FleetPlanRequest): string {
   if (typeof request.show_rate === 'number' && Number.isFinite(request.show_rate)) {
     params.set('show_rate', String(request.show_rate))
   }
+  if (request.tier === 'pro1' || request.tier === 'pro2') params.set('tier', request.tier)
   if (request.refresh === true) params.set('refresh', '1')
   return params.toString()
 }

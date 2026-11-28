@@ -6,6 +6,7 @@ import { useBotStore } from '@/store/botStore'
 import { loadMirrorSettings, mirrorWorkspaceToVps, saveMirrorSettings } from '@/lib/remoteMirror'
 import {
   FLEET_DEFAULT_DELAY,
+  FLEET_DEFAULT_TIER,
   FLEET_MAX_ADD,
   FLEET_MAX_DELAY,
   FLEET_MIN_ADD,
@@ -23,6 +24,7 @@ import {
   type FleetRunRequest,
   type FleetStage,
   type FleetStatus,
+  type FleetTier,
   type WorkspaceDiff
 } from '@shared/fleet'
 import type { HarkMirrorCounts } from '@shared/ipc'
@@ -134,7 +136,18 @@ export interface RunRequestInput {
   plan: FleetPlan | null
   planAddAware: boolean
   dryRun: boolean
+  tier?: FleetTier
 }
+
+export interface FleetTierOption {
+  value: FleetTier
+  label: string
+}
+
+export const FLEET_TIER_OPTIONS: FleetTierOption[] = [
+  { value: 'pro2', label: 'Pro2 16M' },
+  { value: 'pro1', label: 'Pro1 8M' }
+]
 
 /**
  * Build the run payload from the two settings the panel keeps. An instance that
@@ -143,6 +156,9 @@ export interface RunRequestInput {
  */
 export function buildRunRequest(input: RunRequestInput): FleetRunRequest {
   const add = clampAdd(input.add)
+  if ((input.tier ?? FLEET_DEFAULT_TIER) === 'pro1') {
+    return { add, tier: 'pro1', delay: clampDelay(input.delay), dry_run: input.dryRun }
+  }
   const request: FleetRunRequest = { delay: clampDelay(input.delay), dry_run: input.dryRun }
   if (input.planAddAware) {
     request.add = add
@@ -156,12 +172,17 @@ export function buildRunRequest(input: RunRequestInput): FleetRunRequest {
 }
 
 /**
- * Target Pro2 count after adding this many accounts. A plan that already
- * answered the add field reports the target it derived, so adding again would
- * count the same accounts twice. Otherwise the target is the current pool count
- * plus the delta, never the echoed default target.
+ * Target count after adding this many accounts. A plan that already answered the
+ * add field reports the target it derived, so adding again would count the same
+ * accounts twice. Otherwise the target is the current pool count plus the delta,
+ * never the echoed default target. Pro1 targets read their own derived field.
  */
-export function targetAfterAdd(plan: FleetPlan | null, add: number): number {
+export function targetAfterAdd(plan: FleetPlan | null, add: number, tier: FleetTier = FLEET_DEFAULT_TIER): number {
+  if (tier === 'pro1') {
+    const base = plan?.pro1_count ?? 0
+    if (typeof plan?.derived_target_pro1 === 'number') return plan.derived_target_pro1
+    return Math.max(0, Math.trunc(base + add))
+  }
   const base = plan?.pro2_count ?? 0
   if (typeof plan?.derived_target_pro2 === 'number') return plan.derived_target_pro2
   return Math.max(1, Math.trunc(base + add))
@@ -183,10 +204,21 @@ export function clampDelay(value: number): number {
 
 /**
  * One readonly line saying what this click will do: where the Pro2 count stands
- * and how many accounts the gateway would register.
+ * and how many accounts the gateway would register. A pro1 click registers the
+ * accounts directly, so its line names the 8M count and the estimated minutes.
  */
-export function expansionSummary(plan: FleetPlan | null, add: number): string {
+export function expansionSummary(
+  plan: FleetPlan | null,
+  add: number,
+  tier: FleetTier = FLEET_DEFAULT_TIER,
+  delay: number = FLEET_DEFAULT_DELAY
+): string {
   if (!plan) return '还没读到网关计划, 点一次就能看到本次会注册几个号'
+  if (tier === 'pro1') {
+    const register = plan.register_count ?? clampAdd(add)
+    const minutes = Math.max(1, Math.ceil((register * clampDelay(delay)) / 60))
+    return '直接注册 ' + register + ' 个 8M 账号, 预计 ' + minutes + ' 分钟'
+  }
   const now = plan.pro2_count ?? 0
   const target = targetAfterAdd(plan, add)
   const register = plan.register_count
@@ -278,6 +310,14 @@ export function tierSourceNotice(plan: FleetPlan): string | null {
 /** Compact one-line summary for the plan block. */
 export function planHeadline(plan: FleetPlan): string {
   const parts: string[] = []
+  if (plan.tier === 'pro1') {
+    if (plan.register_count === 0) parts.push('注册 0 (本次不需扩号)')
+    else if (plan.register_count !== null) parts.push('注册 ' + plan.register_count)
+    const target = plan.derived_target_pro1 ?? plan.target_pro1
+    if (target !== null) parts.push('目标 Pro1 ' + target)
+    if (plan.skip_count !== null && plan.skip_count > 0) parts.push('池内免费档 ' + plan.skip_count)
+    return parts.join(' / ')
+  }
   if (plan.register_count === 0) parts.push('注册 0 (网关会跳过注册段)')
   else if (plan.register_count !== null) parts.push('注册 ' + plan.register_count)
   if (plan.fuel_count !== null) parts.push('燃料号 ' + plan.fuel_count)
@@ -285,4 +325,14 @@ export function planHeadline(plan: FleetPlan): string {
   if (plan.inviter_gap !== null) parts.push('邀请人缺口 ' + plan.inviter_gap)
   if (plan.skip_count !== null && plan.skip_count > 0) parts.push('池内免费档 ' + plan.skip_count)
   return parts.join(' / ')
+}
+
+/** One line naming what a pro1 job registered, null for a pro2 job. */
+export function pro1RunSummary(status: FleetStatus): string | null {
+  if (status.tier !== 'pro1') return null
+  const register = status.stages.find((stage) => stage.name === 'register' || stage.stage === 'register')
+  if (!register) return null
+  if (status.running) return '正在直接注册 Pro1 账号, 已完成 ' + (register.success ?? 0)
+  if (status.dry_run) return '预演: 将直接注册 ' + (register.total ?? register.success ?? 0) + ' 个 Pro1 账号'
+  return '已注册 ' + (register.success ?? 0) + ' 个 Pro1'
 }

@@ -14,15 +14,18 @@ import {
 import { Button } from '@/components/ui/Button'
 import {
   FLEET_DEFAULT_DELAY,
+  FLEET_DEFAULT_TIER,
   FLEET_MAX_ADD,
   FLEET_MAX_DELAY,
   FLEET_MIN_ADD,
   FLEET_MIN_DELAY,
   type FleetPlan,
   type FleetPlanRequest,
-  type FleetStatus
+  type FleetStatus,
+  type FleetTier
 } from '@shared/fleet'
 import {
+  FLEET_TIER_OPTIONS,
   buildRunRequest,
   clampAdd,
   clampDelay,
@@ -31,6 +34,8 @@ import {
   loadFleetPlan,
   loadFleetStatus,
   localSnapshot,
+  planHeadline,
+  pro1RunSummary,
   startFleetJob,
   syncLocalToVps,
   targetAfterAdd,
@@ -44,15 +49,20 @@ const ONE_CLICK_TIMEOUT_MS = 45 * 60 * 1000
 const LIST_LIMIT = 8
 /** True when the plan answered the add field instead of a plain target. */
 function planReadsAdd(plan: FleetPlan): boolean {
-  return typeof plan.derived_target_pro2 === 'number'
+  return typeof plan.derived_target_pro2 === 'number' || typeof plan.derived_target_pro1 === 'number'
 }
 
 /**
  * Plan request for an instance that does not read add: the target and inviter
  * count are spelled out so the add value still moves the pool forward.
  */
-function planRequestFrom(plan: FleetPlan | null, add: number, refresh = false): FleetPlanRequest {
-  const request: FleetPlanRequest = { target_pro2: targetAfterAdd(plan, add) }
+function planRequestFrom(
+  plan: FleetPlan | null,
+  add: number,
+  refresh = false,
+  tier: FleetTier = FLEET_DEFAULT_TIER
+): FleetPlanRequest {
+  const request: FleetPlanRequest = { target_pro2: targetAfterAdd(plan, add, tier), tier }
   const have = plan?.inviter_have
   if (have !== null && have !== undefined) request.inviter_count = Math.max(1, Math.trunc(have + add))
   if (refresh) request.refresh = true
@@ -71,9 +81,10 @@ const ONECLICK_STEP_LABEL: Record<string, string> = {
 interface PanelConfig {
   add: number
   delay: number
+  tier: FleetTier
 }
 
-const DEFAULT_CONFIG: PanelConfig = { add: FLEET_MIN_ADD, delay: FLEET_DEFAULT_DELAY }
+const DEFAULT_CONFIG: PanelConfig = { add: FLEET_MIN_ADD, delay: FLEET_DEFAULT_DELAY, tier: FLEET_DEFAULT_TIER }
 
 function toInt(value: string, fallback: number): number {
   const parsed = Number.parseInt(value, 10)
@@ -146,10 +157,11 @@ export function FleetExpansion() {
     setTrace([])
     setBusy('oneclick')
     const add = clampAdd(config.add)
+    const tier = config.tier
     void runOneClick(
       {
-        plan: planAddAware ? { add } : plan ? planRequestFrom(plan, add) : { add },
-        run: buildRunRequest({ add, delay: clampDelay(config.delay), plan, planAddAware, dryRun: false }),
+        plan: planAddAware ? { add, tier } : plan ? planRequestFrom(plan, add, false, tier) : { add, tier },
+        run: buildRunRequest({ add, delay: clampDelay(config.delay), plan, planAddAware, dryRun: false, tier }),
         pollMs: POLL_MS,
         jobTimeoutMs: ONE_CLICK_TIMEOUT_MS
       },
@@ -165,12 +177,13 @@ export function FleetExpansion() {
 
   const fetchPlan = async (refresh = false): Promise<FleetPlan> => {
     const add = clampAdd(config.add)
+    const tier = config.tier
     let aware = planAddAware
-    let next = await loadFleetPlan(aware ? { add, refresh } : planRequestFrom(plan, add, refresh))
+    let next = await loadFleetPlan(aware ? { add, tier, refresh } : planRequestFrom(plan, add, refresh, tier))
     if (aware && !planReadsAdd(next)) {
       aware = false
       setPlanAddAware(false)
-      next = await loadFleetPlan(planRequestFrom(next, add, refresh))
+      next = await loadFleetPlan(planRequestFrom(next, add, refresh, tier))
     }
     setPlan(next)
     if (!next.ok) setError(next.error || '网关 plan 未返回 ok')
@@ -222,7 +235,8 @@ export function FleetExpansion() {
         delay: clampDelay(config.delay),
         plan: planned,
         planAddAware,
-        dryRun
+        dryRun,
+        tier: config.tier
       })
       push('提交 ' + (dryRun ? '预演' : '扩容') + ' 作业: ' + JSON.stringify(request))
       const reply = await startFleetJob(request)
@@ -238,6 +252,7 @@ export function FleetExpansion() {
         job_id: reply.job_id,
         running: reply.running,
         dry_run: reply.dry_run,
+        tier: reply.tier,
         stage: reply.stages[0]?.stage ?? '',
         stages: reply.stages,
         summary: {},
@@ -292,21 +307,44 @@ export function FleetExpansion() {
     }
   })()
 
+  const pro1Line = status ? pro1RunSummary(status) : null
+
   return (
     <div className="rounded-2xl border border-line bg-surface p-4 shadow-soft">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
           <span className="text-[13px] font-medium text-ink">Hark 号池一键扩容</span>
           <p className="mt-0.5 text-[11px] text-ink-secondary">
-            填两个数就行: 要新增几个 Pro2, 和每个号之间等几秒. 其余参数由网关按号池现状算.
+            填两个数就行: 要新增几个 {config.tier === 'pro1' ? 'Pro1' : 'Pro2'}, 和每个号之间等几秒. 其余参数由网关按号池现状算.
           </p>
         </div>
         <span className="text-[11px] text-ink-muted">本地 Hark bot {localCount}</span>
       </div>
 
+      <div className="mb-3 flex flex-col gap-1">
+        <span className="text-[11px] text-ink-muted">目标档位</span>
+        <div className="inline-flex w-fit rounded-lg border border-line bg-canvas p-0.5">
+          {FLEET_TIER_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => patch({ tier: option.value })}
+              className={
+                'rounded-md px-3 py-1 text-[11px] transition-colors ' +
+                (config.tier === option.value
+                  ? 'bg-surface font-medium text-ink shadow-sm'
+                  : 'text-ink-muted hover:text-ink')
+              }
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Field
-          label="新增 Pro2 数量"
+          label={config.tier === 'pro1' ? '新增数量' : '新增 Pro2 数量'}
           value={String(config.add)}
           hint={'范围 ' + FLEET_MIN_ADD + '..' + FLEET_MAX_ADD}
           onChange={(next) => patch({ add: toInt(next, FLEET_MIN_ADD) })}
@@ -319,7 +357,9 @@ export function FleetExpansion() {
         />
       </div>
 
-      <p className="mt-2 text-[11px] text-ink-secondary">{expansionSummary(plan, clampAdd(config.add))}</p>
+      <p className="mt-2 text-[11px] text-ink-secondary">
+        {expansionSummary(plan, clampAdd(config.add), config.tier, config.delay)}
+      </p>
 
       {oneClick && (
         <div
@@ -377,9 +417,23 @@ export function FleetExpansion() {
         </Button>
       </div>
 
-      {plan && <FleetPlanBlock plan={plan} />}
+      {plan && config.tier === 'pro1' && (
+        <div className="mt-3 rounded-lg border border-line bg-canvas p-2.5">
+          <div className="text-[11px] text-ink">{planHeadline(plan) || '计划暂无数字'}</div>
+          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px] text-ink-muted sm:grid-cols-4">
+            <span>池账号 {plan.pool_accounts ?? '-'}</span>
+            <span>Pro1 {plan.pro1_count ?? '-'}</span>
+            <span>注册数 {plan.register_count ?? '-'}</span>
+            <span>目标 Pro1 {plan.derived_target_pro1 ?? plan.target_pro1 ?? '-'}</span>
+          </div>
+        </div>
+      )}
+
+      {plan && config.tier === 'pro2' && <FleetPlanBlock plan={plan} />}
 
       {status && <FleetStatusBlock status={status} />}
+
+      {pro1Line && <p className="mt-2 text-[11px] text-ink">{pro1Line}</p>}
 
       {diff && <FleetDiffBlock diff={diff} />}
 

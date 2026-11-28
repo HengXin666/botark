@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FLEET_TIER_OPTIONS,
   buildRunRequest,
   clampAdd,
   clampDelay,
   expansionSummary,
   targetAfterAdd,
   planHeadline,
+  pro1RunSummary,
   mirrorIsOld,
   registerChannelView,
   stageTierText,
   tierSourceNotice,
   unmaterializedBots
 } from './fleetPanel'
-import { parseFleetPlan, parseFleetRunReply, fleetPlanQuery } from '@shared/fleet'
+import { parseFleetPlan, parseFleetRunReply, parseFleetStatus, fleetPlanQuery } from '@shared/fleet'
 
 const plan = (registerCount: number | null) =>
   parseFleetPlan({ ok: true, target_pro2: 17, register_count: registerCount, fuel_count: 35 }, 200)
@@ -379,5 +381,106 @@ describe('plan request carries add', () => {
     expect(query).toContain('target_pro2=21')
     expect(query).toContain('inviter_count=5')
     expect(query).not.toContain('add=')
+  })
+
+  it('passes the selected tier in the plan query', () => {
+    expect(fleetPlanQuery({ add: 2, tier: 'pro1' })).toBe('add=2&tier=pro1')
+    expect(fleetPlanQuery({ add: 2, tier: 'pro2' })).toBe('add=2&tier=pro2')
+    expect(fleetPlanQuery({ add: 2 })).toBe('add=2')
+  })
+})
+
+describe('tier selection', () => {
+  it('offers Pro2 first and Pro1 second with the default on Pro2', () => {
+    expect(FLEET_TIER_OPTIONS.map((option) => option.label)).toEqual(['Pro2 16M', 'Pro1 8M'])
+    expect(FLEET_TIER_OPTIONS[0]?.value).toBe('pro2')
+  })
+
+  it('builds a pro1 run payload with add and tier only', () => {
+    const request = buildRunRequest({ add: 2, delay: 25, plan: null, planAddAware: true, dryRun: false, tier: 'pro1' })
+    expect(request).toEqual({ add: 2, tier: 'pro1', delay: 25, dry_run: false })
+    expect('target_pro2' in request).toBe(false)
+    expect('inviter_count' in request).toBe(false)
+  })
+
+  it('keeps the pro2 payload unchanged when no tier is passed', () => {
+    const request = buildRunRequest({ add: 3, delay: 40, plan: null, planAddAware: true, dryRun: true })
+    expect(request).toEqual({ add: 3, delay: 40, dry_run: true })
+  })
+})
+
+describe('pro1 plan derivation', () => {
+  const pro1Plan = () =>
+    parseFleetPlan(
+      { ok: true, tier: 'pro1', pro1_count: 91, pro2_count: 18, derived_target_pro1: 93, target_pro1: 93, register_count: 2, inviter_count: 0, inviter_gap: 0, new_inviers_needed: 0, fuel_count: 0, expected_pro2: 0, skip_count: 2 },
+      200
+    )
+
+  it('reads the pro1 tier and its derived target', () => {
+    const plan = pro1Plan()
+    expect(plan.tier).toBe('pro1')
+    expect(plan.derived_target_pro1).toBe(93)
+    expect(plan.register_count).toBe(2)
+    expect(plan.inviter_gap).toBe(0)
+    expect(targetAfterAdd(plan, 2, 'pro1')).toBe(93)
+  })
+
+  it('summarizes a pro1 click as direct 8M registration with minutes', () => {
+    const line = expansionSummary(pro1Plan(), 2, 'pro1', 25)
+    expect(line).toBe('直接注册 2 个 8M 账号, 预计 1 分钟')
+    expect(line).not.toContain('Pro2')
+    expect(line).not.toContain('邀请')
+  })
+
+  it('headlines a pro1 plan without inviter or fuel rows', () => {
+    const line = planHeadline(pro1Plan())
+    expect(line).toContain('注册 2')
+    expect(line).toContain('目标 Pro1 93')
+    expect(line).not.toContain('燃料号')
+    expect(line).not.toContain('邀请人缺口')
+  })
+
+  it('keeps the pro2 plan derivation and wording', () => {
+    const plan = parseFleetPlan(
+      {
+        ok: true,
+        tier: 'pro2',
+        pro2_count: 16,
+        derived_target_pro2: 18,
+        register_count: 35,
+        fuel_count: 35,
+        expected_pro2: 2,
+        inviter_gap: 2
+      },
+      200
+    )
+    expect(plan.tier).toBe('pro2')
+    expect(targetAfterAdd(plan, 2, 'pro2')).toBe(18)
+    expect(expansionSummary(plan, 2, 'pro2')).toContain('当前 Pro2 16 -> 目标 18')
+    expect(expansionSummary(plan, 2, 'pro2')).toContain('本次将注册 35 个号')
+    const line = planHeadline(plan)
+    expect(line).toContain('燃料号 35')
+    expect(line).toContain('预计 Pro2 2')
+    expect(line).toContain('邀请人缺口 2')
+  })
+})
+
+describe('pro1 run summary', () => {
+  const status = (tier: 'pro1' | 'pro2', running: boolean, dryRun: boolean, success: number, total: number) =>
+    parseFleetStatus(
+      { ok: true, job_id: 'j1', running, dry_run: dryRun, tier, stages: [{ name: 'register', status: 'ok', success, failed: 0, total }] },
+      200
+    )
+
+  it('names the registered pro1 count after a finished job', () => {
+    expect(pro1RunSummary(status('pro1', false, false, 2, 2))).toBe('已注册 2 个 Pro1')
+  })
+
+  it('names the planned pro1 count on a dry run', () => {
+    expect(pro1RunSummary(status('pro1', false, true, 0, 2))).toBe('预演: 将直接注册 2 个 Pro1 账号')
+  })
+
+  it('stays silent for a pro2 job', () => {
+    expect(pro1RunSummary(status('pro2', false, false, 17, 17))).toBeNull()
   })
 })

@@ -98,6 +98,7 @@ export function fleetRunBody(request: FleetRunRequest): Record<string, unknown> 
     delay: numberOrZero(request.delay),
     dry_run: request.dry_run === true
   }
+  if (request.tier === 'pro1' || request.tier === 'pro2') body.tier = request.tier
   if (typeof request.inviter_count === 'number' && Number.isFinite(request.inviter_count)) {
     body.inviter_count = Math.max(0, Math.trunc(request.inviter_count))
   }
