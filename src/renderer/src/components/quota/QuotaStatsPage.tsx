@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn'
 import { collectAndRecordQuotaUsage } from '@/lib/quotaUsageCollector'
 import { useBotStore } from '@/store/botStore'
 import { clearQuotaSamples, loadQuotaSamples, useQuotaSamples } from '@/lib/quotaUsageHistory'
+import { formatTokensShort, quotaState, type QuotaSample } from '@shared/quotaUsage'
 import {
   buildQuotaAccountDimensions,
   buildQuotaDailySeries,
@@ -22,15 +23,58 @@ import { QuotaTokenHeatmapView } from './QuotaTokenHeatmap'
 import { QuotaTokenLineChart } from './QuotaTokenLineChart'
 
 const RANGE_OPTIONS = [7, 14, 30] as const
-const tokenNumber = new Intl.NumberFormat('zh-CN')
 
 function formatTokens(value: number): string {
-  return tokenNumber.format(Math.max(0, Math.round(value)))
+  return formatTokensShort(value)
 }
 
 function formatReset(timestamp: number | null): string {
   if (!timestamp) return '所有账号合计'
   return '重置于 ' + new Date(timestamp).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+}
+
+const QUOTA_CACHE_KEY = 'bothub:quota-page-cache:v1'
+
+interface QuotaPageCache {
+  at: number
+  samples: QuotaSample[]
+}
+
+function readQuotaPageCache(): QuotaPageCache | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(QUOTA_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<QuotaPageCache>
+    if (!parsed || !Number.isFinite(parsed.at) || !Array.isArray(parsed.samples)) return null
+    return { at: parsed.at as number, samples: parsed.samples as QuotaSample[] }
+  } catch {
+    return null
+  }
+}
+
+function writeQuotaPageCache(samples: QuotaSample[], at: number): QuotaPageCache {
+  const cache = { at, samples }
+  try {
+    window.localStorage.setItem(QUOTA_CACHE_KEY, JSON.stringify(cache))
+  } catch {
+    return cache
+  }
+  return cache
+}
+
+function cacheClock(at: number): string {
+  return new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+}
+
+function latestSampleMap(samples: QuotaSample[]): Map<string, QuotaSample> {
+  const latest = new Map<string, QuotaSample>()
+  for (const sample of samples) {
+    const key = sample.accountId + '\u0000' + sample.metricKey
+    const previous = latest.get(key)
+    if (!previous || sample.capturedAt >= previous.capturedAt) latest.set(key, sample)
+  }
+  return latest
 }
 
 function SummaryCard({
@@ -71,6 +115,8 @@ export function QuotaStatsPage({
   const [filter, setFilter] = useState<QuotaDashboardFilter>({ channelId: 'all', groupId: 'all' })
   const [collecting, setCollecting] = useState(false)
   const [message, setMessage] = useState<string>()
+  const [cache, setCache] = useState<QuotaPageCache | null>(readQuotaPageCache)
+  const displaySamples = samples.length > 0 ? samples : cache?.samples ?? []
 
   const close = useCallback(() => {
     if (onClose) {
@@ -99,6 +145,7 @@ export function QuotaStatsPage({
               .filter(Boolean)
               .join('，')
       )
+      if (report.samples.length > 0) setCache(writeQuotaPageCache(loadQuotaSamples(), Date.now()))
     } catch {
       setMessage('额度读取失败，请稍后重试')
     } finally {
@@ -118,17 +165,38 @@ export function QuotaStatsPage({
     return Object.fromEntries(Object.entries(accounts).filter(([accountId]) => allowed.has(accountId)))
   }, [accounts, filteredDimensions])
   const dailySeries = useMemo(
-    () => buildQuotaDailySeries(samples, dimensions, { days, filter }),
-    [samples, dimensions, days, filter]
+    () => buildQuotaDailySeries(displaySamples, dimensions, { days, filter }),
+    [displaySamples, dimensions, days, filter]
   )
   const heatmap = useMemo(
-    () => buildQuotaTokenHeatmap(samples, dimensions, { weeks: 53, filter }),
-    [samples, dimensions, filter]
+    () => buildQuotaTokenHeatmap(displaySamples, dimensions, { weeks: 53, filter }),
+    [displaySamples, dimensions, filter]
   )
   const summary = useMemo(
-    () => buildQuotaTokenSummary(samples, filteredDimensions, accounts),
-    [samples, filteredDimensions, accounts]
+    () => buildQuotaTokenSummary(displaySamples, filteredDimensions, accounts),
+    [displaySamples, filteredDimensions, accounts]
   )
+  const stateCounts = useMemo(() => {
+    const latest = latestSampleMap(displaySamples)
+    let month = 0
+    let day = 0
+    let ok = 0
+    for (const account of Object.values(filteredAccounts)) {
+      if (account.platformId !== 'hark') continue
+      const daily = latest.get(account.id + '\u0000hark-daily')
+      const pool = latest.get(account.id + '\u0000hark-pool')
+      const state = quotaState({
+        dailyUsed: daily?.used,
+        dailyLimit: daily?.limit,
+        poolUsed: pool?.used,
+        poolLimit: pool?.limit
+      })
+      if (state === 'month_exhausted') month += 1
+      else if (state === 'day_exhausted') day += 1
+      else ok += 1
+    }
+    return { month, day, ok }
+  }, [displaySamples, filteredAccounts])
   const activeChannel = filterOptions.channels.find((item) => item.id === filter.channelId)?.label ?? '全部渠道'
   const activeGroup = filterOptions.groups.find((item) => item.id === filter.groupId)?.label ?? '全部分组'
   const filterLabel = activeChannel + ' · ' + activeGroup
@@ -136,6 +204,12 @@ export function QuotaStatsPage({
   const clear = () => {
     if (!window.confirm('清空本机保存的额度采样历史？')) return
     clearQuotaSamples()
+    try {
+      window.localStorage.removeItem(QUOTA_CACHE_KEY)
+    } catch {
+      /* cache removal is best effort */
+    }
+    setCache(null)
     setMessage('已清空本机额度历史')
   }
 
@@ -146,7 +220,14 @@ export function QuotaStatsPage({
           <ArrowLeft />
         </IconButton>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[15px] font-semibold tracking-tight text-ink">额度统计</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="truncate text-[15px] font-semibold tracking-tight text-ink">额度统计</h1>
+            {cache && (
+              <span className="shrink-0 rounded-full bg-hover px-1.5 py-0.5 text-[10px] tabular-nums text-ink-muted">
+                缓存于 {cacheClock(cache.at)}
+              </span>
+            )}
+          </div>
           <p className="truncate text-[11px] text-ink-muted">按渠道 + 分组聚合 · 精确 token 花费</p>
         </div>
         <div className="hidden items-center gap-0.5 rounded-full bg-hover p-0.5 sm:flex">
@@ -190,6 +271,21 @@ export function QuotaStatsPage({
             ))}
           </div>
 
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl border border-line bg-surface px-4 py-2.5 text-[11.5px] text-ink-secondary">
+            <span className="flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-status-error" />
+              月耗尽 <span className="tabular-nums font-semibold text-ink">{stateCounts.month}</span> 个
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-status-attention" />
+              今日耗尽 <span className="tabular-nums font-semibold text-ink">{stateCounts.day}</span> 个
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-ink-muted" />
+              正常 <span className="tabular-nums font-semibold text-ink">{stateCounts.ok}</span> 个
+            </span>
+          </div>
+
           <QuotaFilters
             channels={filterOptions.channels}
             groups={filterOptions.groups}
@@ -226,9 +322,9 @@ export function QuotaStatsPage({
 
           <QuotaTokenHeatmapView heatmap={heatmap} />
 
-          <QuotaAccountTable accounts={filteredAccounts} samples={samples} />
+          <QuotaAccountTable accounts={filteredAccounts} samples={displaySamples} />
 
-          {samples.length === 0 && (
+          {displaySamples.length === 0 && (
             <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line px-5 py-12 text-center">
               <span className="grid size-12 place-items-center rounded-2xl bg-hover text-ink-secondary"><BarChart3 className="size-6" /></span>
               <div>

@@ -381,3 +381,59 @@ export function quotaValueLabel(sample: Pick<QuotaSample, 'used' | 'limit' | 'un
   if (sample.limit <= 0) return String(Math.round(sample.used))
   return Math.round(sample.used).toLocaleString() + ' / ' + Math.round(sample.limit).toLocaleString()
 }
+
+function trimShortNumber(value: number): string {
+  return value.toFixed(2).replace(/\.?0+$/, '')
+}
+
+/** Format a token count with K/M units. */
+export function formatTokensShort(value: number): string {
+  const amount = Number.isFinite(value) ? Math.max(0, value) : 0
+  if (amount >= 1_000_000) return trimShortNumber(amount / 1_000_000) + 'M'
+  if (amount >= 1_000) return trimShortNumber(amount / 1_000) + 'K'
+  return String(Math.round(amount))
+}
+
+export type QuotaState = 'month_exhausted' | 'day_exhausted' | 'ok'
+
+export interface QuotaStateSample {
+  dailyUsed?: number
+  dailyLimit?: number
+  poolUsed?: number
+  poolLimit?: number
+}
+
+function windowExhausted(used: number | undefined, limit: number | undefined): boolean {
+  if (!isFiniteNumber(used) || !isFiniteNumber(limit) || limit <= 0) return false
+  return used >= limit
+}
+
+/** Grade the daily and pool meters into one quota state. */
+export function quotaState(sample: QuotaStateSample): QuotaState {
+  if (windowExhausted(sample.poolUsed, sample.poolLimit)) return 'month_exhausted'
+  if (windowExhausted(sample.dailyUsed, sample.dailyLimit)) return 'day_exhausted'
+  return 'ok'
+}
+
+function padClock(value: number): string {
+  return value < 10 ? '0' + value : String(value)
+}
+
+/** Describe when a quota window resets relative to now. */
+export function nextResetText(sample: Pick<QuotaSample, 'periodEnd'>, now = Date.now()): string {
+  const periodEnd = sample.periodEnd
+  if (!isFiniteNumber(periodEnd)) return '未知'
+  const diff = periodEnd - now
+  if (diff <= 0) return '即将重置'
+  const totalMinutes = Math.max(1, Math.ceil(diff / 60_000))
+  if (totalMinutes < 24 * 60) {
+    const hours = Math.floor(totalMinutes / 60)
+    const minutes = totalMinutes % 60
+    if (hours === 0) return minutes + ' 分后重置'
+    if (minutes === 0) return hours + ' 小时后重置'
+    return hours + ' 小时 ' + minutes + ' 分后重置'
+  }
+  const date = new Date(periodEnd)
+  const day = date.getMonth() + 1 + '月' + date.getDate() + '日 '
+  return day + padClock(date.getHours()) + ':' + padClock(date.getMinutes()) + ' 重置'
+}

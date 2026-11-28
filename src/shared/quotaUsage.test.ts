@@ -5,9 +5,12 @@ import {
   buildQuotaHeatmap,
   buildQuotaSeries,
   clampPercent,
+  formatTokensShort,
+  nextResetText,
   quotaHeatLevels,
   quotaPercent,
   quotaRangeDays,
+  quotaState,
   type QuotaSample
 } from './quotaUsage'
 
@@ -116,5 +119,54 @@ describe('quota usage model', () => {
     expect(dense.every((level) => level >= 0 && level <= 4)).toBe(true)
     expect(dense[0]).toBe(0)
     expect(dense[10]).toBe(4)
+  })
+})
+
+describe('formatTokensShort', () => {
+  it('formats the four token boundaries with K/M units', () => {
+    expect(formatTokensShort(0)).toBe('0')
+    expect(formatTokensShort(1536)).toBe('1.54K')
+    expect(formatTokensShort(1536000)).toBe('1.54M')
+    expect(formatTokensShort(16000000)).toBe('16M')
+  })
+
+  it('keeps small values and trailing zeros clean', () => {
+    expect(formatTokensShort(999)).toBe('999')
+    expect(formatTokensShort(1000)).toBe('1K')
+    expect(formatTokensShort(12345678)).toBe('12.35M')
+  })
+})
+
+describe('quotaState', () => {
+  it('reports month exhaustion before day exhaustion', () => {
+    expect(quotaState({ dailyUsed: 10, dailyLimit: 100, poolUsed: 100, poolLimit: 100 })).toBe('month_exhausted')
+    expect(quotaState({ dailyUsed: 100, dailyLimit: 100, poolUsed: 100, poolLimit: 100 })).toBe('month_exhausted')
+  })
+
+  it('reports day exhaustion when only the daily meter is full', () => {
+    expect(
+      quotaState({ dailyUsed: 8_000_000, dailyLimit: 8_000_000, poolUsed: 1, poolLimit: 16_000_000 })
+    ).toBe('day_exhausted')
+  })
+
+  it('reports ok when both meters keep headroom', () => {
+    expect(quotaState({ dailyUsed: 1, dailyLimit: 100, poolUsed: 1, poolLimit: 100 })).toBe('ok')
+    expect(quotaState({})).toBe('ok')
+  })
+})
+
+describe('nextResetText', () => {
+  it('describes near resets with hours and minutes', () => {
+    expect(nextResetText({ periodEnd: NOW + (2 * 60 + 15) * 60_000 }, NOW)).toBe('2 小时 15 分后重置')
+  })
+
+  it('falls back to an absolute date for far resets', () => {
+    const text = nextResetText({ periodEnd: NOW + 3 * DAY }, NOW)
+    expect(text).toContain('月')
+    expect(text).toContain('重置')
+  })
+
+  it('handles samples without a reset instant', () => {
+    expect(nextResetText({}, NOW)).toBe('未知')
   })
 })
