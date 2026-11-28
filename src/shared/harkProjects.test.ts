@@ -8,7 +8,8 @@ import {
   harkWorkingProjects,
   parseHarkConversations,
   parseHarkStatuses,
-  shouldAutoOpenHarkProject
+  shouldAutoOpenHarkProject,
+  splitAwaitingAction
 } from './harkProjects'
 
 describe('harkProject helpers', () => {
@@ -82,5 +83,55 @@ describe('harkProject helpers', () => {
     expect(
       shouldAutoOpenHarkProject({ resumeLast: true, projects, statuses: { p2: 'working' } })
     ).toBeNull()
+  })
+})
+
+describe('splitAwaitingAction', () => {
+  it('takes unread projects first and keeps both groups in recency order', () => {
+    const projects = parseHarkConversations({
+      conversations: [
+        { id: 'working', kind: 'project', title: 'Working', status: 'working', activityAt: '2026-11-28T12:00:00.000Z' },
+        { id: 'unread-old', kind: 'project', title: 'Unread old', status: 'unread', activityAt: '2026-11-24T09:00:00.000Z' },
+        { id: 'idle', kind: 'project', title: 'Idle', activityAt: '2026-11-26T09:00:00.000Z' },
+        { id: 'unread-new', kind: 'project', title: 'Unread new', status: 'UNREAD', activityAt: '2026-11-27T09:00:00.000Z' }
+      ]
+    })
+    const { awaiting, rest } = splitAwaitingAction(projects)
+    expect(awaiting.map((project) => project.id)).toEqual(['unread-new', 'unread-old'])
+    expect(rest.map((project) => project.id)).toEqual(['working', 'idle'])
+  })
+
+  it('treats finished or ended projects as awaiting only while unread', () => {
+    const projects = parseHarkConversations({
+      conversations: [
+        { id: 'done-unread', kind: 'project', title: 'Done unread', status: 'completed', unread: true, activityAt: '2026-11-27T10:00:00.000Z' },
+        { id: 'done-read', kind: 'project', title: 'Done read', status: 'completed', unread: false, activityAt: '2026-11-27T09:00:00.000Z' },
+        { id: 'ended-unread', kind: 'project', title: 'Ended unread', status: 'ended', hasUnread: true, activityAt: '2026-11-26T09:00:00.000Z' },
+        { id: 'compound', kind: 'project', title: 'Compound', status: 'completed_unread', activityAt: '2026-11-25T09:00:00.000Z' }
+      ]
+    })
+    const { awaiting, rest } = splitAwaitingAction(projects)
+    expect(awaiting.map((project) => project.id)).toEqual(['done-unread', 'ended-unread', 'compound'])
+    expect(rest.map((project) => project.id)).toEqual(['done-read'])
+  })
+
+  it('uses the live status map over the cached project status', () => {
+    const projects = parseHarkConversations({
+      conversations: [
+        { id: 'p1', kind: 'project', title: 'Cached completed', status: 'completed', unread: true, activityAt: '2026-11-27T10:00:00.000Z' },
+        { id: 'p2', kind: 'project', title: 'Cached unread', status: 'unread', activityAt: '2026-11-27T09:00:00.000Z' }
+      ]
+    })
+    const { awaiting, rest } = splitAwaitingAction(projects, { p1: 'working', p2: 'working' })
+    expect(awaiting).toEqual([])
+    expect(rest.map((project) => project.id)).toEqual(['p1', 'p2'])
+  })
+
+  it('returns empty groups when nothing needs action', () => {
+    expect(splitAwaitingAction([])).toEqual({ awaiting: [], rest: [] })
+    const projects = parseHarkConversations({
+      conversations: [{ id: 'p1', kind: 'project', title: 'Idle', activityAt: '2026-11-27T10:00:00.000Z' }]
+    })
+    expect(splitAwaitingAction(projects)).toEqual({ awaiting: [], rest: projects })
   })
 })

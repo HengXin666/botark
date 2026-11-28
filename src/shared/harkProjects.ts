@@ -9,6 +9,8 @@ export interface HarkProjectSummary {
   createdAt?: string
   activityAt: string
   status?: string
+  /** Whether the conversation still carries an unread marker. */
+  unread?: boolean
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -36,6 +38,10 @@ export function parseHarkConversations(data: unknown): HarkProjectSummary[] {
       favorite: raw['favorite'] === true,
       archivedAt: asString(raw['archivedAt']) || null,
       createdAt: asString(raw['createdAt']) || undefined,
+      unread:
+        raw['unread'] === true ||
+        raw['hasUnread'] === true ||
+        (typeof raw['unreadCount'] === 'number' && raw['unreadCount'] > 0),
       activityAt:
         asString(raw['activityAt']) ||
         asString(raw['updatedAt']) ||
@@ -117,4 +123,45 @@ export function harkHasHistory(
   const created = project.createdAt ? Date.parse(project.createdAt) : NaN
   if (!Number.isFinite(created)) return true
   return activity - created > 2_000
+}
+
+const HARK_COMPLETED_STATUSES = new Set(['complete', 'completed', 'done', 'ended', 'finished'])
+
+function harkStatusTokens(status: string): string[] {
+  return status.trim().toLowerCase().split(/[^a-z]+/).filter(Boolean)
+}
+
+/** True when a status string carries an unread marker. */
+function harkStatusUnread(status: string): boolean {
+  return harkStatusTokens(status).includes('unread')
+}
+
+/** True when a status string names a finished or ended conversation. */
+function harkStatusCompleted(status: string): boolean {
+  return harkStatusTokens(status).some((token) => HARK_COMPLETED_STATUSES.has(token))
+}
+
+/** True when a project is unread or finished while still unread. */
+function harkNeedsAction(
+  project: Pick<HarkProjectSummary, 'status'> & { unread?: boolean }
+): boolean {
+  const status = project.status ?? ''
+  if (harkStatusUnread(status)) return true
+  return project.unread === true && harkStatusCompleted(status)
+}
+
+/** Split projects into awaiting-action and the rest, both newest activity first. */
+export function splitAwaitingAction(
+  projects: HarkProjectSummary[],
+  statuses: Record<string, string> = {}
+): { awaiting: HarkProjectSummary[]; rest: HarkProjectSummary[] } {
+  const awaiting: HarkProjectSummary[] = []
+  const rest: HarkProjectSummary[] = []
+  const sorted = [...projects].sort((left, right) => harkActivityTime(right) - harkActivityTime(left))
+  for (const project of sorted) {
+    const status = harkProjectStatus(project, statuses)
+    if (harkNeedsAction({ status, unread: project.unread })) awaiting.push(project)
+    else rest.push(project)
+  }
+  return { awaiting, rest }
 }

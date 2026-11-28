@@ -9,7 +9,7 @@ import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { useBotStore } from '@/store/botStore'
 import type { Bot } from '@/types'
-import { harkHasHistory, harkProjectStatus, harkProjectTitle, harkProjectsByRecency, harkWorkingProjects, parseHarkConversations, parseHarkStatuses, shouldAutoOpenHarkProject, type HarkProjectSummary } from '@shared/harkProjects'
+import { harkHasHistory, harkProjectStatus, harkProjectTitle, harkProjectsByRecency, harkWorkingProjects, parseHarkConversations, parseHarkStatuses, shouldAutoOpenHarkProject, splitAwaitingAction, type HarkProjectSummary } from '@shared/harkProjects'
 
 type HarkConversation = HarkProjectSummary
 
@@ -146,6 +146,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
   const [deletingId, setDeletingId] = useState<string>()
   const [statusLoaded, setStatusLoaded] = useState(false)
   const [composerOpen, setComposerOpen] = useState(false)
+  const [awaitingExpanded, setAwaitingExpanded] = useState(false)
   const [draftTitle, setDraftTitle] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string>()
@@ -225,10 +226,16 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
   const projects = useMemo(() => (conversations ? harkProjectsByRecency(conversations) : []), [conversations])
   const filteredProjects = useMemo(() => {
     const keyword = query.trim().toLowerCase()
-    return keyword ? projects.filter((item) => conversationTitle(item).toLowerCase().includes(keyword)) : projects
-  }, [projects, query])
+    const matches = keyword ? projects.filter((item) => conversationTitle(item).toLowerCase().includes(keyword)) : projects
+    const split = splitAwaitingAction(matches, statuses)
+    return [...split.awaiting, ...split.rest]
+  }, [projects, query, statuses])
   const workingProjects = useMemo(
     () => harkWorkingProjects(projects, statuses),
+    [projects, statuses]
+  )
+  const awaitingProjects = useMemo(
+    () => splitAwaitingAction(projects, statuses).awaiting,
     [projects, statuses]
   )
 
@@ -408,6 +415,27 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
             error ? null : <ProjectsSkeleton />
           ) : (
             <>
+              <section className="flex flex-col gap-2">
+                <div className="flex items-center gap-2 px-1">
+                  <h2 className="text-[12px] font-medium text-ink-secondary">待我处理</h2>
+                  <span className="rounded-full bg-status-attention/10 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-status-attention-ink">{awaitingProjects.length}</span>
+                </div>
+                {awaitingProjects.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-line bg-surface/50 px-4 py-3 text-[12px] text-ink-muted">暂无待处理</div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {(awaitingExpanded ? awaitingProjects : awaitingProjects.slice(0, 5)).map((conversation) => (
+                      <ConversationRow key={`awaiting-${conversation.id}`} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
+                    ))}
+                    {awaitingProjects.length > 5 && (
+                      <button type="button" className="self-start rounded-xl px-2 py-1 text-[11.5px] font-medium text-accent-600 hover:bg-hover" onClick={() => setAwaitingExpanded((value) => !value)}>
+                        {awaitingExpanded ? '收起' : `查看全部 ${awaitingProjects.length} 条`}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+
               {workingProjects.length > 0 && (
                 <section className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2 px-1">
