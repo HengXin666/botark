@@ -18,6 +18,12 @@ export interface HarkPoolSyncResult {
   skipped: number
 }
 
+export interface HarkPoolSyncOptions {
+  targetGroupName?: string
+}
+
+type HarkPoolSyncProgress = (text: string) => void
+
 function groupIdFor(name: string): string {
   const state = useBotStore.getState()
   const existing = state.groups.find((group) => group.name.toLowerCase() === name.toLowerCase())
@@ -61,8 +67,14 @@ async function eachLimit<T>(items: T[], limit: number, run: (item: T) => Promise
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
 }
 
-/** Pull the local Hark pool, import new sessions and place every account into Pro2 or Pro1. */
-export async function syncHarkPool(onProgress?: (text: string) => void): Promise<HarkPoolSyncResult> {
+/** Pull the local Hark pool, import new sessions and place every account into a group. */
+export async function syncHarkPool(
+  progressOrOptions?: HarkPoolSyncProgress | HarkPoolSyncOptions,
+  options?: HarkPoolSyncOptions
+): Promise<HarkPoolSyncResult> {
+  const onProgress = typeof progressOrOptions === 'function' ? progressOrOptions : undefined
+  const syncOptions = typeof progressOrOptions === 'function' ? options : progressOrOptions ?? options
+  const targetGroupName = syncOptions?.targetGroupName?.trim() || undefined
   const hark = getBridge()?.hark
   if (!hark?.importCredentials) throw new Error('仅桌面版可用')
   onProgress?.('正在读取 Hark 号池...')
@@ -99,13 +111,13 @@ export async function syncHarkPool(onProgress?: (text: string) => void): Promise
     const known = findHarkAccountId(useBotStore.getState().accounts, account.email)
     const liveLimit = known ? liveLimits.get(known) : undefined
     const tier = liveLimit !== undefined ? harkTierForLimit(liveLimit) : account.tier
-    const groupName = harkPoolGroupName(tier)
+    const groupName = targetGroupName || harkPoolGroupName(tier)
     let groupId = groupIds.get(groupName)
     if (!groupId) {
       groupId = groupIdFor(groupName)
       groupIds.set(groupName, groupId)
     }
-    if (tier === 'unknown') placedNone += 1
+    if (!targetGroupName && tier === 'unknown') placedNone += 1
     if (known) {
       // Re-inject the session in place: this only rewrites the account's cookie
       // partition, so a running window keeps its bot and picks up a fresh token

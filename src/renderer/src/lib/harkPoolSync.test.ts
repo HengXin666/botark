@@ -280,3 +280,127 @@ describe('syncHarkPool keeps hand made groups', () => {
     expect(useBotStore.getState().bots[0]?.groupId).toBe('grp_none')
   })
 })
+
+describe('syncHarkPool target group', () => {
+  function botIn(groupId: string) {
+    return {
+      id: 'bot_1',
+      name: 'acct',
+      emoji: '-',
+      description: '',
+      platformId: 'hark' as const,
+      groupId,
+      accountIds: ['acc_1'],
+      activeAccountId: 'acc_1',
+      memory: [],
+      notes: '',
+      createdAt: 1,
+      unread: 0
+    }
+  }
+
+  function reset(input: {
+    groups: { id: string; name: string }[]
+    bots?: ReturnType<typeof botIn>[]
+    accounts?: Record<string, unknown>
+  }) {
+    importMock.mockReset()
+    rpcMock.mockReset()
+    importMock.mockResolvedValue({ signedIn: true })
+    rpcMock.mockResolvedValue({ ok: false, status: 0, message: 'no live quota' })
+    useBotStore.setState({
+      groups: input.groups,
+      bots: input.bots ?? [],
+      accounts: (input.accounts ?? {}) as never,
+      messages: {},
+      selectedBotId: null,
+      connectAccount: async () => undefined
+    })
+  }
+
+  function stubPool(rows: { email: string; limit: number }[]) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/api/accounts/export')) {
+        return jsonResponse({
+          accounts: rows.map((row) => ({ email: row.email, session_token: 'token' }))
+        })
+      }
+      return jsonResponse({ accounts: rows })
+    }))
+  }
+
+  const ACCOUNTS = {
+    acc_1: {
+      id: 'acc_1',
+      platformId: 'hark',
+      displayName: 'acct@example.com',
+      handle: 'acct@example.com',
+      status: 'online'
+    }
+  }
+
+  it('places every new account in the chosen group', async () => {
+    reset({ groups: [{ id: 'grp_pro2', name: 'Pro2' }, { id: 'grp_pro1', name: 'Pro1' }] })
+    stubPool([
+      { email: 'pro2@example.com', limit: 16_000_000 },
+      { email: 'pro1@example.com', limit: 8_000_000 },
+      { email: 'free@example.com', limit: 75_000 }
+    ])
+    const result = await syncHarkPool({ targetGroupName: 'Batch' })
+    expect(result.added).toBe(3)
+    expect(result.placed_none).toBe(0)
+    const state = useBotStore.getState()
+    const batch = state.groups.filter((group) => group.name === 'Batch')
+    expect(batch).toHaveLength(1)
+    expect(state.bots.every((bot) => bot.groupId === batch[0]?.id)).toBe(true)
+  })
+
+  it('reuses an existing group name instead of creating a duplicate', async () => {
+    reset({ groups: [{ id: 'grp_batch', name: 'batch' }] })
+    stubPool([{ email: 'one@example.com', limit: 16_000_000 }])
+    await syncHarkPool(undefined, { targetGroupName: 'BATCH' })
+    const state = useBotStore.getState()
+    expect(state.groups).toHaveLength(1)
+    expect(state.bots[0]?.groupId).toBe('grp_batch')
+  })
+
+  it('moves a bot out of a managed group into the chosen group', async () => {
+    reset({
+      groups: [{ id: 'grp_pro1', name: 'Pro1' }, { id: 'grp_batch', name: 'Batch' }],
+      bots: [botIn('grp_pro1')],
+      accounts: ACCOUNTS
+    })
+    rpcMock.mockResolvedValue({ ok: true, data: { meters: { harkTokens: { dailyLimit: 16_000_000 } } } })
+    stubPool([{ email: 'acct@example.com', limit: 8_000_000 }])
+    const result = await syncHarkPool((text) => void text, { targetGroupName: 'Batch' })
+    expect(result.moved).toBe(1)
+    expect(result.kept).toBe(0)
+    expect(useBotStore.getState().bots[0]?.groupId).toBe('grp_batch')
+  })
+
+  it('keeps a bot in a hand made group when a target group is passed', async () => {
+    reset({
+      groups: [{ id: 'grp_cron', name: 'Cron' }, { id: 'grp_batch', name: 'Batch' }],
+      bots: [botIn('grp_cron')],
+      accounts: ACCOUNTS
+    })
+    rpcMock.mockResolvedValue({ ok: true, data: { meters: { harkTokens: { dailyLimit: 16_000_000 } } } })
+    stubPool([{ email: 'acct@example.com', limit: 8_000_000 }])
+    const result = await syncHarkPool({ targetGroupName: 'Batch' })
+    expect(result.moved).toBe(0)
+    expect(result.kept).toBe(1)
+    expect(useBotStore.getState().bots[0]?.groupId).toBe('grp_cron')
+  })
+
+  it('keeps tier grouping when targetGroupName is omitted', async () => {
+    reset({ groups: [{ id: 'grp_pro2', name: 'Pro2' }, { id: 'grp_pro1', name: 'Pro1' }] })
+    stubPool([
+      { email: 'pro2@example.com', limit: 16_000_000 },
+      { email: 'pro1@example.com', limit: 8_000_000 }
+    ])
+    await syncHarkPool()
+    const byName = new Map(useBotStore.getState().bots.map((bot) => [bot.name, bot.groupId]))
+    expect(byName.get('Hark pro2')).toBe('grp_pro2')
+    expect(byName.get('Hark pro1')).toBe('grp_pro1')
+  })
+})
