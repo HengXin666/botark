@@ -55,6 +55,12 @@ const api = new RestApi({
         }
       }
     }
+    if (channel === 'bothub:muse:proxy:get') {
+      return { mode: 'socks5', host: '10.0.0.1', port: 1080, username: 'u', hasPassword: true }
+    }
+    if (channel === 'bothub:muse:proxy-pool:assign-next') {
+      return { assigned: true, view: { mode: 'http', host: '10.0.0.2', port: 8080, hasPassword: true }, probed: 3, removed: 1 }
+    }
     if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages') {
       return { ok: true, data: { messages: [{ id: 'm1', role: 'user', content: 'hello', createdAt: '2026-11-28T00:00:00.000Z' }] } }
     }
@@ -216,6 +222,16 @@ describe('rest api v1', () => {
     expect(result.status).toBe(200)
     expect(result.body).toMatchObject({ ok: true, accepted: true, accountId: 'h1', projectId: 'p1', messageId: 'm2' })
     expect(calls.some((call) => call.channel === 'bothub:hark:rpc' && (call.args[0] as any).op === 'sendMessage')).toBe(true)
+  })
+
+  it('reads and rotates an account proxy without credentials', async () => {
+    const view = await json('/api/v1/accounts/h1/proxy', auth())
+    expect(view.status).toBe(200)
+    expect(view.body.proxy).toEqual({ mode: 'socks5', host: '10.0.0.1', port: 1080 })
+    const rotated = await json('/api/v1/accounts/h1/proxy/rotate', { ...auth(), method: 'POST' })
+    expect(rotated.status).toBe(200)
+    expect(rotated.body).toMatchObject({ proxy: { mode: 'http', host: '10.0.0.2', port: 8080 }, probed: 3, removed: 1 })
+    expect(JSON.stringify(rotated.body)).not.toContain('hasPassword')
   })
 
   it('returns Hark quota and unsupported platforms cleanly', async () => {
