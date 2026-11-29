@@ -2,6 +2,12 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.4.0] - 2026-11-29
+
+### Added
+- **待我处理侧栏入口**: 侧栏顶部显示待我处理数量与前三条, 点击直达对应 bot 的项目; 每个 Hark bot 行显示待处理数量; 已读状态本地跟踪, 不依赖服务端 unread 字段.
+- **号池分组选择**: 一键同步 Hark 号池时可指定目标分组, 默认仍按实测额度自动分组.
+
 ## [1.3.2] - 2026-11-29
 
 ### Added
