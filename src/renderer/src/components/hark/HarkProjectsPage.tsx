@@ -7,6 +7,7 @@ import { TextInput } from '@/components/ui/Field'
 import { IconButton } from '@/components/ui/IconButton'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
+import { markProjectOpened, openedAtByProject, useProjectReadAt } from '@/lib/pendingProjects'
 import { useBotStore } from '@/store/botStore'
 import type { Bot } from '@/types'
 import { harkHasHistory, harkProjectStatus, harkProjectTitle, harkProjectsByRecency, harkWorkingProjects, parseHarkConversations, parseHarkStatuses, shouldAutoOpenHarkProject, splitAwaitingAction, type HarkProjectSummary } from '@shared/harkProjects'
@@ -155,6 +156,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
   const harkResumeLast = useBotStore((state) => state.harkResumeLastConversation)
   const setHarkResumeLast = useBotStore((state) => state.setHarkResumeLastConversation)
   const setHarkProjectData = useBotStore((state) => state.setHarkProjectData)
+  const projectReadAt = useProjectReadAt()
 
   const refreshStatuses = useCallback(async () => {
     const hark = getBridge()?.hark
@@ -224,19 +226,20 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
 
   const mainConversation = useMemo(() => conversations?.find((item) => item.kind === 'main') ?? null, [conversations])
   const projects = useMemo(() => (conversations ? harkProjectsByRecency(conversations) : []), [conversations])
+  const openedAt = useMemo(() => openedAtByProject(bot.id, projectReadAt), [bot.id, projectReadAt])
   const filteredProjects = useMemo(() => {
     const keyword = query.trim().toLowerCase()
     const matches = keyword ? projects.filter((item) => conversationTitle(item).toLowerCase().includes(keyword)) : projects
-    const split = splitAwaitingAction(matches, statuses)
+    const split = splitAwaitingAction(matches, statuses, openedAt)
     return [...split.awaiting, ...split.rest]
-  }, [projects, query, statuses])
+  }, [openedAt, projects, query, statuses])
   const workingProjects = useMemo(
     () => harkWorkingProjects(projects, statuses),
     [projects, statuses]
   )
   const awaitingProjects = useMemo(
-    () => splitAwaitingAction(projects, statuses).awaiting,
-    [projects, statuses]
+    () => splitAwaitingAction(projects, statuses, openedAt).awaiting,
+    [openedAt, projects, statuses]
   )
 
   const openConversation = useCallback(async (conversation: HarkConversation) => {
@@ -245,6 +248,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
     setError(undefined)
     try {
       await useBotStore.getState().openHarkConversation(bot.id, conversation.id, conversationTitle(conversation), conversation.kind)
+      markProjectOpened(bot.id, conversation.id)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -327,6 +331,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
     await loadConversations()
     try {
       await useBotStore.getState().openHarkConversation(bot.id, conversationId, createdTitle, 'project')
+      markProjectOpened(bot.id, conversationId)
     } catch (err) {
       setError(errorMessage(err))
     }

@@ -10,6 +10,7 @@ import { useBotStore } from '@/store/botStore'
 import type { Bot, BotActivity, ChatMessage } from '@/types'
 import { t } from '@/lib/i18n'
 import { loadQuotaSamples, subscribeQuotaSamples } from '@/lib/quotaUsageHistory'
+import { countPendingForBot, useProjectReadAt } from '@/lib/pendingProjects'
 import { formatTokensShort, nextResetText, type QuotaSample } from '@shared/quotaUsage'
 import {
   accountQuotaAvailability,
@@ -154,6 +155,8 @@ export const BotListItem = memo(function BotListItem({
   const [pokeSignal, setPokeSignal] = useState(0)
   const rowRef = useRef<HTMLButtonElement>(null)
   const quotaSamples = useQuotaSampleSnapshot()
+  const projectReadAt = useProjectReadAt()
+  const pendingCount = countPendingForBot(bot, projectReadAt)
   const quota = useMemo(
     () => accountQuotaAvailability(quotaSamples, bot.activeAccountId),
     [quotaSamples, bot.activeAccountId]
@@ -224,6 +227,11 @@ export const BotListItem = memo(function BotListItem({
             {bot.unread > 99 ? '99+' : bot.unread}
           </span>
         )}
+        {pendingCount > 0 && (
+          <span className="absolute -bottom-0.5 -left-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-status-attention px-1 text-[10px] font-semibold text-white tabular-nums shadow-soft" title={'待我处理 ' + pendingCount}>
+            {pendingCount > 99 ? '99+' : pendingCount}
+          </span>
+        )}
       </div>
       <span className="mt-1.5 block w-full truncate text-center text-[12px] leading-4 font-medium text-ink">
         {bot.name}
@@ -248,6 +256,11 @@ export const BotListItem = memo(function BotListItem({
       {bot.unread > 0 && (
         <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-accent-600 px-1 text-[10px] font-semibold text-white tabular-nums">
           {bot.unread > 9 ? '9+' : bot.unread}
+        </span>
+      )}
+      {pendingCount > 0 && (
+        <span className="absolute -bottom-1 -left-1 grid h-4 min-w-4 place-items-center rounded-full bg-status-attention px-1 text-[10px] font-semibold text-white tabular-nums" title={'待我处理 ' + pendingCount}>
+          {pendingCount > 9 ? '9+' : pendingCount}
         </span>
       )}
     </div>
@@ -281,7 +294,14 @@ export const BotListItem = memo(function BotListItem({
           />
         ) : (
           <span className="flex items-baseline justify-between gap-1.5">
-            <span className="truncate text-[14px] leading-5 font-medium text-ink">{bot.name}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[14px] leading-5 font-medium text-ink">{bot.name}</span>
+              {pendingCount > 0 && (
+                <span className="grid h-[15px] min-w-[15px] shrink-0 place-items-center rounded-full bg-status-attention px-1 text-[9.5px] font-semibold leading-none text-white tabular-nums" title={'待我处理 ' + pendingCount}>
+                  {pendingCount > 99 ? '99+' : pendingCount}
+                </span>
+              )}
+            </span>
             <span className="flex shrink-0 items-baseline gap-1.5">
               {quotaHint && (
                 <span className="shrink-0 text-[9.5px] leading-3 text-ink-faint tabular-nums">

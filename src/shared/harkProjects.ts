@@ -131,36 +131,33 @@ function harkStatusTokens(status: string): string[] {
   return status.trim().toLowerCase().split(/[^a-z]+/).filter(Boolean)
 }
 
-/** True when a status string carries an unread marker. */
-function harkStatusUnread(status: string): boolean {
-  return harkStatusTokens(status).includes('unread')
-}
-
 /** True when a status string names a finished or ended conversation. */
-function harkStatusCompleted(status: string): boolean {
+export function harkStatusCompleted(status: string): boolean {
   return harkStatusTokens(status).some((token) => HARK_COMPLETED_STATUSES.has(token))
 }
 
-/** True when a project is unread or finished while still unread. */
-function harkNeedsAction(
-  project: Pick<HarkProjectSummary, 'status'> & { unread?: boolean }
+/** True when a finished project changed after the user last opened it. */
+export function harkProjectAwaiting(
+  project: Pick<HarkProjectSummary, 'id' | 'status' | 'activityAt'>,
+  statuses: Record<string, string> = {},
+  openedAt = 0
 ): boolean {
-  const status = project.status ?? ''
-  if (harkStatusUnread(status)) return true
-  return project.unread === true && harkStatusCompleted(status)
+  const status = harkProjectStatus(project, statuses)
+  if (!harkStatusCompleted(status)) return false
+  return harkActivityTime(project) > openedAt
 }
 
 /** Split projects into awaiting-action and the rest, both newest activity first. */
 export function splitAwaitingAction(
   projects: HarkProjectSummary[],
-  statuses: Record<string, string> = {}
+  statuses: Record<string, string> = {},
+  openedAt: Record<string, number> = {}
 ): { awaiting: HarkProjectSummary[]; rest: HarkProjectSummary[] } {
   const awaiting: HarkProjectSummary[] = []
   const rest: HarkProjectSummary[] = []
   const sorted = [...projects].sort((left, right) => harkActivityTime(right) - harkActivityTime(left))
   for (const project of sorted) {
-    const status = harkProjectStatus(project, statuses)
-    if (harkNeedsAction({ status, unread: project.unread })) awaiting.push(project)
+    if (harkProjectAwaiting(project, statuses, openedAt[project.id] ?? 0)) awaiting.push(project)
     else rest.push(project)
   }
   return { awaiting, rest }
