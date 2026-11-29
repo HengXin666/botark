@@ -186,6 +186,17 @@ function accountSummary(account: Record<string, unknown>, activeBotIds: Map<stri
   }
 }
 
+// Proxy routes reuse the desktop IPC handlers; only mode, host and port leave
+// the process so the REST surface never exposes proxy credentials.
+const PROXY_GET_CHANNEL = 'bothub:muse:proxy:get'
+const PROXY_ROTATE_CHANNEL = 'bothub:muse:proxy-pool:assign-next'
+
+function proxyView(view: Record<string, unknown> | null): Record<string, unknown> {
+  const mode = view && typeof view['mode'] === 'string' ? view['mode'] : 'direct'
+  if (!view || mode === 'direct') return { mode: 'direct' }
+  return { mode, host: stringValue(view['host']), port: numberValue(view['port']) ?? null }
+}
+
 function normalizeHarkMessages(raw: unknown): Array<Record<string, unknown>> {
   const root = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const rows = Array.isArray(root['messages']) ? root['messages'] : []
@@ -924,6 +935,29 @@ export class RestApi {
           body['notify'] !== false
         )
         sendJson(res, 200, result)
+        return true
+      }
+
+      if (parts[2] === 'accounts' && parts[3] && parts[4] === 'proxy' && parts.length === 5 && method === 'GET') {
+        this.findAccount(this.snapshot(), parts[3])
+        const view = (await this.invokeIpc(PROXY_GET_CHANNEL, [parts[3]])) as Record<string, unknown> | null
+        sendJson(res, 200, { ok: true, accountId: parts[3], proxy: proxyView(view) })
+        return true
+      }
+
+      if (parts[2] === 'accounts' && parts[3] && parts[4] === 'proxy' && parts[5] === 'rotate' && parts.length === 6 && method === 'POST') {
+        this.findAccount(this.snapshot(), parts[3])
+        const result = (await this.invokeIpc(PROXY_ROTATE_CHANNEL, [parts[3]])) as Record<string, unknown> | null
+        if (!result || result['assigned'] !== true) {
+          throw new ApiError(409, 'proxy_pool_exhausted', '代理池里没有可用的空闲节点')
+        }
+        sendJson(res, 200, {
+          ok: true,
+          accountId: parts[3],
+          proxy: proxyView(result['view'] as Record<string, unknown> | null),
+          probed: numberValue(result['probed']) ?? 0,
+          removed: numberValue(result['removed']) ?? 0
+        })
         return true
       }
 
