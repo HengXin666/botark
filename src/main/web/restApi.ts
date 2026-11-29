@@ -17,6 +17,11 @@ import { WebhookError } from './webhookStore'
 import type { WebhookService } from './webhookService'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
+// Reply watch: one pollReply long-wait, overall cap, consecutive errors before giving up
+const REPLY_POLL_MS = 45_000
+const REPLY_WATCH_MAX_MS = 30 * 60_000
+const REPLY_POLL_MAX_ERRORS = 3
+const REPLY_POLL_RETRY_MS = 5_000
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
 
@@ -361,7 +366,8 @@ export class RestApi {
     const snapshot = this.getSnapshot()
     if (snapshot) res.write('id: snapshot\nevent: snapshot\ndata: ' + JSON.stringify({ type: 'snapshot', snapshot }) + '\n\n')
     const since = lastEventId ? this.sseHistory.findIndex((item) => item.id === lastEventId) : -1
-    const replay = since >= 0 ? this.sseHistory.slice(since + 1) : this.sseHistory
+    // Replay only when resuming with Last-Event-ID; fresh connections rely on the snapshot
+    const replay = since >= 0 ? this.sseHistory.slice(since + 1) : []
     for (const item of replay) res.write(item.payload)
     this.sseClients.set(res, keyId)
     const heartbeat = setInterval(() => {
@@ -550,35 +556,55 @@ export class RestApi {
     const hasWebhook = notify && this.webhooks?.hasActive(keyId)
     if (this.sseClients.size === 0 && !hasWebhook) return
     void (async () => {
-      try {
-        const data = (await this.harkRpc({
+      const deadline = Date.now() + REPLY_WATCH_MAX_MS
+      let errors = 0
+      const finish = (status: 'done' | 'error' | 'interrupted', messageId: string, preview: string, error: string | null, toolCalls: number): void => {
+        if (!notify) return
+        this.webhooks?.complete(keyId, {
+          botId: botId ?? projectId,
           accountId,
-          op: 'pollReply',
-          conversationId: projectId,
-          ...(botId ? { botId } : {}),
-          ...(responseMessageId ? { responseMessageId } : {}),
-          timeoutMs: 45_000
-        })) as Record<string, unknown>
+          projectId,
+          messageId,
+          replyTo: responseMessageId || '',
+          status,
+          error,
+          preview,
+          toolCalls
+        })
+      }
+      // One pollReply waits up to 45s; keep waiting until the reply settles or the cap hits, never report a partial reply as done
+      while (Date.now() < deadline) {
+        let data: Record<string, unknown>
+        try {
+          data = (await this.harkRpc({
+            accountId,
+            op: 'pollReply',
+            conversationId: projectId,
+            ...(botId ? { botId } : {}),
+            ...(responseMessageId ? { responseMessageId } : {}),
+            timeoutMs: REPLY_POLL_MS
+          })) as Record<string, unknown>
+          errors = 0
+        } catch (error) {
+          errors += 1
+          if (errors >= REPLY_POLL_MAX_ERRORS) {
+            finish('error', 'api-reply', '', error instanceof Error ? error.message : String(error), 0)
+            return
+          }
+          await new Promise((resolve) => setTimeout(resolve, REPLY_POLL_RETRY_MS))
+          continue
+        }
         const reply = data['reply'] as Record<string, unknown> | null | undefined
         const replyError = reply ? stringValue(reply['error']) : stringValue(data['error'])
         const text = reply ? stringValue(reply['content']) || stringValue(reply['text']) : ''
-        if (!reply || !text) {
-          if (notify && replyError) {
-            this.webhooks?.complete(keyId, {
-              botId: botId ?? projectId,
-              accountId,
-              projectId,
-              messageId: stringValue(reply?.['id']) || 'api-reply',
-              replyTo: responseMessageId || '',
-              status: 'error',
-              error: replyError,
-              preview: '',
-              toolCalls: 0
-            })
-          }
+        const messageId = stringValue(reply?.['id']) || 'api-reply'
+        if (replyError && !text) {
+          finish('error', messageId, '', replyError, 0)
           return
         }
-        const messageId = stringValue(reply['id']) || 'api-reply'
+        // Older pollReply results carry no done flag: treat any text as settled (previous behavior)
+        const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && text)
+        if (!done || !reply || !text) continue
         this.broadcastSse({
           type: 'message',
           botId: botId ?? projectId,
@@ -591,25 +617,13 @@ export class RestApi {
             createdAt: Date.now()
           }
         })
-        if (notify) {
-          const tools = Array.isArray(reply['tools']) ? reply['tools'].length : 0
-          this.webhooks?.complete(keyId, {
-            botId: botId ?? projectId,
-            accountId,
-            projectId,
-            messageId,
-            replyTo: responseMessageId || '',
-            status: replyError ? 'error' : 'done',
-            error: replyError || null,
-            preview: text.slice(0, 200),
-            toolCalls: tools
-          })
-        }
+        const tools = Array.isArray(reply['tools']) ? reply['tools'].length : 0
+        finish(replyError ? 'error' : 'done', messageId, text.slice(0, 200), replyError || null, tools)
         const estimated = Math.max(1, Math.ceil(text.length / 4))
         this.onUsage?.(keyId, { promptTokens: 0, completionTokens: estimated, totalTokens: estimated, estimated: true })
-      } catch {
-        /* polling is best-effort; clients can still poll messages */
+        return
       }
+      finish('interrupted', 'api-reply', '', '超过 30 分钟仍未回完', 0)
     })()
   }
 

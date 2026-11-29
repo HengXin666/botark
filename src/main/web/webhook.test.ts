@@ -107,4 +107,36 @@ describe('webhook service', () => {
       vi.useRealTimers()
     }
   })
+  it('gives each webhook its own delivery so both settle once', async () => {
+    const s = store()
+    s.create('key1', { url: 'https://example.com/a' })
+    s.create('key1', { url: 'https://example.com/b' })
+    const calls: string[] = []
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push(String(url) + ' ' + (init?.headers as Record<string, string>)['X-Webhook-Delivery'])
+      return new Response('', { status: 200 })
+    }) as typeof fetch
+    const service = new WebhookService(s, fakeFetch)
+    try {
+      await service.complete('key1', {
+        botId: 'bot1',
+        accountId: 'a1',
+        projectId: 'p1',
+        messageId: 'm-reply',
+        replyTo: 'm-sent',
+        status: 'done',
+        preview: 'x',
+        toolCalls: 0
+      })
+      // complete() already kicked off a pump in the background; wait until both deliveries settle
+      await vi.waitFor(async () => {
+        await service.pump()
+        expect(s.pending()).toHaveLength(0)
+      })
+      expect(calls).toHaveLength(2)
+      expect(new Set(calls.map((c) => c.split(' ')[1])).size).toBe(2)
+    } finally {
+      service.close()
+    }
+  })
 })

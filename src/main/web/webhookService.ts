@@ -79,8 +79,9 @@ export class WebhookService {
     const hooks = this.store.list(keyId).filter((hook) => hook.disabledAt === undefined && hook.events.includes(WEBHOOK_EVENT_COMPLETED))
     if (hooks.length === 0) return
     for (const hook of hooks) {
+      // One delivery id per webhook so retries for several hooks never overwrite each other
       this.store.enqueue({
-        id: event.id,
+        id: 'dlv_' + randomUUID(),
         webhookId: hook.id,
         keyId,
         event: event.type,
