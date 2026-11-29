@@ -13,6 +13,8 @@ import { loadQuotaSamples, subscribeQuotaSamples } from '@/lib/quotaUsageHistory
 import { formatTokensShort, nextResetText, type QuotaSample } from '@shared/quotaUsage'
 import {
   accountQuotaAvailability,
+  quotaRefreshHint,
+  quotaRefreshShort,
   remainingPercent,
   type AccountQuotaAvailability,
   type QuotaAvailabilityBand
@@ -82,6 +84,8 @@ function quotaTooltip(quota: AccountQuotaAvailability): string {
   const lines = ['今日 ' + daily + ' · 本月 ' + monthly]
   if (quota.daily) lines.push('今日 ' + tokenText(quota.daily) + ', ' + nextResetText(quota.daily))
   if (quota.monthly) lines.push('本月 ' + tokenText(quota.monthly) + ', ' + nextResetText(quota.monthly))
+  const hint = quotaRefreshHint(quota)
+  if (hint) lines.push(hint)
   return lines.join('\n')
 }
 
@@ -159,6 +163,7 @@ export const BotListItem = memo(function BotListItem({
   const live = Boolean(activityPhrase(activity))
   const isWorking = typing || live
   const timeLabel = !isWorking && last?.createdAt ? formatShortTime(last.createdAt) : ''
+  const quotaHint = quota && quota.band !== 'healthy' ? quotaRefreshShort(quota) : ''
   const quotaBadge =
     quota && quota.remainingPct < 20 ? (
       <span
@@ -278,6 +283,11 @@ export const BotListItem = memo(function BotListItem({
           <span className="flex items-baseline justify-between gap-1.5">
             <span className="truncate text-[14px] leading-5 font-medium text-ink">{bot.name}</span>
             <span className="flex shrink-0 items-baseline gap-1.5">
+              {quotaHint && (
+                <span className="shrink-0 text-[9.5px] leading-3 text-ink-faint tabular-nums">
+                  {quotaHint}
+                </span>
+              )}
               {quotaBadge}
               {timeLabel && (
                 <span className="shrink-0 text-[11px] leading-4 text-ink-faint tabular-nums group-hover:opacity-0">

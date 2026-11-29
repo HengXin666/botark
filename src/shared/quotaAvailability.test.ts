@@ -4,6 +4,8 @@ import {
   accountQuotaAvailability,
   availabilityBand,
   bindingSample,
+  quotaRefreshHint,
+  quotaRefreshShort,
   remainingPercent
 } from './quotaAvailability'
 
@@ -91,5 +93,54 @@ describe('accountQuotaAvailability', () => {
 
   it('returns null when the account has no samples', () => {
     expect(accountQuotaAvailability([sample()], 'acc-missing')).toBeNull()
+  })
+})
+
+describe('quota refresh hints', () => {
+  const base = (metricKey: string, used: number, limit: number, periodEnd: number) => ({
+    accountId: 'a',
+    platformId: 'hark',
+    accountName: 'a',
+    metricKey,
+    metricLabel: metricKey,
+    unit: 'tokens' as const,
+    used,
+    limit,
+    periodEnd,
+    capturedAt: Date.now()
+  })
+  const now = Date.UTC(2026, 10, 29, 4, 0, 0)
+
+  it('says how many hours until a daily reset', () => {
+    const quota = accountQuotaAvailability(
+      [base('hark-daily', 8_800_000, 16_000_000, now + 5.2 * 3_600_000)],
+      'a',
+      now
+    )
+    expect(quota && quotaRefreshHint(quota, now)).toContain('5.2 小时后刷新')
+    expect(quota && quotaRefreshShort(quota, now)).toBe('5.2h')
+  })
+
+  it('falls back to the month date when the month is the binding window', () => {
+    const quota = accountQuotaAvailability(
+      [
+        base('hark-daily', 1_000_000, 16_000_000, now + 3 * 3_600_000),
+        base('hark-pool', 70_000_000, 80_000_000, now + 20 * 24 * 3_600_000)
+      ],
+      'a',
+      now
+    )
+    expect(quota && quotaRefreshHint(quota, now)).toContain('本月剩余')
+    expect(quota && quotaRefreshShort(quota, now)).toMatch(/\d+-\d+/)
+  })
+
+  it('marks a spent month with the next refresh date', () => {
+    const quota = accountQuotaAvailability(
+      [base('hark-pool', 80_000_000, 80_000_000, now + 20 * 24 * 3_600_000)],
+      'a',
+      now
+    )
+    expect(quota && quotaRefreshHint(quota, now)).toContain('本月额度已用完')
+    expect(quota && quotaRefreshShort(quota, now)).toBe('已用完')
   })
 })

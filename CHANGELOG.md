@@ -2,6 +2,11 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.3.2] - 2026-11-29
+
+### Added
+- **额度刷新倒计时**: 侧栏账号行显示距离额度刷新还有多久, 日额度精确到小时, 月额度显示日期, 月额度用完时标已用完并给出下次刷新日.
+
 ## [1.3.1] - 2026-11-29
 
 ### Fixed

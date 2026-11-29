@@ -85,3 +85,41 @@ export function accountQuotaAvailability(
     band: availabilityBand(remainingPct)
   }
 }
+
+function formatDay(ms: number): string {
+  const date = new Date(ms)
+  return date.getMonth() + 1 + '月' + date.getDate() + '日'
+}
+
+function hoursUntil(ms: number, now: number): number {
+  return Math.max(0, ms - now) / 3_600_000
+}
+
+/** Human sentence for when the binding quota window resets. */
+export function quotaRefreshHint(quota: AccountQuotaAvailability, now = Date.now()): string {
+  const end = quota.binding.periodEnd
+  if (!end) return ''
+  if (quota.binding.metricKey === QUOTA_POOL_METRIC_KEY) {
+    if (quota.remainingPct < 5) return '本月额度已用完, ' + formatDay(end) + ' 刷新'
+    return '本月剩余 ' + Math.round(quota.remainingPct) + '%, ' + formatDay(end) + ' 刷新'
+  }
+  const hours = hoursUntil(end, now)
+  if (hours <= 0) return '即将刷新'
+  if (hours < 1) return Math.max(1, Math.round(hours * 60)) + ' 分钟后刷新'
+  return Math.round(hours * 10) / 10 + ' 小时后刷新'
+}
+
+/** Very short form for the row corner, e.g. 5.2h or 12-28. */
+export function quotaRefreshShort(quota: AccountQuotaAvailability, now = Date.now()): string {
+  const end = quota.binding.periodEnd
+  if (!end) return ''
+  if (quota.binding.metricKey === QUOTA_POOL_METRIC_KEY) {
+    if (quota.remainingPct < 5) return '已用完'
+    const date = new Date(end)
+    return date.getMonth() + 1 + '-' + date.getDate()
+  }
+  const hours = hoursUntil(end, now)
+  if (hours <= 0) return '即将'
+  if (hours < 1) return Math.max(1, Math.round(hours * 60)) + 'm'
+  return Math.round(hours * 10) / 10 + 'h'
+}
