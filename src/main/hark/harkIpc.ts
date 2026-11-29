@@ -398,6 +398,7 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
             data: {
               conversationId: req.conversationId,
               messages: watched.messages,
+              done: isHarkReplyDone(finalReply),
               reply: {
                 ...finalReply,
                 id: msgId,

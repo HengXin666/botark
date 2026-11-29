@@ -26,6 +26,8 @@ import {
   WebAuth
 } from './webAuth'
 import { RestApi } from './restApi'
+import { WebhookStore } from './webhookStore'
+import { WebhookService } from './webhookService'
 import { getMobileWorkspaceSnapshot, subscribeMobileSyncEvents } from '../mobileSync/mobileSyncIpc'
 import { getApiKeyStore } from '../apiKeys/apiKeyIpc'
 import {
@@ -47,6 +49,7 @@ let wsServer: WebSocketServer | null = null
 let listeningPort = 0
 let webAuth: WebAuth | null = null
 let restApi: RestApi | null = null
+let webhookService: WebhookService | null = null
 let apiKeyRevokeUnsub: (() => void) | null = null
 const sockets = new Set<WebSocket>()
 const socketSessionTimers = new WeakMap<WebSocket, ReturnType<typeof setInterval>>()
@@ -807,6 +810,7 @@ export async function startWebGateway(window: BrowserWindow): Promise<number> {
     invokeIpc: invokeCapturedHandler,
     logError: (message, detail) => console.error(message, serializeError(detail))
   })
+  webhookService = new WebhookService(new WebhookStore(app.getPath('userData')))
   restApi = new RestApi({
     version: app.getVersion(),
     getSnapshot: getMobileWorkspaceSnapshot,
@@ -816,7 +820,8 @@ export async function startWebGateway(window: BrowserWindow): Promise<number> {
     onRequest: (entry) => apiKeys.recordRequest(entry),
     onUsage: (keyId, usage) => apiKeys.recordUsage(keyId, usage),
     applyWorkspaceMetadata: applyWorkspaceMetadataToRenderer,
-    subscribeEvents: subscribeMobileSyncEvents
+    subscribeEvents: subscribeMobileSyncEvents,
+    webhooks: webhookService
   })
   apiKeyRevokeUnsub = apiKeys.onRevoke((keyId) => restApi?.closeKeyStreams(keyId))
 
@@ -876,6 +881,8 @@ export async function stopWebGateway(): Promise<void> {
   apiKeyRevokeUnsub = null
   restApi?.dispose()
   restApi = null
+  webhookService?.close()
+  webhookService = null
   hostWindow = null
 }
 

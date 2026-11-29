@@ -6,15 +6,22 @@
  * accounts/projects/messages and quota endpoints without leaking IPC channels
  * to external clients.
  */
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiKeyIdentity } from '@shared/apiKeys'
 import { HARK_CHANNELS } from '@shared/ipc'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { parseHarkConversations } from '@shared/harkProjects'
+import { WebhookError } from './webhookStore'
+import type { WebhookService } from './webhookService'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
+// Reply watch: one pollReply long-wait, overall cap, consecutive errors before giving up
+const REPLY_POLL_MS = 45_000
+const REPLY_WATCH_MAX_MS = 30 * 60_000
+const REPLY_POLL_MAX_ERRORS = 3
+const REPLY_POLL_RETRY_MS = 5_000
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
 
@@ -47,6 +54,8 @@ export interface RestApiOptions {
   applyWorkspaceMetadata?: (payload: unknown) => Promise<Record<string, unknown>>
   /** Subscribe to live workspace events; return an unsubscribe function. */
   subscribeEvents?: (listener: (event: unknown) => void) => () => void
+  /** Webhook delivery for message.completed; omitted in tests that do not exercise callbacks. */
+  webhooks?: WebhookService
 }
 
 export class ApiError extends Error {
@@ -250,8 +259,13 @@ export class RestApi {
   private readonly onUsage?: RestApiOptions['onUsage']
   private readonly isKeyActive?: (keyId: string) => boolean
   private readonly applyWorkspaceMetadata?: RestApiOptions['applyWorkspaceMetadata']
-  private readonly corsOrigin?: string
+  private readonly corsOrigins: string[]
+  private readonly webhooks?: WebhookService
   private readonly sseClients = new Map<ServerResponse, string>()
+  private readonly tickets = new Map<string, { keyId: string; expiresAt: number }>()
+  private readonly sseHistory: Array<{ id: string; payload: string; at: number }> = []
+  private sseSeq = 0
+  private deltaSeq = 0
   private readonly unsubscribeEvents?: () => void
 
   dispose(): void {
@@ -288,7 +302,11 @@ export class RestApi {
     this.onUsage = options.onUsage
     this.isKeyActive = options.isKeyActive
     this.applyWorkspaceMetadata = options.applyWorkspaceMetadata
-    this.corsOrigin = process.env['BOTARK_API_CORS_ORIGIN']?.trim() || undefined
+    this.webhooks = options.webhooks
+    this.corsOrigins = (process.env['BOTARK_API_CORS_ORIGIN']?.trim() || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
     // Managed keys are authoritative; legacy env token is only used by
     // standalone RestApi callers that do not provide a key store.
     const token = options.authenticateKey ? undefined : readApiToken(options.apiToken)
@@ -299,13 +317,26 @@ export class RestApi {
     this.unsubscribeEvents = options.subscribeEvents?.((event) => this.broadcastSse(event))
   }
 
-  private broadcastSse(event: unknown): void {
-    if (this.sseClients.size === 0) return
+  private ssePayload(event: unknown): string {
     const type =
       event && typeof event === 'object' && typeof (event as Record<string, unknown>)['type'] === 'string'
         ? String((event as Record<string, unknown>)['type'])
         : 'message'
-    const payload = 'event: ' + type + '\ndata: ' + JSON.stringify(event) + '\n\n'
+    const id = 'evt_' + (++this.sseSeq).toString(36) + randomBytes(4).toString('hex')
+    const data =
+      type === 'message_delta' && event && typeof event === 'object'
+        ? { ...(event as Record<string, unknown>), seq: ++this.deltaSeq }
+        : event
+    const payload = 'id: ' + id + '\nevent: ' + type + '\ndata: ' + JSON.stringify(data) + '\n\n'
+    const now = Date.now()
+    this.sseHistory.push({ id, payload, at: now })
+    const cutoff = now - 5 * 60_000
+    while (this.sseHistory.length > 0 && this.sseHistory[0]!.at < cutoff) this.sseHistory.shift()
+    return payload
+  }
+
+  private broadcastSse(event: unknown): void {
+    const payload = this.ssePayload(event)
     for (const [client, keyId] of this.sseClients) {
       if (this.isKeyActive && !this.isKeyActive(keyId)) {
         try {
@@ -324,7 +355,7 @@ export class RestApi {
     }
   }
 
-  private openEvents(req: IncomingMessage, res: ServerResponse, keyId: string): void {
+  private openEvents(req: IncomingMessage, res: ServerResponse, keyId: string, lastEventId?: string): void {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
@@ -333,7 +364,11 @@ export class RestApi {
     })
     res.write('retry: 3000\n\n')
     const snapshot = this.getSnapshot()
-    if (snapshot) res.write('event: snapshot\ndata: ' + JSON.stringify({ type: 'snapshot', snapshot }) + '\n\n')
+    if (snapshot) res.write('id: snapshot\nevent: snapshot\ndata: ' + JSON.stringify({ type: 'snapshot', snapshot }) + '\n\n')
+    const since = lastEventId ? this.sseHistory.findIndex((item) => item.id === lastEventId) : -1
+    // Replay only when resuming with Last-Event-ID; fresh connections rely on the snapshot
+    const replay = since >= 0 ? this.sseHistory.slice(since + 1) : []
+    for (const item of replay) res.write(item.payload)
     this.sseClients.set(res, keyId)
     const heartbeat = setInterval(() => {
       if (this.isKeyActive && !this.isKeyActive(keyId)) {
@@ -347,11 +382,11 @@ export class RestApi {
         return
       }
       try {
-        res.write(': keepalive\n\n')
+        res.write(': ping\n\n')
       } catch {
         this.sseClients.delete(res)
       }
-    }, 15_000)
+    }, 20_000)
     heartbeat.unref?.()
     const cleanup = (): void => {
       clearInterval(heartbeat)
@@ -360,6 +395,38 @@ export class RestApi {
     req.on('close', cleanup)
     req.on('error', cleanup)
     res.on('close', cleanup)
+  }
+
+  private issueTicket(keyId: string): { ticket: string; expiresAt: number } {
+    const now = Date.now()
+    for (const [ticket, item] of this.tickets) if (item.expiresAt <= now) this.tickets.delete(ticket)
+    const ticket = 'tk_' + randomBytes(24).toString('base64url')
+    const expiresAt = now + 60_000
+    this.tickets.set(ticket, { keyId, expiresAt })
+    return { ticket, expiresAt }
+  }
+
+  private ticketIdentity(ticket: string | null): ApiKeyIdentity | null {
+    if (!ticket) return null
+    const item = this.tickets.get(ticket)
+    if (!item || item.expiresAt <= Date.now()) {
+      if (item) this.tickets.delete(ticket)
+      return null
+    }
+    return { id: item.keyId, name: 'events ticket' }
+  }
+
+  private webhookService(): WebhookService {
+    if (!this.webhooks) throw new ApiError(503, 'webhook_unavailable', '当前运行模式不支持回调')
+    return this.webhooks
+  }
+
+  private applyCors(req: IncomingMessage, res: ServerResponse): void {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+    const allowed = this.corsOrigins.find((item) => item === '*' || item === origin)
+    if (!allowed) return
+    res.setHeader('Access-Control-Allow-Origin', allowed === '*' ? '*' : origin)
+    res.setHeader('Vary', 'Origin')
   }
 
   get enabled(): boolean {
@@ -411,7 +478,8 @@ export class RestApi {
     projectId: string | null,
     text: string,
     timezone?: string,
-    keyId?: string
+    keyId?: string,
+    notify = true
   ): Promise<Record<string, unknown>> {
     const snapshot = this.snapshot()
     const account = this.findAccount(snapshot, accountId)
@@ -453,7 +521,7 @@ export class RestApi {
         createdAt: Date.now()
       }
     })
-    this.scheduleReplyPoll(accountId, targetProject, botId, responseMessageId, keyId)
+    this.scheduleReplyPoll(accountId, targetProject, botId, responseMessageId, keyId, notify)
     return {
       ok: true,
       accepted: true,
@@ -481,23 +549,62 @@ export class RestApi {
     projectId: string,
     botId: string | null,
     responseMessageId: string | null,
-    keyId?: string
+    keyId?: string,
+    notify = true
   ): void {
-    if (!keyId || this.sseClients.size === 0) return
+    if (!keyId) return
+    const hasWebhook = notify && this.webhooks?.hasActive(keyId)
+    if (this.sseClients.size === 0 && !hasWebhook) return
     void (async () => {
-      try {
-        const data = (await this.harkRpc({
+      const deadline = Date.now() + REPLY_WATCH_MAX_MS
+      let errors = 0
+      const finish = (status: 'done' | 'error' | 'interrupted', messageId: string, preview: string, error: string | null, toolCalls: number): void => {
+        if (!notify) return
+        this.webhooks?.complete(keyId, {
+          botId: botId ?? projectId,
           accountId,
-          op: 'pollReply',
-          conversationId: projectId,
-          ...(botId ? { botId } : {}),
-          ...(responseMessageId ? { responseMessageId } : {}),
-          timeoutMs: 45_000
-        })) as Record<string, unknown>
+          projectId,
+          messageId,
+          replyTo: responseMessageId || '',
+          status,
+          error,
+          preview,
+          toolCalls
+        })
+      }
+      // One pollReply waits up to 45s; keep waiting until the reply settles or the cap hits, never report a partial reply as done
+      while (Date.now() < deadline) {
+        let data: Record<string, unknown>
+        try {
+          data = (await this.harkRpc({
+            accountId,
+            op: 'pollReply',
+            conversationId: projectId,
+            ...(botId ? { botId } : {}),
+            ...(responseMessageId ? { responseMessageId } : {}),
+            timeoutMs: REPLY_POLL_MS
+          })) as Record<string, unknown>
+          errors = 0
+        } catch (error) {
+          errors += 1
+          if (errors >= REPLY_POLL_MAX_ERRORS) {
+            finish('error', 'api-reply', '', error instanceof Error ? error.message : String(error), 0)
+            return
+          }
+          await new Promise((resolve) => setTimeout(resolve, REPLY_POLL_RETRY_MS))
+          continue
+        }
         const reply = data['reply'] as Record<string, unknown> | null | undefined
+        const replyError = reply ? stringValue(reply['error']) : stringValue(data['error'])
         const text = reply ? stringValue(reply['content']) || stringValue(reply['text']) : ''
-        if (!reply || !text) return
-        const messageId = stringValue(reply['id']) || 'api-reply'
+        const messageId = stringValue(reply?.['id']) || 'api-reply'
+        if (replyError && !text) {
+          finish('error', messageId, '', replyError, 0)
+          return
+        }
+        // Older pollReply results carry no done flag: treat any text as settled (previous behavior)
+        const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && text)
+        if (!done || !reply || !text) continue
         this.broadcastSse({
           type: 'message',
           botId: botId ?? projectId,
@@ -510,11 +617,13 @@ export class RestApi {
             createdAt: Date.now()
           }
         })
+        const tools = Array.isArray(reply['tools']) ? reply['tools'].length : 0
+        finish(replyError ? 'error' : 'done', messageId, text.slice(0, 200), replyError || null, tools)
         const estimated = Math.max(1, Math.ceil(text.length / 4))
         this.onUsage?.(keyId, { promptTokens: 0, completionTokens: estimated, totalTokens: estimated, estimated: true })
-      } catch {
-        /* polling is best-effort; clients can still poll messages */
+        return
       }
+      finish('interrupted', 'api-reply', '', '超过 30 分钟仍未回完', 0)
     })()
   }
 
@@ -551,15 +660,11 @@ export class RestApi {
   async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
     if (!url.pathname.startsWith('/api/v1/')) return false
     const method = (req.method || 'GET').toUpperCase()
-    if (this.corsOrigin) {
-      res.setHeader('Access-Control-Allow-Origin', this.corsOrigin)
-      res.setHeader('Vary', 'Origin')
-    }
+    this.applyCors(req, res)
     if (method === 'OPTIONS') {
       res.writeHead(204, {
-        ...(this.corsOrigin ? { 'Access-Control-Allow-Origin': this.corsOrigin } : {}),
-        'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-API-Key',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Authorization, Last-Event-ID, Content-Type, X-API-Key',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
         'Access-Control-Max-Age': '86400'
       })
       res.end()
@@ -579,7 +684,10 @@ export class RestApi {
       sendError(res, 503, 'api_disabled', 'REST API 未启用，请先在设置中创建 API 密钥')
       return true
     }
-    const identity = this.authenticate(req)
+    let identity = this.authenticate(req)
+    if (!identity && method === 'GET' && url.pathname === '/api/v1/events') {
+      identity = this.ticketIdentity(url.searchParams.get('ticket'))
+    }
     if (!identity) {
       sendError(res, 401, 'unauthorized', 'API 密钥无效或已失效')
       return true
@@ -603,8 +711,45 @@ export class RestApi {
     try {
       const parts = url.pathname.split('/').filter(Boolean).map((part) => decodeURIComponent(part))
       // parts: ['api', 'v1', ...]
+      if (parts[2] === 'events' && parts[3] === 'ticket' && parts.length === 4 && method === 'POST') {
+        sendJson(res, 200, { ok: true, ...this.issueTicket(identity.id) })
+        return true
+      }
       if (parts[2] === 'events' && parts.length === 3 && method === 'GET') {
-        this.openEvents(req, res, identity.id)
+        const lastEventId = req.headers['last-event-id']
+        this.openEvents(req, res, identity.id, typeof lastEventId === 'string' ? lastEventId : undefined)
+        return true
+      }
+
+      if (parts[2] === 'webhooks' && parts.length === 3 && method === 'GET') {
+        sendJson(res, 200, { ok: true, webhooks: this.webhookService().list(identity.id) })
+        return true
+      }
+
+      if (parts[2] === 'webhooks' && parts.length === 3 && method === 'POST') {
+        const body = await readJsonBody(req)
+        const created = this.webhookService().create(identity.id, body)
+        sendJson(res, 200, { ok: true, ...created.view, secret: created.secret })
+        return true
+      }
+
+      if (parts[2] === 'webhooks' && parts[3] && parts.length === 4 && method === 'PATCH') {
+        const body = await readJsonBody(req)
+        const updated = this.webhookService().update(identity.id, parts[3], body)
+        sendJson(res, 200, { ok: true, ...updated.view, ...(updated.secret ? { secret: updated.secret } : {}) })
+        return true
+      }
+
+      if (parts[2] === 'webhooks' && parts[3] && parts.length === 4 && method === 'DELETE') {
+        const removed = this.webhookService().remove(identity.id, parts[3])
+        if (!removed) throw new ApiError(404, 'webhook_not_found', '回调不存在')
+        sendJson(res, 200, { ok: true })
+        return true
+      }
+
+      if (parts[2] === 'webhooks' && parts[3] && parts[4] === 'ping' && parts.length === 5 && method === 'POST') {
+        const result = await this.webhookService().ping(identity.id, parts[3])
+        sendJson(res, 200, { ok: true, ...result })
         return true
       }
 
@@ -716,7 +861,8 @@ export class RestApi {
           stringValue(body['projectId']) || null,
           text,
           stringValue(body['timezone']) || undefined,
-          identity.id
+          identity.id,
+          body['notify'] !== false
         )
         sendJson(res, 200, { ...result, botId: parts[3] })
         return true
@@ -774,7 +920,8 @@ export class RestApi {
           parts[5]!,
           text,
           stringValue(body['timezone']) || undefined,
-          identity.id
+          identity.id,
+          body['notify'] !== false
         )
         sendJson(res, 200, result)
         return true
@@ -807,6 +954,10 @@ export class RestApi {
       sendError(res, 404, 'not_found', '接口不存在')
       return true
     } catch (error) {
+      if (error instanceof WebhookError) {
+        sendError(res, error.status, error.code, error.message)
+        return true
+      }
       if (error instanceof ApiError) {
         sendError(res, error.status, error.code, error.message)
         return true

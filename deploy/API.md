@@ -70,15 +70,78 @@ opens later applies it automatically.
 ### `GET /api/v1/events`
 
 Server-Sent Events stream for live updates. Authenticate with the same bearer
-key. The stream starts with a `snapshot` event, followed by events such as
-`message_delta`, `message`, `typing`, `status` and `approvals`. A keepalive
-comment is sent every 15 seconds. Revoking the key closes open streams
-immediately.
+key, or with a short-lived ticket. The stream starts with a `snapshot` event,
+followed by events such as `message_delta`, `message`, `typing`, `status` and
+`approvals`. Every event has an `id:` field; send `Last-Event-ID` to replay up
+to five minutes of events after a reconnect. A `: ping` comment is sent every
+20 seconds. Revoking the key closes open streams immediately.
+
+`message_delta.text` is incremental text; append it to the current message and
+reload the settled message after the matching `message` event.
 
 ```bash
 curl -N -H "Authorization: Bearer $BOTARK_API_KEY" \
   https://your-domain.example.com/api/v1/events
 ```
+
+Browser `EventSource` cannot set an Authorization header. Request a one-time
+ticket first; it is valid for 60 seconds:
+
+```http
+POST /api/v1/events/ticket
+Authorization: Bearer bk_...
+```
+
+```json
+{"ok":true,"ticket":"tk_...","expiresAt":1790000060000}
+```
+
+Then connect with `GET /api/v1/events?ticket=tk_...`. Add the AIOA origin to
+`BOTARK_API_CORS_ORIGIN` (comma-separated values are supported); preflight
+allows `Authorization` and `Last-Event-ID`.
+
+### Webhooks
+
+Register a callback for completed replies. The callback URL must be HTTPS and a
+key may own at most ten callbacks.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `POST /api/v1/webhooks` | `{url, events:["message.completed"], secret?}` | `{id,url,events,secret,createdAt}`; `secret` is returned only on creation |
+| `GET /api/v1/webhooks` | - | `{webhooks:[{id,url,events,createdAt,lastDeliveryAt?,lastStatus?}]}` without secrets |
+| `PATCH /api/v1/webhooks/{id}` | `{url?,events?,rotateSecret?:true}` | Updated fields; `secret` is returned only when rotated |
+| `DELETE /api/v1/webhooks/{id}` | - | `{ok:true}` |
+| `POST /api/v1/webhooks/{id}/ping` | - | Delivers `webhook.ping` and returns the status code and duration |
+
+Each delivery is a `POST` with `X-Webhook-Id`, `X-Webhook-Event`,
+`X-Webhook-Delivery`, `X-Webhook-Timestamp` (seconds) and
+`X-Webhook-Signature: sha256=HMAC-SHA256(secret, timestamp + "." + raw body)`.
+A receiver should reject a timestamp more than five minutes old. Delivery is
+at-least-once; deduplicate by `X-Webhook-Delivery`. Non-2xx responses are
+retried after 1m, 5m, 30m, 2h and 6h, and abandoned after 24 hours. A callback
+that keeps failing for three days is disabled. During secret rotation the
+header contains both signatures, comma-separated, for 24 hours.
+
+`message.completed` body:
+
+```json
+{
+  "id": "evt_...",
+  "type": "message.completed",
+  "createdAt": 1790000000000,
+  "botId": "bot1",
+  "accountId": "a1",
+  "projectId": "p1",
+  "messageId": "m-reply",
+  "replyTo": "m-sent",
+  "status": "done",
+  "error": null,
+  "preview": "回复正文前 200 字",
+  "toolCalls": 3
+}
+```
+
+Send endpoints accept `notify:false` to skip the callback for one message.
 
 ### `GET /api/v1/accounts`
 
