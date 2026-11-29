@@ -211,8 +211,7 @@ describe('register channel view', () => {
 
   it('names an undecidable batch without inventing an upstream error', () => {
     const view = registerChannelView(block({ verdict: 'unknown', ok: false, reason: '' }))
-    expect(view.tone).toBe('failure')
-    expect(view.text).toBe('网关无法判定最近一批的结论')
+    expect(view.tone).toBe('hidden')
   })
 
   it('stays hidden for a healthy channel', () => {

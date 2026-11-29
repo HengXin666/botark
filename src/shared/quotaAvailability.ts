@@ -10,6 +10,7 @@ export interface AccountQuotaAvailability {
   monthly?: QuotaSample
   binding: QuotaSample
   remainingPct: number
+  usedPct: number
   band: QuotaAvailabilityBand
 }
 
@@ -23,18 +24,22 @@ export function availabilityBand(remainingPct: number): QuotaAvailabilityBand {
   return 'unavailable'
 }
 
-/** Remaining share of a sample, 0-100. */
-export function remainingPercent(sample: Pick<QuotaSample, 'used' | 'limit' | 'unit'>): number {
+/** Remaining share of a sample, 0-100. A window that already reset reads as full. */
+export function remainingPercent(
+  sample: Pick<QuotaSample, 'used' | 'limit' | 'unit' | 'periodEnd'>,
+  now = Date.now()
+): number {
+  if (sample.periodEnd && sample.periodEnd <= now) return 100
   return Math.max(0, 100 - quotaPercent(sample))
 }
 
 /** Pick the sample with the least remaining share, i.e. the one that runs out first. */
-export function bindingSample(samples: QuotaSample[]): QuotaSample | null {
+export function bindingSample(samples: QuotaSample[], now = Date.now()): QuotaSample | null {
   let binding: QuotaSample | null = null
   let lowest = Number.POSITIVE_INFINITY
   for (const sample of samples) {
     if (!sample) continue
-    const remaining = remainingPercent(sample)
+    const remaining = remainingPercent(sample, now)
     if (remaining < lowest) {
       lowest = remaining
       binding = sample
@@ -59,15 +64,24 @@ function latestMetricSample(
 /** Daily and monthly meters of one account plus the tighter of the two. */
 export function accountQuotaAvailability(
   samples: QuotaSample[],
-  accountId: string
+  accountId: string,
+  now = Date.now()
 ): AccountQuotaAvailability | null {
-  const daily = latestMetricSample(samples, accountId, QUOTA_DAILY_METRIC_KEY)
-  const monthly = latestMetricSample(samples, accountId, QUOTA_POOL_METRIC_KEY)
+  const fresh = samples.filter((sample) => !sample.periodEnd || sample.periodEnd > now)
+  const daily = latestMetricSample(fresh, accountId, QUOTA_DAILY_METRIC_KEY)
+  const monthly = latestMetricSample(fresh, accountId, QUOTA_POOL_METRIC_KEY)
   const candidates: QuotaSample[] = []
   if (daily) candidates.push(daily)
   if (monthly) candidates.push(monthly)
-  const binding = bindingSample(candidates)
+  const binding = bindingSample(candidates, now)
   if (!binding) return null
-  const remainingPct = remainingPercent(binding)
-  return { daily, monthly, binding, remainingPct, band: availabilityBand(remainingPct) }
+  const remainingPct = remainingPercent(binding, now)
+  return {
+    daily,
+    monthly,
+    binding,
+    remainingPct,
+    usedPct: Math.max(0, 100 - remainingPct),
+    band: availabilityBand(remainingPct)
+  }
 }

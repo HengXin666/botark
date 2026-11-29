@@ -256,7 +256,7 @@ export function registerChannelView(register: FleetRegisterInfo | null): Registe
         text: reason === '' ? '上游未给出失败文本' : reason
       }
     case 'unknown':
-      return { tone: 'failure', text: '网关无法判定最近一批的结论' }
+      return { tone: 'hidden', text: '' }
     case 'ok':
       return { tone: 'hidden', text: '' }
     default:

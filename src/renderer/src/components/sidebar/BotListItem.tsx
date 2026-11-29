@@ -358,11 +358,16 @@ export const BotListItem = memo(function BotListItem({
           {!isPinnedTile && quota && (
             <span
               aria-hidden="true"
-              className={cn(
-                'pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-b-[11px]',
-                QUOTA_BAR_CLASS[quota.band]
-              )}
-            />
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-b-[11px] bg-hover"
+            >
+              <span
+                className={cn(
+                  'block h-full rounded-r-full transition-[width] duration-300',
+                  QUOTA_BAR_CLASS[quota.band]
+                )}
+                style={{ width: Math.max(quota.usedPct, 1.5) + '%' }}
+              />
+            </span>
           )}
         </button>
       )}
