@@ -6,6 +6,7 @@ import { BotAvatarEditorDialog } from '@/components/ui/BotAvatarEditorDialog'
 import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
+import { botDisplayName } from '@/lib/selectors'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotActivity, ChatMessage } from '@/types'
 import { t } from '@/lib/i18n'
@@ -145,6 +146,7 @@ export const BotListItem = memo(function BotListItem({
   const renameBot = useBotStore((s) => s.renameBot)
   const removeBot = useBotStore((s) => s.removeBot)
   const groups = useBotStore((s) => s.groups)
+  const displayName = botDisplayName(bot, groups)
   const moveBotToGroup = useBotStore((s) => s.moveBotToGroup)
   const togglePinBot = useBotStore((s) => s.togglePinBot)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -234,7 +236,7 @@ export const BotListItem = memo(function BotListItem({
         )}
       </div>
       <span className="mt-1.5 block w-full truncate text-center text-[12px] leading-4 font-medium text-ink">
-        {bot.name}
+        {displayName}
       </span>
     </>
   ) : isCollapsedRail ? (
@@ -295,7 +297,7 @@ export const BotListItem = memo(function BotListItem({
         ) : (
           <span className="flex items-baseline justify-between gap-1.5">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-[14px] leading-5 font-medium text-ink">{bot.name}</span>
+              <span className="truncate text-[14px] leading-5 font-medium text-ink">{displayName}</span>
               {pendingCount > 0 && (
                 <span className="grid h-[15px] min-w-[15px] shrink-0 place-items-center rounded-full bg-status-attention px-1 text-[9.5px] font-semibold leading-none text-white tabular-nums" title={'待我处理 ' + pendingCount}>
                   {pendingCount > 99 ? '99+' : pendingCount}

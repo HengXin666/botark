@@ -9,7 +9,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { STATUS_LABEL } from '@/components/ui/Status'
 import { getBridge, runtimePlatform } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
-import { getBotStatus } from '@/lib/selectors'
+import { botDisplayName, getBotStatus } from '@/lib/selectors'
 import { harkHasHistory } from '@shared/harkProjects'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { useBotStore } from '@/store/botStore'
@@ -62,6 +62,8 @@ function useEnsureGrokAgentBound(bot: Bot): void {
 
 export function ChatHeader({ bot, accounts: _accounts }: ChatHeaderProps) {
   const allAccounts = useBotStore((s) => s.accounts)
+  const groups = useBotStore((s) => s.groups)
+  const displayName = botDisplayName(bot, groups)
   const infoOpen = useBotStore((s) => s.infoPanelOpen)
   const toggleInfoPanel = useBotStore((s) => s.toggleInfoPanel)
   const webSessionOpen = useBotStore((s) => s.webSessionOpen)
@@ -182,12 +184,12 @@ export function ChatHeader({ bot, accounts: _accounts }: ChatHeaderProps) {
           ringClassName="ring-main"
         />
         <span className="flex min-w-0 flex-col items-start">
-          <h1 className="max-w-full min-w-0 truncate text-[14px] leading-[18px] font-medium text-ink">{bot.name}</h1>
+          <h1 className="max-w-full min-w-0 truncate text-[14px] leading-[18px] font-medium text-ink">{displayName}</h1>
           {(status !== 'online' || (bot.platformId === 'hark' && bot.activeSessionTitle)) && (
             <span className="-mt-0.5 max-w-full truncate text-[10.5px] leading-[13px] text-ink-muted" data-capsule-status>
               {status !== 'online'
                 ? STATUS_LABEL[status]
-                : `· ${bot.activeSessionTitle}`}
+                : `项目 · ${bot.activeSessionTitle}`}
             </span>
           )}
         </span>

@@ -1,6 +1,13 @@
 import type { ConnectionStatus } from '@adapters/types'
 import type { Bot, BotAccount, BotGroup, ChatMessage } from '@/types'
 
+/** Bot name prefixed with its workspace group, for distinguishing sessions. */
+export function botDisplayName(bot: Bot, groups: BotGroup[]): string {
+  const group = groups.find((item) => item.id === bot.groupId)
+  const name = group?.name?.trim()
+  return name ? `[${name}] ${bot.name}` : bot.name
+}
+
 /** A bot's status is the status of the account it currently sends from. */
 export function getBotStatus(bot: Bot, accounts: Record<string, BotAccount>): ConnectionStatus {
   return accounts[bot.activeAccountId]?.status ?? 'offline'
