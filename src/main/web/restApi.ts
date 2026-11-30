@@ -12,7 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiKeyIdentity } from '@shared/apiKeys'
 import { HARK_CHANNELS } from '@shared/ipc'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
-import { parseHarkConversations } from '@shared/harkProjects'
+import { parseHarkConversations, parseHarkStatuses } from '@shared/harkProjects'
 import { WebhookError } from './webhookStore'
 import type { WebhookService } from './webhookService'
 
@@ -225,6 +225,26 @@ function normalizeHarkMessages(raw: unknown): Array<Record<string, unknown>> {
       ...(message['error'] ? { error: stringValue(message['error']) } : {})
     }]
   })
+}
+
+// Hark 的时间有两种: ISO, 或 "Sat 2026-11-28 8:00 AM (UTC+08:00)"
+const HARK_TIME = /(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?\s*\(UTC([+-])(\d{2}):(\d{2})\)/i
+
+export function harkTimeMs(value: string): number {
+  const m = HARK_TIME.exec(value)
+  if (m) {
+    let hour = Number(m[4]) % 12
+    if (!m[6]) hour = Number(m[4])
+    else if (m[6].toUpperCase() === 'PM') hour += 12
+    const offset = (m[7] === '-' ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9]))
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hour, Number(m[5])) - offset * 60_000
+  }
+  const t = Date.parse(value)
+  return Number.isFinite(t) ? t : 0
+}
+
+function activityMs(project: Record<string, unknown>): number {
+  return harkTimeMs(stringValue(project['activityAt']))
 }
 
 function normalizeProject(raw: Record<string, unknown>): Record<string, unknown> {
@@ -505,8 +525,21 @@ export class RestApi {
     return bot
   }
 
+  /** 一个账号各会话的实时状态; 取不到给空表 */
+  private async harkStatuses(accountId: string): Promise<Record<string, string>> {
+    try {
+      return parseHarkStatuses(await this.harkRpc({ accountId, op: 'conversationStatus' }))
+    } catch {
+      return {}
+    }
+  }
+
   private async harkRpc(request: Record<string, unknown>): Promise<unknown> {
     const response = (await this.invokeIpc('bothub:hark:rpc', [request])) as HarkRpcResponse | null
+    if (response && response.ok !== true && (response.status === 403 || /Hark API error 403/.test(response.message ?? ''))) {
+      // Hark 的 403 多半是出口 IP 被拦 (和登录时的 IP 对不上 / 节点被封), 换一个可用 IP 通常就好
+      throw new ApiError(403, 'hark_forbidden', 'Hark 拒绝了请求 (403), 多半是这个账号的出口 IP 被拦了, 换一个可用 IP 再试')
+    }
     if (!response || response.ok !== true) {
       const status = typeof response?.status === 'number' && response.status >= 400 ? response.status : 502
       throw new ApiError(status, response?.code || 'platform_error', response?.message || 'Hark 平台请求失败')
@@ -915,12 +948,58 @@ export class RestApi {
         if (accountPlatform(account) !== 'hark') {
           throw new ApiError(501, 'platform_not_supported', '项目接口先支持 Hark')
         }
-        const data = await this.harkRpc({ accountId: parts[3], op: 'listConversations' })
-        sendJson(res, 200, {
-          ok: true,
-          accountId: parts[3],
-          projects: parseHarkConversations(data).map((project) => normalizeProject(project as unknown as Record<string, unknown>))
-        })
+        // 列表带上每个会话的实时状态 (working / unread ...), 取不到状态不影响列表; 归档的不给, 最近更新的在前
+        const [data, statuses] = await Promise.all([
+          this.harkRpc({ accountId: parts[3], op: 'listConversations' }),
+          this.harkStatuses(parts[3])
+        ])
+        const projects = parseHarkConversations(data)
+          .map((project) => normalizeProject(project as unknown as Record<string, unknown>))
+          .filter((project) => !project['archivedAt'])
+          .map((project) => {
+            const status = statuses[String(project['id'])]
+            return status ? { ...project, status } : project
+          })
+          .map((project) => ({ ...project, activityMs: activityMs(project) }))
+          .sort((a, b) => b.activityMs - a.activityMs)
+        sendJson(res, 200, { ok: true, accountId: parts[3], projects })
+        return true
+      }
+
+      if (parts[2] === 'accounts' && parts[3] && parts[4] === 'projects' && parts[5] && parts.length === 6 && method === 'DELETE') {
+        const account = this.findAccount(this.snapshot(), parts[3])
+        if (accountPlatform(account) !== 'hark') {
+          throw new ApiError(501, 'platform_not_supported', '项目接口先支持 Hark')
+        }
+        try {
+          await this.harkRpc({ accountId: parts[3], op: 'call', method: 'DELETE', path: `/conversations/${encodeURIComponent(parts[5])}` })
+        } catch (err) {
+          // 已经不在了也算删掉
+          if (!(err instanceof ApiError && err.status === 404)) throw err
+        }
+        sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], deleted: true })
+        return true
+      }
+
+      if (parts[2] === 'accounts' && parts[3] && parts[4] === 'watch' && parts.length === 5 && method === 'POST') {
+        // 盯一个会话的实时动态 (思考 / 调用工具等 narration), 结果走 SSE snapshot 的 activityText;
+        // 不给 projectId 时盯正在工作的那个会话
+        const account = this.findAccount(this.snapshot(), parts[3])
+        if (accountPlatform(account) !== 'hark') {
+          throw new ApiError(501, 'platform_not_supported', '实时动态先支持 Hark')
+        }
+        const body = await readJsonBody(req)
+        let projectId = stringValue(body['projectId'])
+        if (!projectId) {
+          const statuses = await this.harkStatuses(parts[3])
+          projectId = Object.keys(statuses).find((id) => statuses[id]?.toLowerCase() === 'working') ?? ''
+        }
+        if (!projectId) {
+          sendJson(res, 200, { ok: true, accountId: parts[3], watching: false })
+          return true
+        }
+        await this.harkRpc({ accountId: parts[3], op: 'watchConversation', conversationId: projectId })
+        sendJson(res, 200, { ok: true, accountId: parts[3], projectId, watching: true })
         return true
       }
 

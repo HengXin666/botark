@@ -50,10 +50,25 @@ const api = new RestApi({
         ok: true,
         data: {
           conversations: [
-            { id: 'p1', kind: 'project', title: 'Alpha', favorite: false, archivedAt: null, activityAt: '2026-11-28T00:00:00.000Z' }
+            { id: 'p1', kind: 'project', title: 'Alpha', favorite: false, archivedAt: null, activityAt: '2026-11-28T00:00:00.000Z' },
+
+            { id: 'p2', kind: 'project', title: 'Beta', favorite: false, archivedAt: null, activityAt: 'Sat 2026-11-28 9:30 PM (UTC+08:00)' },
+            { id: 'p3', kind: 'project', title: 'Old', favorite: false, archivedAt: '2026-11-01T00:00:00Z', activityAt: '2026-11-01T00:00:00Z' }
           ]
         }
       }
+    }
+    if (channel === 'bothub:hark:rpc' && request.op === 'conversationStatus') {
+      return { ok: true, data: { statuses: { p2: 'working' } } }
+    }
+    if (channel === 'bothub:hark:rpc' && request.op === 'watchConversation') {
+      return { ok: true, data: { watching: true } }
+    }
+    if (channel === 'bothub:hark:rpc' && request.op === 'call' && request.method === 'DELETE') {
+      return String(request.path).endsWith('/gone') ? { ok: false, status: 404, message: 'not found' } : { ok: true, data: {} }
+    }
+    if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages' && request.conversationId === 'blocked') {
+      return { ok: false, status: 403, message: 'Hark API error 403' }
     }
     if (channel === 'bothub:muse:proxy:get') {
       return { mode: 'socks5', host: '10.0.0.1', port: 1080, username: 'u', hasPassword: true }
@@ -206,10 +221,39 @@ describe('rest api v1', () => {
     expect(invalid.body.error.code).toBe('invalid_workspace_metadata')
   })
 
+  it('lists projects newest first with live status and drops archived ones', async () => {
+    const res = await json('/api/v1/accounts/h1/projects', auth())
+    expect(res.body.projects.map((p: { id: string }) => p.id)).toEqual(['p2', 'p1'])
+    expect(res.body.projects[0]).toMatchObject({ status: 'working' })
+    expect(res.body.projects[0].activityMs).toBeGreaterThan(res.body.projects[1].activityMs)
+    expect(res.body.projects[1].status).toBeUndefined()
+  })
+
+  it('deletes a project, treating an already gone one as deleted', async () => {
+    const del = await json('/api/v1/accounts/h1/projects/p2', auth({ method: 'DELETE' }))
+    expect(del.status).toBe(200)
+    expect(del.body).toMatchObject({ deleted: true, projectId: 'p2' })
+    const call = calls.filter((c) => c.channel === 'bothub:hark:rpc' && (c.args[0] as any).method === 'DELETE').pop()
+    expect((call!.args[0] as any).path).toBe('/conversations/p2')
+    const gone = await json('/api/v1/accounts/h1/projects/gone', auth({ method: 'DELETE' }))
+    expect(gone.status).toBe(200)
+  })
+
+  it('watches the working project when no projectId is given', async () => {
+    const res = await json('/api/v1/accounts/h1/watch', auth({ method: 'POST', body: '{}' }))
+    expect(res.body).toMatchObject({ watching: true, projectId: 'p2' })
+  })
+
+  it('explains a Hark 403 as a blocked egress IP', async () => {
+    const res = await json('/api/v1/accounts/h1/projects/blocked/messages', auth())
+    expect(res.status).toBe(403)
+    expect(JSON.stringify(res.body)).toContain('hark_forbidden')
+  })
+
   it('lists Hark projects and project messages', async () => {
     const projects = await json('/api/v1/accounts/h1/projects', auth())
     expect(projects.status).toBe(200)
-    expect(projects.body.projects[0]).toMatchObject({ id: 'p1', title: 'Alpha' })
+    expect(projects.body.projects.find((p: { id: string }) => p.id === 'p1')).toMatchObject({ id: 'p1', title: 'Alpha' })
     const messages = await json('/api/v1/accounts/h1/projects/p1/messages', auth())
     expect(messages.body.messages[0]).toMatchObject({ id: 'm1', role: 'user', text: 'hello' })
   })
