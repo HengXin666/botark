@@ -277,6 +277,14 @@ describe('rest api v1', () => {
       emit({ type: 'status', accountId: 'h1', status: 'online' })
       const second = await reader.read()
       expect(new TextDecoder().decode(second.value)).toContain('event: status')
+      // Snapshot bursts collapse into one event without message bodies
+      emit({ type: 'snapshot', snapshot: { ...snapshot, updatedAtMs: 1 } })
+      emit({ type: 'snapshot', snapshot: { ...snapshot, updatedAtMs: 2 } })
+      const third = new TextDecoder().decode((await reader.read()).value)
+      expect(third).toContain('event: snapshot')
+      const data = JSON.parse(third.split('data: ')[1]!.trim())
+      expect(data.snapshot.updatedAtMs).toBe(2)
+      expect(data.snapshot.messages).toEqual({})
     } finally {
       controller.abort()
       await new Promise<void>((resolve) => sseServer.close(() => resolve()))

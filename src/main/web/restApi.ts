@@ -25,6 +25,15 @@ const REPLY_POLL_RETRY_MS = 5_000
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
 
+
+/** Coalesce window for live snapshot events on the REST SSE stream. */
+export const SSE_SNAPSHOT_COALESCE_MS = 1000
+
+/** Snapshot for REST SSE clients: workspace, bots and accounts without message bodies. */
+export function slimSnapshot(snapshot: MobileWorkspaceSnapshot): MobileWorkspaceSnapshot {
+  return { ...snapshot, messages: {} }
+}
+
 export interface RestApiOptions {
   version: string
   getSnapshot: () => MobileWorkspaceSnapshot | null
@@ -277,10 +286,16 @@ export class RestApi {
   private readonly sseHistory: Array<{ id: string; payload: string; at: number }> = []
   private sseSeq = 0
   private deltaSeq = 0
+  // Snapshots fire on every workspace change; coalesce them and drop message bodies
+  // (REST clients read messages from the messages endpoints).
+  private pendingSnapshot: MobileWorkspaceSnapshot | null = null
+  private snapshotTimer: ReturnType<typeof setTimeout> | null = null
   private readonly unsubscribeEvents?: () => void
 
   dispose(): void {
     this.unsubscribeEvents?.()
+    if (this.snapshotTimer) clearTimeout(this.snapshotTimer)
+    this.snapshotTimer = null
     for (const client of this.sseClients.keys()) {
       try {
         client.end()
@@ -347,6 +362,22 @@ export class RestApi {
   }
 
   private broadcastSse(event: unknown): void {
+    if (event && typeof event === 'object' && (event as Record<string, unknown>)['type'] === 'snapshot') {
+      this.pendingSnapshot = (event as { snapshot: MobileWorkspaceSnapshot }).snapshot
+      if (this.snapshotTimer) return
+      this.snapshotTimer = setTimeout(() => {
+        this.snapshotTimer = null
+        const snapshot = this.pendingSnapshot
+        this.pendingSnapshot = null
+        if (snapshot) this.writeSse({ type: 'snapshot', snapshot: slimSnapshot(snapshot) })
+      }, SSE_SNAPSHOT_COALESCE_MS)
+      this.snapshotTimer.unref?.()
+      return
+    }
+    this.writeSse(event)
+  }
+
+  private writeSse(event: unknown): void {
     const payload = this.ssePayload(event)
     for (const [client, keyId] of this.sseClients) {
       if (this.isKeyActive && !this.isKeyActive(keyId)) {
@@ -375,7 +406,7 @@ export class RestApi {
     })
     res.write('retry: 3000\n\n')
     const snapshot = this.getSnapshot()
-    if (snapshot) res.write('id: snapshot\nevent: snapshot\ndata: ' + JSON.stringify({ type: 'snapshot', snapshot }) + '\n\n')
+    if (snapshot) res.write('id: snapshot\nevent: snapshot\ndata: ' + JSON.stringify({ type: 'snapshot', snapshot: slimSnapshot(snapshot) }) + '\n\n')
     const since = lastEventId ? this.sseHistory.findIndex((item) => item.id === lastEventId) : -1
     // Replay only when resuming with Last-Event-ID; fresh connections rely on the snapshot
     const replay = since >= 0 ? this.sseHistory.slice(since + 1) : []
