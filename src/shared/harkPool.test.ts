@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findHarkAccountId, harkPoolAccountId, harkPoolGroupName, harkTierForLimit, parseHarkPoolAccounts } from './harkPool'
+import { findHarkAccountId, harkPoolAccountId, harkTierForLimit, parseHarkPoolAccounts } from './harkPool'
 
 describe('harkPool', () => {
   it('classifies 16M as Pro2, 8M as Pro and 75k as unknown', () => {
@@ -7,16 +7,6 @@ describe('harkPool', () => {
     expect(harkTierForLimit(8_000_000)).toBe('pro')
     expect(harkTierForLimit(75_000)).toBe('unknown')
     expect(harkTierForLimit(undefined)).toBe('unknown')
-    expect(harkPoolGroupName('pro2')).toBe('Pro2')
-    expect(harkPoolGroupName('pro')).toBe('Pro1')
-    expect(harkPoolGroupName('unknown')).toBe('无月额度')
-  })
-
-  it('never sends an unread tier into the 8M group', () => {
-    for (const tier of ['unknown'] as const) {
-      expect(harkPoolGroupName(tier)).not.toBe('Pro1')
-      expect(harkPoolGroupName(tier)).not.toBe('Pro2')
-    }
   })
 
   it('joins export tokens with the live quota snapshot', () => {

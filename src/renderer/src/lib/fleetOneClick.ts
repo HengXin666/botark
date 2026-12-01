@@ -188,8 +188,6 @@ function importTrace(result: HarkPoolSyncResult): string {
   const parts = [
     '新增 ' + result.added,
     '重注入 ' + result.refreshed,
-    '迁移 ' + result.moved,
-    '保留 ' + result.kept,
     '已存在 ' + result.existing
   ]
   if (result.failed > 0) parts.push('失败 ' + result.failed)

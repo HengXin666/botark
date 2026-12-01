@@ -20,7 +20,7 @@ import { useBotStore } from '@/store/botStore'
 import { startPrefsSync, usePrefsStore } from '@/store/prefsStore'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { getBridge } from '@/lib/bridge'
-import { syncHarkPool } from '@/lib/harkPoolSync'
+import { restoreAutoGroupedBots, syncHarkPool } from '@/lib/harkPoolSync'
 import { syncRemoteHarkAccounts } from '@/lib/remoteHarkSync'
 import { applySavedWorkspaceMetadata, startWorkspaceMetadataBridge } from '@/services/workspaceMetadataBridge'
 
@@ -34,6 +34,11 @@ export default function App() {
   useQuotaUsageCollector()
 
   useEffect(() => startWorkspaceMetadataBridge(), [])
+
+  useEffect(() => {
+    const moved = restoreAutoGroupedBots()
+    if (moved > 0) console.info('[hark-pool] restored auto-grouped bots', moved)
+  }, [])
 
   // Details only make sense next to a selected bot, or next to an existing room.
   const infoOpen = useBotStore((s) => {

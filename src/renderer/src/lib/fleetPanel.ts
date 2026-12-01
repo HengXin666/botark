@@ -256,6 +256,12 @@ export function registerChannelView(register: FleetRegisterInfo | null): Registe
         text: reason === '' ? '上游未给出失败文本' : reason
       }
     case 'unknown':
+      if (register.last_job) {
+        return {
+          tone: 'failure',
+          text: '上次注册任务 ' + register.last_job + ' 未成功, 先看任务日志再重试'
+        }
+      }
       return { tone: 'hidden', text: '' }
     case 'ok':
       return { tone: 'hidden', text: '' }

@@ -209,9 +209,15 @@ describe('register channel view', () => {
     expect(view.text).toBe('上游未给出失败文本')
   })
 
-  it('names an undecidable batch without inventing an upstream error', () => {
-    const view = registerChannelView(block({ verdict: 'unknown', ok: false, reason: '' }))
-    expect(view.tone).toBe('hidden')
+  it('names an undecidable batch that carries a job id', () => {
+    const view = registerChannelView(block({ verdict: 'unknown', ok: false, reason: '', last_job: '20261129-044540-1871d0' }))
+    expect(view.tone).toBe('failure')
+    expect(view.text).toContain('20261129-044540-1871d0')
+    expect(view.text).not.toContain('register_channel_unknown')
+  })
+
+  it('stays hidden when an undecidable batch has no job id', () => {
+    expect(registerChannelView(block({ verdict: 'unknown', ok: false, reason: '' })).tone).toBe('hidden')
   })
 
   it('stays hidden for a healthy channel', () => {
