@@ -421,6 +421,7 @@ async function runAssign(
       const cfg = await decryptPoolItem(slot)
       if (cfg && cfg.mode !== "direct" && cfg.host && cfg.port) candidates.push({ slot, cfg })
     }
+    candidates.sort((left, right) => Number(right.slot.source === 'ur') - Number(left.slot.source === 'ur'))
     const total = candidates.length
     const liveSlots: typeof pool = []
     const deadIds = new Set<string>()
@@ -437,7 +438,7 @@ async function runAssign(
       batch += 1
       const slice = candidates.slice(i, i + batchSize)
       const results = await Promise.all(slice.map(async ({ slot, cfg }) => {
-        const probe = await probeProxyNode(cfg, 4_000)
+        const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
         return { slot, ok: probe.ok }
       }))
       probed += slice.length
@@ -543,7 +544,7 @@ export async function assignOneUnusedProxy(accountId: string): Promise<AssignNex
       const results = await Promise.all(slice.map(async (slot) => {
         const cfg = await decryptPoolItem(slot)
         if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port) return { id: slot.id, ok: false }
-        const probe = await probeProxyNode(cfg, 4_000)
+        const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
         return { id: slot.id, ok: probe.ok }
       }))
       probed += results.length

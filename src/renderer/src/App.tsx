@@ -127,7 +127,7 @@ export default function App() {
         }
         try {
           await muse.syncNodeMaint()
-          if (muse.syncUrPool) await muse.syncUrPool().catch(() => undefined)
+          if (muse.syncUrPool) void muse.syncUrPool().catch(() => undefined)
           // Pass broken accounts first so the limited live pool replaces their
           // dead proxies instead of handing new nodes to already-working rows.
           await muse.assignProxyPool(ids, [])

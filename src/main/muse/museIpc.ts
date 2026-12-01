@@ -398,7 +398,7 @@ export function registerMuseIpc(): void {
     }
     if (!result.assigned) {
       const synced = await syncUrPool().catch(() => null)
-      if (synced?.configured && synced.imported > 0) {
+      if (synced?.configured && (synced.imported > 0 || synced.selected > 0)) {
         result = await assignOneUnusedProxy(accountId)
       }
     }
