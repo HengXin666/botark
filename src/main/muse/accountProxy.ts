@@ -330,7 +330,7 @@ async function importIntoPoolUnlocked(
     added += 1
   }
   // Keep new and re-synced nodes first: one assignment probes only the first 64 free slots.
-  const rest = existing.filter((item) => !promotedIds.has(item.id))
+  const rest = existing.filter((item) => !promotedIds.has(item.id) && !(source && item.source === source))
   writePoolStore([...newItems, ...promotedItems, ...rest])
   return added
 }

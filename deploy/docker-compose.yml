@@ -36,6 +36,7 @@ services:
       NODE_MAINT_BASE_URL: "${NODE_MAINT_BASE_URL:-http://host.docker.internal:28530}"
       # Optional UR pool subscription (host-network ur-pool service).
       UR_POOL_SUB_URL: "${UR_POOL_SUB_URL:-}"
+      UR_POOL_SYNC_INTERVAL_MS: "${UR_POOL_SYNC_INTERVAL_MS:-600000}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

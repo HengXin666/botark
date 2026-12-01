@@ -18,7 +18,7 @@ import { registerAntigravityIpc } from './antigravity/antigravityIpc'
 import { cancelAllAntigravityRuns } from './antigravity/antigravityClient'
 import { registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
 import { applyAllStoredProxies, lookupProxyCredentials } from './muse/accountProxy'
-import { syncUrPool } from './muse/urPool'
+import { syncUrPool, urPoolSubUrl } from './muse/urPool'
 import { persistMihomoBindings, restoreMihomoFromFile, stopMihomo } from './muse/mihomoManager'
 import { hardenVaultFilePermissions, registerVaultIpc } from './securityVault'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
@@ -269,6 +269,16 @@ app.whenReady().then(async () => {
       if (result.configured) console.info('[ur-pool] startup sync:', result.imported, '/', result.total)
     })
     .catch((error) => console.warn('[ur-pool] startup sync failed:', error))
+  const urSyncIntervalMs = Number(process.env['UR_POOL_SYNC_INTERVAL_MS'] || '600000')
+  if (urPoolSubUrl() && Number.isFinite(urSyncIntervalMs) && urSyncIntervalMs >= 60_000) {
+    setInterval(() => {
+      void syncUrPool()
+        .then((result) => {
+          if (result.configured) console.info('[ur-pool] periodic sync:', result.imported, '/', result.total)
+        })
+        .catch((error) => console.warn('[ur-pool] periodic sync failed:', error))
+    }, urSyncIntervalMs).unref()
+  }
   void restoreMihomoFromFile()
   if (WEB_MODE) captureIpcHandlers()
   registerWebViewIpc()

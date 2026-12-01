@@ -10,7 +10,18 @@ export function urPoolSubUrl(): string {
 }
 
 /** Import all working UR accounts as https proxy-pool entries. */
-export async function syncUrPool(): Promise<UrPoolSyncResult> {
+let activeSync: Promise<UrPoolSyncResult> | null = null
+
+export function syncUrPool(): Promise<UrPoolSyncResult> {
+  if (!activeSync) {
+    activeSync = runUrPoolSync().finally(() => {
+      activeSync = null
+    })
+  }
+  return activeSync
+}
+
+async function runUrPoolSync(): Promise<UrPoolSyncResult> {
   const url = urPoolSubUrl()
   if (!url) {
     return { configured: false, url: '', imported: 0, total: 0, selected: 0, errors: [] }
