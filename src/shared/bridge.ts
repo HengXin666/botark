@@ -187,6 +187,7 @@ export interface MuseBridge {
   getProxyPoolItemSecret(id: string): Promise<{ mode: Exclude<import('./ipc').MuseProxyMode, 'direct'>; host: string; port: number; username?: string; password?: string } | null>
   syncNodeMaint(): Promise<{ live: number }>
   syncProtocol(limit?: number): Promise<{ live: number }>
+  syncUrPool(): Promise<import('./ipc').UrPoolSyncResult>
 }
 
 export interface UpdateBridge {

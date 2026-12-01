@@ -109,6 +109,7 @@ const bridge: BotHubBridge = {
     reimportProxyConfigs: (nodes, accountIds) => ipcRenderer.invoke(MUSE_CHANNELS.reimportProxyConfigs, nodes, accountIds),
     syncNodeMaint: () => ipcRenderer.invoke(MUSE_CHANNELS.syncNodeMaint),
     syncProtocol: (limit?: number) => ipcRenderer.invoke(MUSE_CHANNELS.syncProtocol, limit),
+    syncUrPool: () => ipcRenderer.invoke(MUSE_CHANNELS.syncUrPool),
     getProxyPoolItemSecret: (id) => ipcRenderer.invoke(MUSE_CHANNELS.getProxyPoolItemSecret, id)
   },
   updates: {

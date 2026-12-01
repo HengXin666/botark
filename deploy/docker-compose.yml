@@ -34,6 +34,8 @@ services:
       BOTARK_API_CORS_ORIGIN: "${BOTARK_API_CORS_ORIGIN:-}"
       # node-maint intelligence service (host network on the same VPS).
       NODE_MAINT_BASE_URL: "${NODE_MAINT_BASE_URL:-http://host.docker.internal:28530}"
+      # Optional UR pool subscription (host-network ur-pool service).
+      UR_POOL_SUB_URL: "${UR_POOL_SUB_URL:-}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

@@ -230,6 +230,7 @@ interface StoredPoolItem {
   id: string
   enc: string
   assignedAccountId?: string
+  source?: string
 }
 
 function poolStorePath(): string {
@@ -277,44 +278,60 @@ export async function listProxyPool(): Promise<MuseProxyPoolItemView[]> {
 
 export async function importProxyPool(
   rawText: string,
-  defaultMode: Exclude<MuseProxyMode, "direct"> = "socks5"
+  defaultMode: Exclude<MuseProxyMode, "direct"> = "socks5",
+  source?: string
 ): Promise<{ added: number; total: number; items: MuseProxyPoolItemView[] }> {
   const available = await safeStorage.isAsyncEncryptionAvailable()
   if (!available) {
     throw new Error("safeStorage encryption unavailable")
   }
-  const added = await withProxyStoreLock(() => importIntoPoolUnlocked(rawText, defaultMode))
+  const added = await withProxyStoreLock(() => importIntoPoolUnlocked(rawText, defaultMode, source))
   const items = await listProxyPool()
   return { added, total: items.length, items }
 }
 
 async function importIntoPoolUnlocked(
   rawText: string,
-  defaultMode: Exclude<MuseProxyMode, "direct">
+  defaultMode: Exclude<MuseProxyMode, "direct">,
+  source?: string
 ): Promise<number> {
   const existing = readPoolStore()
   const existingConfigs = await Promise.all(existing.map(decryptPoolItem))
-  const seenKeys = new Set(
-    existingConfigs
-      .filter((c): c is MuseProxyConfig => Boolean(c && c.host && c.port))
-      .map((c) => `${c.mode}://${c.username || ""}@${c.host}:${c.port}`)
-  )
+  const existingByKey = new Map<string, StoredPoolItem>()
+  existingConfigs.forEach((config, index) => {
+    if (!config || !config.host || !config.port) return
+    existingByKey.set(`${config.mode}://${config.username || ""}@${config.host}:${config.port}`, existing[index])
+  })
+  const seenKeys = new Set(existingByKey.keys())
 
   let added = 0
+  const newItems: StoredPoolItem[] = []
+  const promotedItems: StoredPoolItem[] = []
+  const promotedIds = new Set<string>()
   for (const line of rawText.split(/\r?\n/)) {
     const parsed = parseProxyLine(line, defaultMode)
     if (!parsed || parsed.mode === "direct" || !parsed.host || !parsed.port) continue
     const key = `${parsed.mode}://${parsed.username || ""}@${parsed.host}:${parsed.port}`
+    const existingItem = existingByKey.get(key)
+    if (existingItem && !promotedIds.has(existingItem.id)) {
+      if (source) existingItem.source = source
+      promotedItems.push(existingItem)
+      promotedIds.add(existingItem.id)
+      continue
+    }
     if (seenKeys.has(key)) continue
     seenKeys.add(key)
     const enc = await safeStorage.encryptStringAsync(JSON.stringify(parsed))
-    existing.push({
+    newItems.push({
       id: `px_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-      enc: enc.toString("base64")
+      enc: enc.toString("base64"),
+      ...(source ? { source } : {})
     })
     added += 1
   }
-  writePoolStore(existing)
+  // Keep new and re-synced nodes first: one assignment probes only the first 64 free slots.
+  const rest = existing.filter((item) => !promotedIds.has(item.id))
+  writePoolStore([...newItems, ...promotedItems, ...rest])
   return added
 }
 
@@ -512,8 +529,11 @@ export async function assignOneUnusedProxy(accountId: string): Promise<AssignNex
     const pool = readPoolStore()
     // Only genuinely free slots are candidates; the slot currently held by
     // this account is released (not re-picked) so a broken proxy is swapped.
-    const freeSlots = pool.filter((s) => !s.assignedAccountId)
-    const budget = Math.min(freeSlots.length, 64)
+    const freeSlots = pool
+      .filter((s) => !s.assignedAccountId)
+      .sort((left, right) => Number(right.source === 'ur') - Number(left.source === 'ur'))
+    const urCount = freeSlots.filter((slot) => slot.source === 'ur').length
+    const budget = Math.min(freeSlots.length, Math.max(64, urCount))
     const liveIds = new Set<string>()
     const deadIds = new Set<string>()
     let probed = 0

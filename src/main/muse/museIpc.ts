@@ -21,6 +21,7 @@ import {
   type MuseProxyMode
 } from './accountProxy'
 import { saveSyncedProtocolNodes, syncProtocolNodes } from './protocolNodes'
+import { syncUrPool } from './urPool'
 import { mihomoStatus } from './mihomoManager'
 import { rebindGrokAccountWatch } from '../grok/grokWatchManager'
 import { rebindDotAccountNetwork } from '../dot/dotClient'
@@ -335,6 +336,10 @@ export function registerMuseIpc(): void {
     })
   })
 
+  ipcMain.handle(MUSE_CHANNELS.syncUrPool, async () => {
+    return syncUrPool()
+  })
+
   ipcMain.handle(MUSE_CHANNELS.syncProtocol, async (event, limit: unknown) => {
     const max = typeof limit === 'number' && limit > 0 ? Math.min(limit, 8000) : 4000
     const live = await syncProtocolNodes(max, (p) => {
@@ -390,6 +395,12 @@ export function registerMuseIpc(): void {
     if (!result.assigned && result.probed === 0) {
       const imported = await fillPoolFromMihomoBindings().catch(() => 0)
       if (imported > 0) result = await assignOneUnusedProxy(accountId)
+    }
+    if (!result.assigned) {
+      const synced = await syncUrPool().catch(() => null)
+      if (synced?.configured && synced.imported > 0) {
+        result = await assignOneUnusedProxy(accountId)
+      }
     }
     if (!result.assigned) return result
     await managerFor(event).applyAccountProxy(accountId).catch(() => undefined)

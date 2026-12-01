@@ -18,7 +18,8 @@ export interface SubscriptionResult {
 export async function importSubscription(
   url: string,
   defaultMode: Exclude<MuseProxyMode, 'direct'> = 'http',
-  criteria?: ProxySelectionCriteria
+  criteria?: ProxySelectionCriteria,
+  source?: string
 ): Promise<SubscriptionResult> {
   const maskedUrl = maskSubscriptionUrl(url)
   let text: string
@@ -34,7 +35,7 @@ export async function importSubscription(
       errors: [...parsed.errors, 'no endpoint passed selection'], maskedUrl
     }
   }
-  const res = await importProxyPool(lines, defaultMode)
+  const res = await importProxyPool(lines, defaultMode, source)
   return {
     format: parsed.format, total: parsed.nodes.length + parsed.skipped, imported: res.added,
     skipped: parsed.skipped, candidates: selection.candidates, selected: selection.kept,

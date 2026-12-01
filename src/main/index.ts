@@ -18,6 +18,7 @@ import { registerAntigravityIpc } from './antigravity/antigravityIpc'
 import { cancelAllAntigravityRuns } from './antigravity/antigravityClient'
 import { registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
 import { applyAllStoredProxies, lookupProxyCredentials } from './muse/accountProxy'
+import { syncUrPool } from './muse/urPool'
 import { persistMihomoBindings, restoreMihomoFromFile, stopMihomo } from './muse/mihomoManager'
 import { hardenVaultFilePermissions, registerVaultIpc } from './securityVault'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
@@ -263,6 +264,11 @@ app.whenReady().then(async () => {
   hardenVaultFilePermissions()
   // Before any partition loads: otherwise the first requests go direct.
   await Promise.race([applyAllStoredProxies(), new Promise((r) => setTimeout(r, 5_000))])
+  void syncUrPool()
+    .then((result) => {
+      if (result.configured) console.info('[ur-pool] startup sync:', result.imported, '/', result.total)
+    })
+    .catch((error) => console.warn('[ur-pool] startup sync failed:', error))
   void restoreMihomoFromFile()
   if (WEB_MODE) captureIpcHandlers()
   registerWebViewIpc()

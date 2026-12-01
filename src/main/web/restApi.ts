@@ -10,7 +10,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiKeyIdentity } from '@shared/apiKeys'
-import { HARK_CHANNELS } from '@shared/ipc'
+import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { parseHarkConversations, parseHarkStatuses } from '@shared/harkProjects'
 import { WebhookError } from './webhookStore'
@@ -1045,6 +1045,12 @@ export class RestApi {
           body['notify'] !== false
         )
         sendJson(res, 200, result)
+        return true
+      }
+
+      if (parts[2] === 'proxy-pool' && parts[3] === 'ur' && parts[4] === 'sync' && parts.length === 5 && method === 'POST') {
+        const result = (await this.invokeIpc(MUSE_CHANNELS.syncUrPool, [])) as Record<string, unknown>
+        sendJson(res, 200, { ok: true, ...result })
         return true
       }
 

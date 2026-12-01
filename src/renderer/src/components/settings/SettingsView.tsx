@@ -384,6 +384,30 @@ export function SettingsView() {
       setBusy(false)
     }
   }
+  const handleSyncUrPool = async () => {
+    const muse = getBridge()?.muse
+    if (!muse?.syncUrPool) return
+    setBusy(true)
+    setError(undefined)
+    setHint(undefined)
+    setAssignProgress('正在同步 UR 号池...')
+    try {
+      const res = await muse.syncUrPool()
+      if (!res.configured) {
+        setHint('未配置 UR_POOL_SUB_URL')
+      } else {
+        setHint(`UR 号池：候选 ${res.total}，筛选保留 ${res.selected}，导入 ${res.imported}${res.errors.length ? `（${res.errors.join('; ')}）` : ''}`)
+      }
+      setAssignProgress(undefined)
+      await refreshProxiesAndPool()
+    } catch (err) {
+      setAssignProgress(undefined)
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleSyncProtocol = async () => {
     const muse = getBridge()?.muse
     if (!muse?.syncProtocol) return
@@ -2173,6 +2197,9 @@ export function SettingsView() {
                       </Button>
                       <Button variant="secondary" size="sm" disabled={busy || allAccounts.length === 0} onClick={() => void handleSyncProtocol()}>
                         <Shuffle className="size-3.5" /> 同步 vless 协议节点
+                      </Button>
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleSyncUrPool()}>
+                        <RefreshCw className="size-3.5" /> 同步 UR 号池
                       </Button>
                     </div>
                   </div>

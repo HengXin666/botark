@@ -102,7 +102,8 @@ export const MUSE_CHANNELS = {
   reimportProxyConfigs: 'bothub:muse:proxy-pool:reimport',
   getProxyPoolItemSecret: 'bothub:muse:proxy-pool:item-secret',
   syncNodeMaint: 'bothub:muse:proxy-pool:sync-node-maint',
-  syncProtocol: 'bothub:muse:proxy-pool:sync-protocol'
+  syncProtocol: 'bothub:muse:proxy-pool:sync-protocol',
+  syncUrPool: 'bothub:muse:proxy-pool:sync-ur-pool'
 } as const
 
 export interface MuseEnsureRequest {
@@ -320,6 +321,15 @@ export interface MuseProxyPoolItemView {
 export type AssignNextProxyResult =
   | { assigned: true; view: MuseProxyView; probed: number; removed: number }
   | { assigned: false; probed: number; removed: number }
+
+export interface UrPoolSyncResult {
+  configured: boolean
+  url: string
+  imported: number
+  total: number
+  selected: number
+  errors: string[]
+}
 
 export type MuseMainEvent =
   | { type: 'status'; status: MuseSessionStatus }
