@@ -1,2 +1,2 @@
 - 客户端 UI 改动只改本仓库, 禁止改 DSH 安装包
-- BotArk 的 Bot 列表与聊天头显示 "[分组名] Bot 名", 分组名即工作区名
+- BotArk 的 Bot 列表与聊天头显示 "[项目名] Bot 名", 项目名取该 Bot 当前 Hark 会话的项目标题 (activeSessionTitle), 不是侧栏分组名

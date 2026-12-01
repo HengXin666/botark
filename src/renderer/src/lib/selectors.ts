@@ -1,11 +1,28 @@
 import type { ConnectionStatus } from '@adapters/types'
+import { harkProjectTitle, harkProjectsByRecency, harkWorkingProjects } from '@shared/harkProjects'
 import type { Bot, BotAccount, BotGroup, ChatMessage } from '@/types'
 
-/** Bot name prefixed with its workspace group, for distinguishing sessions. */
-export function botDisplayName(bot: Bot, groups: BotGroup[]): string {
-  const group = groups.find((item) => item.id === bot.groupId)
-  const name = group?.name?.trim()
-  return name ? `[${name}] ${bot.name}` : bot.name
+/** Hark project the bot is working in right now — the conversation's workspace name. */
+export function botProjectName(bot: Bot): string {
+  if (bot.platformId !== 'hark') return ''
+  const activeTitle = bot.activeSessionTitle?.trim()
+  if (activeTitle) return activeTitle
+  const projects = bot.harkProjects ?? []
+  const active = projects.find(
+    (project) =>
+      project.id === bot.activeSessionId && project.kind === 'project' && project.archivedAt === null
+  )
+  if (active) return harkProjectTitle(active)
+  const working = harkWorkingProjects(projects, bot.harkProjectStatuses ?? {})
+  const workingHere = working.find((project) => project.id === bot.activeSessionId)
+  const workingRecent = workingHere ?? harkProjectsByRecency(working)[0]
+  return workingRecent ? harkProjectTitle(workingRecent) : ''
+}
+
+/** Bot name prefixed with the Hark project it is currently working in, for distinguishing sessions. */
+export function botDisplayName(bot: Bot): string {
+  const project = botProjectName(bot)
+  return project ? `[${project}] ${bot.name}` : bot.name
 }
 
 /** A bot's status is the status of the account it currently sends from. */

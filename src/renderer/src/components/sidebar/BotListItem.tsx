@@ -146,7 +146,7 @@ export const BotListItem = memo(function BotListItem({
   const renameBot = useBotStore((s) => s.renameBot)
   const removeBot = useBotStore((s) => s.removeBot)
   const groups = useBotStore((s) => s.groups)
-  const displayName = botDisplayName(bot, groups)
+  const displayName = botDisplayName(bot)
   const moveBotToGroup = useBotStore((s) => s.moveBotToGroup)
   const togglePinBot = useBotStore((s) => s.togglePinBot)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -381,7 +381,7 @@ export const BotListItem = memo(function BotListItem({
           ref={rowRef}
           type="button"
           data-bot-row
-          title={isCollapsedRail ? bot.name : !isPinnedTile && quota ? quotaTooltip(quota) : undefined}
+          title={isCollapsedRail ? displayName : !isPinnedTile && quota ? quotaTooltip(quota) : undefined}
           onClick={handleSelect}
           aria-current={selected ? 'page' : undefined}
           className={cn(rowClass, 'focus-visible:outline-offset-[-2px]')}
@@ -413,7 +413,7 @@ export const BotListItem = memo(function BotListItem({
           }}
         >
           <MenuTrigger
-            aria-label={`Actions for ${bot.name}`}
+            aria-label={`Actions for ${displayName}`}
             className={cn(
               'press-icon absolute grid size-6 place-items-center rounded-full text-ink-secondary',
               isPinnedTile ? 'top-1.5 right-1.5' : 'top-1/2 right-2 size-7 -translate-y-1/2',
