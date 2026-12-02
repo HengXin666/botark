@@ -234,7 +234,9 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
     const keyword = query.trim().toLowerCase()
     const matches = keyword ? projects.filter((item) => conversationTitle(item).toLowerCase().includes(keyword)) : projects
     const split = splitAwaitingAction(matches, statuses, openedAt, completedAtByProject)
-    return [...split.awaiting, ...split.rest]
+    // Completed projects are rendered in the pinned "已完成 · 待处理" section;
+    // do not repeat them in the regular project list below.
+    return split.rest
   }, [completedAtByProject, openedAt, projects, query, statuses])
   const workingProjects = useMemo(
     () => harkWorkingProjects(projects, statuses),
