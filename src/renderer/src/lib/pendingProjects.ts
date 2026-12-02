@@ -14,6 +14,7 @@ export interface PendingProjectItem {
   activityAt: string
   status: string
   openedAt: number
+  completedAt?: number
 }
 
 let cachedReadAt: Record<string, number> | null = null
@@ -102,10 +103,12 @@ export function collectPendingProjects(
   for (const bot of bots) {
     if (bot.platformId !== 'hark' || !bot.harkProjects) continue
     const statuses = bot.harkProjectStatuses ?? {}
+    const completedAtByProject = bot.harkProjectCompletedAt ?? {}
     for (const project of bot.harkProjects) {
       if (project.kind !== 'project' || project.archivedAt !== null) continue
       const openedAt = readAt[projectReadKey(bot.id, project.id)] ?? 0
-      if (!harkProjectAwaiting(project, statuses, openedAt)) continue
+      const completedAt = completedAtByProject[project.id] ?? 0
+      if (!harkProjectAwaiting(project, statuses, openedAt, completedAt)) continue
       items.push({
         botId: bot.id,
         botName: bot.name,
@@ -113,7 +116,8 @@ export function collectPendingProjects(
         title: harkProjectTitle(project),
         activityAt: project.activityAt,
         status: harkProjectStatus(project, statuses),
-        openedAt
+        openedAt,
+        completedAt
       })
     }
   }

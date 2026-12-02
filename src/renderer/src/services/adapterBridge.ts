@@ -122,6 +122,11 @@ function handleEvent(event: AdapterEvent): void {
       break
     }
     case "harkCompleted": {
+      for (const bot of store.bots) {
+        if (bot.platformId === 'hark' && bot.accountIds.includes(event.accountId)) {
+          store.markHarkProjectCompleted(bot.id, event.conversationId)
+        }
+      }
       const activeBot = store.bots.find(
         (bot) => bot.activeAccountId === event.accountId && bot.activeSessionId === event.conversationId
       )

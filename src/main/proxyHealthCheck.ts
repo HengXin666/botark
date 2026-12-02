@@ -175,7 +175,10 @@ export async function probeProxyUrl(
       }
       await response.body?.cancel().catch(() => undefined)
       lastStatus = response.status
-      lastError = `代理探测返回 HTTP ${response.status}`
+      lastError =
+        response.status === 403 && /(^|\/\/)app\.hark\.com(\/|$)/i.test(targetUrl)
+          ? 'Hark 403：该出口被 Cloudflare 拦截，请更换能访问 app.hark.com 的代理'
+          : `代理探测返回 HTTP ${response.status}`
     } catch (err) {
       lastError = formatProxyProbeError(err, timeoutMs)
       const isAuth407 = /407|Proxy Authentication Required|proxy auth/i.test(collectErrorText(err))

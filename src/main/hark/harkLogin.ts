@@ -9,7 +9,8 @@
 
 import { BrowserWindow, session as electronSession, shell } from 'electron'
 import { applyProxyToPartition } from '../muse/accountProxy'
-import { partitionForAccount } from '../webContentsViewManager'
+import { cleanEmbeddedUserAgent, partitionForAccount } from '../webContentsViewManager'
+import { destroyWebViewsForAccount } from '../webViewIpc'
 import {
   extractHandle,
   HARK_LOGIN_URL,
@@ -83,6 +84,11 @@ export async function openHarkLoginWindow(accountId: string, parent?: BrowserWin
     return
   }
 
+  // Never let a background WebContentsView on this partition run auth/redirect
+  // alongside the login window — they reset each other's OAuth flow (same fix
+  // as MuseSessionManager.openLogin).
+  destroyWebViewsForAccount(accountId)
+
   // Enforce per-account proxy BEFORE probing session or loading app.hark.com/login (fail-closed).
   await applyProxyToPartition(accountId)
 
@@ -102,12 +108,7 @@ export async function openHarkLoginWindow(accountId: string, parent?: BrowserWin
 
   const partition = partitionForAccount(accountId)
   const ses = electronSession.fromPartition(partition)
-  const cleanUa = ses
-    .getUserAgent()
-    .replace(/\s+Electron\/[\d.]+/gi, '')
-    .replace(/\s+(?:BotArk|BotHub)\/[\d.a-z-]+/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
+  const cleanUa = cleanEmbeddedUserAgent(ses.getUserAgent())
   ses.setUserAgent(cleanUa)
 
   const win = new BrowserWindow({
@@ -153,6 +154,9 @@ export async function openHarkLoginWindow(accountId: string, parent?: BrowserWin
     const hit = await probeSignedIn(accountId)
     if (!hit) return
     settling = true
+    // The next web session must be a fresh view so it picks up the new cookie
+    // and cannot keep showing the old Cloudflare-challenged blank page.
+    destroyWebViewsForAccount(accountId)
     const { handle, displayName } = extractHandle(hit.session)
     // Emit BEFORE close so add-bot advances to Name (same race Muse fixed).
     emit({
@@ -228,6 +232,7 @@ export async function cancelHarkLogin(accountId: string): Promise<void> {
   const win = loginWindows.get(accountId)
   loginWindows.delete(accountId)
   if (win && !win.isDestroyed()) win.destroy()
+  destroyWebViewsForAccount(accountId)
   try {
     const ses = electronSession.fromPartition(partitionForAccount(accountId))
     await ses.clearStorageData()

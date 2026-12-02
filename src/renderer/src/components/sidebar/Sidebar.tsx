@@ -45,8 +45,8 @@ function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
       <button
         type="button"
         onClick={toggleSidebarCollapsed}
-        aria-label={'待我处理 ' + items.length}
-        title={'待我处理 ' + items.length}
+        aria-label={'已完成 · 待我处理 ' + items.length}
+        title={'已完成 · 待我处理 ' + items.length}
         className="press relative grid size-9 place-items-center rounded-xl bg-status-attention/10 text-status-attention-ink hover:bg-status-attention/15"
       >
         <Inbox className="size-4" aria-hidden />
@@ -65,7 +65,7 @@ function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
         className="press flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[12px] text-status-attention-ink hover:bg-hover"
       >
         <Inbox className="size-3.5 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-left font-medium">待我处理 {items.length}</span>
+        <span className="min-w-0 flex-1 truncate text-left font-medium">已完成 · 待我处理 {items.length}</span>
         <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', expanded && 'rotate-180')} aria-hidden />
       </button>
       {expanded && (

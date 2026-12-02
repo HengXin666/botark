@@ -95,7 +95,7 @@ const bridge: BotHubBridge = {
       ipcRenderer.invoke(MUSE_CHANNELS.uploadWorkspaceFile, accountId, args),
     getProxy: (accountId) => ipcRenderer.invoke(MUSE_CHANNELS.getProxy, accountId),
     setProxy: (accountId, config) => ipcRenderer.invoke(MUSE_CHANNELS.setProxy, accountId, config),
-    testProxy: (accountId, config) => ipcRenderer.invoke(MUSE_CHANNELS.testProxy, accountId, config),
+    testProxy: (accountId, config, platformId) => ipcRenderer.invoke(MUSE_CHANNELS.testProxy, accountId, config, platformId),
     listProxyPool: () => ipcRenderer.invoke(MUSE_CHANNELS.listProxyPool),
     importProxyPool: (rawText, defaultMode) =>
       ipcRenderer.invoke(MUSE_CHANNELS.importProxyPool, rawText, defaultMode),
@@ -103,7 +103,7 @@ const bridge: BotHubBridge = {
     clearProxyPool: () => ipcRenderer.invoke(MUSE_CHANNELS.clearProxyPool),
     assignProxyPool: (accountIds, keepIds) => ipcRenderer.invoke(MUSE_CHANNELS.assignProxyPool, accountIds, keepIds),
     testProxyPool: (ids) => ipcRenderer.invoke(MUSE_CHANNELS.testProxyPool, ids),
-    assignNextAvailableProxy: (accountId) => ipcRenderer.invoke(MUSE_CHANNELS.assignNextAvailableProxy, accountId),
+    assignNextAvailableProxy: (accountId, platformId) => ipcRenderer.invoke(MUSE_CHANNELS.assignNextAvailableProxy, accountId, platformId),
     subscribeProxyPool: (url, defaultMode) => ipcRenderer.invoke(MUSE_CHANNELS.subscribeProxyPool, url, defaultMode),
     listSubscriptionSources: () => ipcRenderer.invoke(MUSE_CHANNELS.listSubscriptionSources),
     reimportProxyConfigs: (nodes, accountIds) => ipcRenderer.invoke(MUSE_CHANNELS.reimportProxyConfigs, nodes, accountIds),

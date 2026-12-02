@@ -32,6 +32,25 @@ export function partitionForAccount(accountId: string): string {
   return `persist:bothub-account-${accountId.replace(/[^a-zA-Z0-9_-]/g, '_')}`
 }
 
+const FALLBACK_EMBEDDED_USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
+
+/**
+ * Strip `Electron/<ver>` and app identifiers (`BotArk/...`, `BotHub/...`) from
+ * an embedded session UA. Cloudflare's cf_clearance is bound to IP + UA, so a
+ * logged-in WebContentsView must present the same clean Chrome UA the login
+ * window used; otherwise Hark re-challenges the partition and renders blank.
+ */
+export function cleanEmbeddedUserAgent(rawUa: string): string {
+  const cleaned = rawUa
+    .replace(/\s+Electron\/[\d.]+/gi, '')
+    .replace(/\s+(?:BotArk|BotHub)\/[\d.a-z-]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  if (/Chrome\/[\d.]+/i.test(cleaned)) return cleaned
+  return FALLBACK_EMBEDDED_USER_AGENT
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 }
@@ -107,6 +126,10 @@ export class WebContentsViewManager {
     }
 
     const partition = partitionForAccount(request.accountId)
+    const ses = electronSession.fromPartition(partition)
+    const cleanUa = cleanEmbeddedUserAgent(ses.getUserAgent())
+    ses.setUserAgent(cleanUa)
+
     const view = new WebContentsView({
       webPreferences: {
         partition,
@@ -117,6 +140,7 @@ export class WebContentsViewManager {
         backgroundThrottling: false
       }
     })
+    view.webContents.setUserAgent(cleanUa)
     view.setBackgroundColor('#ffffff')
 
     // Popups open in the user's browser; the embedded page never spawns windows.
@@ -228,13 +252,18 @@ export class WebContentsViewManager {
   }
 
 
+  /** Destroy every view for this account without touching its cookies. */
+  destroyForAccount(accountId: string): void {
+    const doomed = [...this.views.entries()].filter(([, m]) => m.info.accountId === accountId)
+    for (const [viewId] of doomed) this.destroy(viewId)
+  }
+
   /**
    * Destroy every view for this account, then wipe the persist partition
    * (cookies, localStorage, indexedDB) so the next ensure starts signed out.
    */
   async clearPartition(accountId: string): Promise<void> {
-    const doomed = [...this.views.entries()].filter(([, m]) => m.info.accountId === accountId)
-    for (const [viewId] of doomed) this.destroy(viewId)
+    this.destroyForAccount(accountId)
     const partition = partitionForAccount(accountId)
     const ses = electronSession.fromPartition(partition)
     await ses.clearStorageData()

@@ -319,8 +319,8 @@ export interface MuseProxyPoolItemView {
 
 /** Outcome of a single-account "assign next available proxy" action. */
 export type AssignNextProxyResult =
-  | { assigned: true; view: MuseProxyView; probed: number; removed: number }
-  | { assigned: false; probed: number; removed: number }
+  | { assigned: true; view: MuseProxyView; probed: number; removed: number; blocked?: number }
+  | { assigned: false; probed: number; removed: number; blocked?: number }
 
 export interface UrPoolSyncResult {
   configured: boolean
@@ -1044,6 +1044,8 @@ export interface HarkAuthStatus {
   handle?: string
   displayName?: string
   hasProxy?: boolean
+  /** Present when the session probe failed; carries the upstream status/code. */
+  error?: { status?: number; code?: string; message: string }
 }
 
 export type HarkRpcRequest =

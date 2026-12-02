@@ -244,6 +244,8 @@ export interface BotHubState {
   deleteHarkConversation: (botId: string, conversationId: string) => Promise<void>
   /** Hark: cache the project list/statuses for mobile sync. */
   setHarkProjectData: (botId: string, projects: HarkProjectSummary[], statuses: Record<string, string>) => void
+  /** Hark: remember when a project was last observed as finished. */
+  markHarkProjectCompleted: (botId: string, projectId: string, at?: number) => void
   /** Hark: restore the last active conversation on launch (default true). */
   setHarkResumeLastConversation: (enabled: boolean) => void
 
@@ -1749,6 +1751,14 @@ export const useBotStore = create<BotHubState>()(
         harkProjectsUpdatedAt: Date.now()
       })),
 
+    markHarkProjectCompleted: (botId, projectId, at = Date.now()) =>
+      patchBot(botId, (bot) => ({
+        harkProjectCompletedAt: {
+          ...(bot.harkProjectCompletedAt ?? {}),
+          [projectId]: at
+        }
+      })),
+
     setHarkResumeLastConversation: (enabled) => {
       set({ harkResumeLastConversation: enabled })
       androidBridge()?.command('setHarkResumeLast', JSON.stringify({ enabled }))
@@ -1805,10 +1815,13 @@ export const useBotStore = create<BotHubState>()(
           if (item.id !== botId) return item
           const nextStatuses = { ...(item.harkProjectStatuses ?? {}) }
           delete nextStatuses[conversationId]
+          const nextCompletedAt = { ...(item.harkProjectCompletedAt ?? {}) }
+          delete nextCompletedAt[conversationId]
           return {
             ...item,
             harkProjects: (item.harkProjects ?? []).filter((project) => project.id !== conversationId),
             harkProjectStatuses: nextStatuses,
+            harkProjectCompletedAt: nextCompletedAt,
             ...(deletingActive
               ? {
                   activeSessionId: undefined,

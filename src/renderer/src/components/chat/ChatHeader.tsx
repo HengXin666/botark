@@ -10,7 +10,7 @@ import { STATUS_LABEL } from '@/components/ui/Status'
 import { getBridge, runtimePlatform } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { botDisplayName, getBotStatus } from '@/lib/selectors'
-import { harkHasHistory } from '@shared/harkProjects'
+import { harkProjectDone } from '@shared/harkProjects'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { useBotStore } from '@/store/botStore'
 import { adapterRegistry } from '@adapters/registry'
@@ -89,8 +89,13 @@ export function ChatHeader({ bot, accounts: _accounts }: ChatHeaderProps) {
       bot.activeSessionId &&
       !typing &&
       !activity?.busy &&
-      activeHarkProject?.status !== 'working' &&
-      (activeHarkProject ? harkHasHistory(activeHarkProject) : lastMessage?.role === 'bot')
+      (activeHarkProject
+        ? harkProjectDone(
+            activeHarkProject,
+            bot.harkProjectStatuses ?? {},
+            bot.harkProjectCompletedAt?.[bot.activeSessionId] ?? 0
+          )
+        : (bot.harkProjectCompletedAt?.[bot.activeSessionId] ?? 0) > 0 || lastMessage?.role === 'bot')
   )
   const inspector = getPlatformInspector(bot.platformId)
   const [startingFresh, setStartingFresh] = useState(false)

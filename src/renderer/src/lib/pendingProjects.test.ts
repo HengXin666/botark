@@ -84,6 +84,27 @@ describe('collectPendingProjects', () => {
     expect(collectPendingProjects([bot], readAt)).toEqual([])
   })
 
+  it('treats a project recorded by a completion event as pending until opened', () => {
+    const completedAt = Date.parse('2026-11-27T10:00:02.000Z')
+    const completedBot = botFixture({
+      harkProjects: [
+        {
+          id: 'completed-event',
+          kind: 'project',
+          title: 'Completed event',
+          favorite: false,
+          archivedAt: null,
+          activityAt: '2026-11-27T10:00:00.000Z'
+        }
+      ],
+      harkProjectCompletedAt: { 'completed-event': completedAt }
+    })
+    const items = collectPendingProjects([completedBot], {})
+    expect(items.map((item) => item.projectId)).toEqual(['completed-event'])
+    expect(items[0]).toMatchObject({ completedAt })
+    expect(collectPendingProjects([completedBot], { 'b1::completed-event': completedAt })).toEqual([])
+  })
+
   it('aggregates counts across bots and hides an empty strip', () => {
     const second = botFixture({
       id: 'b2',

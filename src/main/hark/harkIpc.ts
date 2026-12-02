@@ -131,7 +131,7 @@ async function statusFor(accountId: string): Promise<HarkAuthStatus> {
       unwatchHarkStatuses(accountId)
       unwatchHarkActivity(accountId)
     }
-    return { accountId, signedIn: false, hasProxy }
+    return { accountId, signedIn: false, hasProxy, ...(probe.error ? { error: probe.error } : {}) }
   }
   // Keep every signed-in account observable at the background rate. The
   // status monitor promotes up to 10 opened/working accounts to its 5s live

@@ -113,12 +113,15 @@ export function ProxySection({ accountId }: { accountId: string }) {
     setError(undefined)
     setHint(undefined)
     try {
-      const result = await muse.assignNextAvailableProxy(accountId)
+      const result = await muse.assignNextAvailableProxy(accountId, platformId)
       if (!result.assigned) {
+        const blocked = result.blocked ?? 0
         setError(
-          result.removed > 0
-            ? `探测 ${result.probed} 个空闲节点、剔除 ${result.removed} 个失效节点，仍没有可用节点；请到「设置 → 代理池与自动分配」同步或导入节点后再试`
-            : '代理池里没有未被占用的节点；请到「设置 → 代理池与自动分配」同步或导入节点后再试'
+          blocked > 0
+            ? `探测 ${result.probed} 个空闲节点，其中 ${blocked} 个能连通但被 Hark/Cloudflare 拦截；没有可用的 Hark 出口。请在「设置 → 代理池与自动分配」补充住宅/干净出口节点后重试`
+            : result.removed > 0
+              ? `探测 ${result.probed} 个空闲节点、剔除 ${result.removed} 个失效节点，仍没有可用节点；请到「设置 → 代理池与自动分配」同步或导入节点后再试`
+              : '代理池里没有未被占用的节点；请到「设置 → 代理池与自动分配」同步或导入节点后再试'
         )
         await refreshPool()
         return
@@ -144,13 +147,17 @@ export function ProxySection({ accountId }: { accountId: string }) {
     setError(undefined)
     setTestResult(null)
     try {
-      const result = await muse.testProxy(accountId, {
-        mode,
-        host: host.trim() || undefined,
-        port: port.trim() ? Number(port) : undefined,
-        username: username.trim() || undefined,
-        password: password || undefined
-      })
+      const result = await muse.testProxy(
+        accountId,
+        {
+          mode,
+          host: host.trim() || undefined,
+          port: port.trim() ? Number(port) : undefined,
+          username: username.trim() || undefined,
+          password: password || undefined
+        },
+        platformId
+      )
       setTestResult(result)
     } catch (err) {
       setTestResult({
@@ -278,7 +285,7 @@ export function ProxySection({ accountId }: { accountId: string }) {
             {t('Save proxy')}
           </Button>
           <Button size="sm" variant="secondary" disabled={testing || saving || picking} onClick={() => void test()}>
-            {testing ? '测速中…' : '测试延迟'}
+            {testing ? '测速中…' : platformId === 'hark' ? '测试 Hark 连通性' : '测试延迟'}
           </Button>
         </div>
         {testResult && (
@@ -295,10 +302,16 @@ export function ProxySection({ accountId }: { accountId: string }) {
           onClick={() => void assignNextAvailable()}
         >
           <Shuffle className="size-3.5" aria-hidden />
-          {assigning ? t('Assigning…') : t('Assign an unused available proxy')}
+          {assigning
+            ? t('Assigning…')
+            : platformId === 'hark'
+              ? '一键分配 Hark 可用代理'
+              : t('Assign an unused available proxy')}
         </Button>
         <p className="text-[10.5px] leading-snug text-ink-muted">
-          一键探测代理池，挑一个未被其他账号占用且当前可连通的节点立即替换生效；连不通的节点会自动剔除。
+          {platformId === 'hark'
+            ? '一键探测空闲节点能否访问 app.hark.com，挑一个未被占用且未被 Cloudflare 拦截的节点立即替换；能连通但被拦截的节点会保留给其他平台使用。'
+            : '一键探测代理池，挑一个未被其他账号占用且当前可连通的节点立即替换生效；连不通的节点会自动剔除。'}
         </p>
       </div>
     </Section>

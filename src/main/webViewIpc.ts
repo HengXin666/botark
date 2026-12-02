@@ -13,6 +13,15 @@ export function attachWebViewManager(window: BrowserWindow): WebContentsViewMana
   return manager
 }
 
+/**
+ * Destroy every embedded view for one account across all windows, leaving the
+ * persist partition (cookies/localStorage) intact. Login flows call this so no
+ * background view can race the visible login window on the same partition.
+ */
+export function destroyWebViewsForAccount(accountId: string): void {
+  for (const manager of managers.values()) manager.destroyForAccount(accountId)
+}
+
 function managerFor(event: IpcMainEvent | IpcMainInvokeEvent): WebContentsViewManager {
   // Only windows we created (and registered) may control web views.
   const manager = managers.get(event.sender.id)

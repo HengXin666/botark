@@ -3,6 +3,7 @@ import * as net from 'node:net'
 import * as tls from 'node:tls'
 import { SocksProxyAgent } from 'socks-proxy-agent'
 
+import { proxyFetch } from '../proxyTransport'
 import type { MuseProxyConfig } from './accountProxy'
 
 export function buildAccountProxyUrl(cfg: MuseProxyConfig): string | null {
@@ -18,6 +19,67 @@ export function buildAccountProxyUrl(cfg: MuseProxyConfig): string | null {
 }
 
 type ProbeResult = { ok: boolean; egressIp?: string; error?: string }
+
+/**
+ * Hark-specific reachability probe. A proxy can be healthy for generic traffic
+ * while Hark's Cloudflare edge still returns its block page (the common cause
+ * of "everything works except app.hark.com"). `reachable` distinguishes a dead
+ * endpoint from a live-but-blocked one so callers never delete a node that may
+ * still serve another platform.
+ */
+export type HarkProbeResult = {
+  ok: boolean
+  reachable: boolean
+  status?: number
+  cloudflare?: boolean
+  error?: string
+}
+
+const HARK_PROBE_URL = 'https://app.hark.com/api/auth/ok'
+const HARK_PROBE_UA =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.88 Safari/537.36'
+
+export async function probeHarkProxyNode(
+  cfg: MuseProxyConfig,
+  timeoutMs = 12_000
+): Promise<HarkProbeResult> {
+  if (cfg.mode === 'direct' || !cfg.host || !cfg.port) {
+    return { ok: false, reachable: false, error: 'no endpoint' }
+  }
+  const url = buildAccountProxyUrl(cfg)
+  if (!url) return { ok: false, reachable: false, error: 'invalid endpoint' }
+  try {
+    const response = await proxyFetch(url, HARK_PROBE_URL, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { Accept: 'application/json', 'User-Agent': HARK_PROBE_UA },
+      signal: AbortSignal.timeout(timeoutMs)
+    })
+    const text = await response.text().catch(() => '')
+    if (response.ok && /"ok"\s*:\s*true/i.test(text)) {
+      return { ok: true, reachable: true, status: response.status }
+    }
+    if (
+      response.status === 403 ||
+      /just a moment|attention required|cf-chl|cloudflare|enable javascript and cookies/i.test(text)
+    ) {
+      return {
+        ok: false,
+        reachable: true,
+        status: response.status,
+        cloudflare: true,
+        error: 'Hark 403：该出口被 Cloudflare 拦截'
+      }
+    }
+    return { ok: false, reachable: true, status: response.status, error: `Hark 探测 HTTP ${response.status}` }
+  } catch (error) {
+    return {
+      ok: false,
+      reachable: false,
+      error: error instanceof Error ? error.message : String(error)
+    }
+  }
+}
 
 /** Verify a proxy endpoint can actually reach the public internet. */
 export async function probeProxyNode(

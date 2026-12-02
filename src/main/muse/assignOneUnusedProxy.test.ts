@@ -8,8 +8,10 @@ const setProxy = vi.fn(async (_cfg: unknown) => undefined)
 
 // Deterministic probe: host '10.0.0.1' is dead, every other endpoint is live.
 const probe = vi.hoisted(() => vi.fn())
+const harkProbe = vi.hoisted(() => vi.fn())
 vi.mock('./proxyProbe', () => ({
   probeProxyNode: probe,
+  probeHarkProxyNode: harkProbe,
   buildAccountProxyUrl: (cfg: { mode: string; host?: string; port?: number }) =>
     cfg.mode === 'direct' || !cfg.host || !cfg.port ? null : `${cfg.mode}://${cfg.host}:${cfg.port}`
 }))
@@ -34,8 +36,13 @@ const readAccounts = () => JSON.parse(readFileSync(accountPath(), 'utf8')) as Re
 
 beforeEach(() => {
   probe.mockReset()
+  harkProbe.mockReset()
   setProxy.mockClear()
   probe.mockImplementation(async (cfg: { host?: string }) => ({ ok: cfg.host !== '10.0.0.1' }))
+  harkProbe.mockImplementation(async (cfg: { host?: string }) => ({
+    ok: cfg.host === '10.0.0.8',
+    reachable: cfg.host !== '10.0.0.1'
+  }))
   writeFileSync(poolPath(), JSON.stringify([]))
   writeFileSync(accountPath(), JSON.stringify({}))
 })
@@ -87,6 +94,22 @@ describe('assignOneUnusedProxy', () => {
     expect(readPool().map((s) => [s.id, s.assignedAccountId])).toEqual([['busy', 'acc1']])
     expect(readAccounts()['acc1']).toBeDefined()
     expect(setProxy).not.toHaveBeenCalled()
+  })
+
+  it('skips Hark-cloudflare-blocked nodes without deleting them', async () => {
+    writeFileSync(poolPath(), JSON.stringify([
+      { id: 'blocked', enc: enc({ mode: 'http', host: '10.0.0.2', port: 8080 }) },
+      { id: 'hark-ok', enc: enc({ mode: 'http', host: '10.0.0.8', port: 8080 }) }
+    ]))
+    const result = await assignOneUnusedProxy('acc1', 'hark')
+    expect(result).toMatchObject({ assigned: true, blocked: 1 })
+    expect(harkProbe).toHaveBeenCalledTimes(2)
+    // The blocked node stays in the pool for other platforms; only the usable
+    // node is bound to this Hark account.
+    expect(readPool().map((s) => [s.id, s.assignedAccountId])).toEqual([
+      ['blocked', undefined],
+      ['hark-ok', 'acc1']
+    ])
   })
 
   it('reports no probe when the pool has no free slot at all', async () => {

@@ -270,12 +270,17 @@ export function registerMuseIpc(): void {
     return view
   })
 
-  ipcMain.handle(MUSE_CHANNELS.testProxy, async (_event, accountId: unknown, config: unknown) => {
+  ipcMain.handle(MUSE_CHANNELS.testProxy, async (_event, accountId: unknown, config: unknown, platformId: unknown) => {
     if (typeof accountId !== 'string') throw new TypeError('Invalid accountId')
     if (config !== undefined && (!config || typeof config !== 'object')) {
       throw new TypeError('Invalid proxy config')
     }
-    return testAccountProxy(accountId, config as MuseProxyConfig | undefined)
+    return testAccountProxy(
+      accountId,
+      config as MuseProxyConfig | undefined,
+      undefined,
+      platformId === 'hark' ? 'hark' : undefined
+    )
   })
 
   ipcMain.handle(MUSE_CHANNELS.testProxyPool, async (_event, ids: unknown) => {
@@ -389,17 +394,18 @@ export function registerMuseIpc(): void {
     )
   })
 
-  ipcMain.handle(MUSE_CHANNELS.assignNextAvailableProxy, async (event, accountId: unknown) => {
+  ipcMain.handle(MUSE_CHANNELS.assignNextAvailableProxy, async (event, accountId: unknown, platformId: unknown) => {
     if (typeof accountId !== 'string' || !accountId) throw new TypeError('Invalid accountId')
-    let result = await assignOneUnusedProxy(accountId)
+    const platform = platformId === 'hark' ? 'hark' : undefined
+    let result = await assignOneUnusedProxy(accountId, platform)
     if (!result.assigned && result.probed === 0) {
       const imported = await fillPoolFromMihomoBindings().catch(() => 0)
-      if (imported > 0) result = await assignOneUnusedProxy(accountId)
+      if (imported > 0) result = await assignOneUnusedProxy(accountId, platform)
     }
     if (!result.assigned) {
       const synced = await syncUrPool().catch(() => null)
       if (synced?.configured && (synced.imported > 0 || synced.selected > 0)) {
-        result = await assignOneUnusedProxy(accountId)
+        result = await assignOneUnusedProxy(accountId, platform)
       }
     }
     if (!result.assigned) return result

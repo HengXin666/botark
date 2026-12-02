@@ -10,8 +10,8 @@ import { createMutex, planPoolAssignment, planSinglePoolSwap, releasePoolSlot } 
 import type { AssignNextProxyResult, MuseProxyTestResult } from "@shared/ipc"
 import { probeProxyUrl, runWithConcurrency, type ProxyProbeOptions } from "../proxyHealthCheck"
 import { syncNodeMaintLiveNodes, type NodeMaintLiveNode } from './nodeMaint'
-import { buildAccountProxyUrl, probeProxyNode } from './proxyProbe'
-export { buildAccountProxyUrl, probeProxyNode } from './proxyProbe'
+import { buildAccountProxyUrl, probeHarkProxyNode, probeProxyNode } from './proxyProbe'
+export { buildAccountProxyUrl, probeHarkProxyNode, probeProxyNode } from './proxyProbe'
 import { parseProxyLine } from './proxySubscription'
 export { importSubscription, parseProxyLine, type SubscriptionResult } from './proxySubscription'
 import { registerProxyCredentials } from './proxyCredentials'
@@ -399,7 +399,14 @@ async function seedPoolFromNodeMaint(onProgress?: (p: ProxyAssignProgress) => vo
   if (live.length === 0) return 0
   // Preserve the endpoint scheme: an https node is a TLS proxy listener and must
   // not be downgraded to http:// (`MuseProxyMode` has a dedicated https mode).
-  const lines = live.map((n) => `${n.mode}://${n.server}:${n.port}`).join('\n')
+  const lines = live
+    .map((n) => {
+      const auth = n.username
+        ? `${encodeURIComponent(n.username)}:${encodeURIComponent(n.password ?? '')}@`
+        : ''
+      return `${n.mode}://${auth}${n.server}:${n.port}`
+    })
+    .join('\n')
   await importProxyPool(lines, 'http')
   onProgress?.({ probed: live.length, live: live.length, total: live.length, batch: 1, removed: 0, done: true })
   return live.length
@@ -525,46 +532,63 @@ export async function applyAllStoredProxies(log: (msg: string, err: unknown) => 
  * (with probe/removal counts) when the pool has no free working node, so the UI
  * can offer a recovery action instead of silently falling back to a direct connection.
  */
-export async function assignOneUnusedProxy(accountId: string): Promise<AssignNextProxyResult> {
+export async function assignOneUnusedProxy(
+  accountId: string,
+  platformId?: string
+): Promise<AssignNextProxyResult> {
   return withProxyStoreLock(async () => {
     const pool = readPoolStore()
+    const harkOnly = platformId === 'hark'
     // Only genuinely free slots are candidates; the slot currently held by
     // this account is released (not re-picked) so a broken proxy is swapped.
     const freeSlots = pool
       .filter((s) => !s.assignedAccountId)
       .sort((left, right) => Number(right.source === 'ur') - Number(left.source === 'ur'))
     const urCount = freeSlots.filter((slot) => slot.source === 'ur').length
-    const budget = Math.min(freeSlots.length, Math.max(64, urCount))
+    // Hark needs a node that can actually reach app.hark.com. Keep the search
+    // bounded: if 96 free nodes all fail the Hark edge, another 300 probes will
+    // only make the button hang longer; the caller reports how many were blocked.
+    const budget = harkOnly
+      ? Math.min(freeSlots.length, 96)
+      : Math.min(freeSlots.length, Math.max(64, urCount))
     const liveIds = new Set<string>()
     const deadIds = new Set<string>()
+    let blocked = 0
     let probed = 0
     const batchSize = 32
     for (let i = 0; i < budget; i += batchSize) {
       const slice = freeSlots.slice(i, Math.min(i + batchSize, budget))
       const results = await Promise.all(slice.map(async (slot) => {
         const cfg = await decryptPoolItem(slot)
-        if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port) return { id: slot.id, ok: false }
+        if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port) {
+          return { id: slot.id, ok: false, reachable: false, blocked: false }
+        }
+        if (harkOnly) {
+          const probe = await probeHarkProxyNode(cfg, 12_000)
+          return { id: slot.id, ok: probe.ok, reachable: probe.reachable, blocked: !probe.ok && probe.reachable }
+        }
         const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
-        return { id: slot.id, ok: probe.ok }
+        return { id: slot.id, ok: probe.ok, reachable: probe.ok, blocked: false }
       }))
       probed += results.length
       for (const r of results) {
         if (r.ok) liveIds.add(r.id)
-        else deadIds.add(r.id)
+        else if (!r.reachable) deadIds.add(r.id)
+        else if (r.blocked) blocked += 1
       }
       if (liveIds.size > 0) break // one working node is enough for a single account
     }
     const { pool: next, chosen } = planSinglePoolSwap(pool, accountId, liveIds, deadIds)
     writePoolStore(next)
     if (!chosen) {
-      return { assigned: false as const, probed, removed: deadIds.size }
+      return { assigned: false as const, probed, removed: deadIds.size, blocked }
     }
     const cfg = await decryptPoolItem(chosen)
     if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port) {
-      return { assigned: false as const, probed, removed: deadIds.size }
+      return { assigned: false as const, probed, removed: deadIds.size, blocked }
     }
     const view = await saveProxyConfigUnlocked(accountId, cfg)
-    return { assigned: true as const, view, probed, removed: deadIds.size }
+    return { assigned: true as const, view, probed, removed: deadIds.size, blocked }
   })
 }
 
@@ -625,7 +649,8 @@ function proxyIdentity(cfg: MuseProxyConfig): string {
 export async function testAccountProxy(
   accountId: string,
   draft?: MuseProxyConfig,
-  opts?: ProxyProbeOptions
+  opts?: ProxyProbeOptions,
+  platformId?: string
 ): Promise<MuseProxyTestResult> {
   try {
     let resolved: MuseProxyConfig
@@ -640,7 +665,15 @@ export async function testAccountProxy(
     } else {
       resolved = await loadProxyConfig(accountId)
     }
-    return await probeProxyUrl(buildAccountProxyUrl(resolved) ?? undefined, opts)
+    const probeOpts: ProxyProbeOptions | undefined =
+      platformId === 'hark'
+        ? {
+            ...opts,
+            probeUrls: ['https://app.hark.com/api/auth/ok'],
+            timeoutMs: opts?.timeoutMs ?? 12_000
+          }
+        : opts
+    return await probeProxyUrl(buildAccountProxyUrl(resolved) ?? undefined, probeOpts)
   } catch (error) {
     return {
       ok: false,

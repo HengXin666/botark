@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn'
 import { markProjectOpened, openedAtByProject, useProjectReadAt } from '@/lib/pendingProjects'
 import { useBotStore } from '@/store/botStore'
 import type { Bot } from '@/types'
-import { harkHasHistory, harkProjectStatus, harkProjectTitle, harkProjectsByRecency, harkWorkingProjects, parseHarkConversations, parseHarkStatuses, shouldAutoOpenHarkProject, splitAwaitingAction, type HarkProjectSummary } from '@shared/harkProjects'
+import { harkProjectDone, harkProjectStatus, harkProjectTitle, harkProjectsByRecency, harkWorkingProjects, parseHarkConversations, parseHarkStatuses, shouldAutoOpenHarkProject, splitAwaitingAction, type HarkProjectSummary } from '@shared/harkProjects'
 
 type HarkConversation = HarkProjectSummary
 
@@ -50,19 +50,21 @@ function StatusBadge({ status, completed }: { status: string; completed: boolean
   if (status === 'working') {
     return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-600/10 px-2 py-0.5 text-[10.5px] font-medium text-accent-600"><span className="size-1.5 animate-pulse rounded-full bg-accent-600" aria-hidden />工作中</span>
   }
+  if (completed) {
+    return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-online/10 px-2 py-0.5 text-[10.5px] font-medium text-status-online-ink"><CheckCircle2 className="size-3" aria-hidden />已完成{status === 'unread' ? <span className="ml-0.5 rounded-full bg-status-attention/15 px-1 text-[10px] text-status-attention-ink">未读</span> : null}</span>
+  }
   if (status === 'unread') {
     return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-attention/10 px-2 py-0.5 text-[10.5px] font-medium text-status-attention-ink"><span className="size-1.5 rounded-full bg-status-attention" aria-hidden />未读</span>
-  }
-  if (completed) {
-    return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-online/10 px-2 py-0.5 text-[10.5px] font-medium text-status-online-ink"><CheckCircle2 className="size-3" aria-hidden />已完成</span>
   }
   return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-hover px-2 py-0.5 text-[10.5px] font-medium text-ink-muted"><span className="size-1.5 rounded-full bg-ink-faint" aria-hidden />未开始</span>
 }
 
-function ConversationRow({ bot, conversation, status, opening, deleting, featured = false, onOpen, onDelete }: {
+function ConversationRow({ bot, conversation, status, statuses = {}, completedAt = 0, opening, deleting, featured = false, onOpen, onDelete }: {
   bot: Bot
   conversation: HarkConversation
   status?: string
+  statuses?: Record<string, string>
+  completedAt?: number
   opening: boolean
   deleting?: boolean
   featured?: boolean
@@ -83,7 +85,7 @@ function ConversationRow({ bot, conversation, status, opening, deleting, feature
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className={cn('min-w-0 max-w-full truncate font-medium text-ink', featured ? 'text-[14px]' : 'text-[13px]')}>{title}</span>
             {conversation.favorite && <Star className="size-3.5 shrink-0 fill-status-attention text-status-attention" aria-label="已收藏" />}
-            <StatusBadge status={status ?? ''} completed={harkHasHistory(conversation)} />
+            <StatusBadge status={status ?? ''} completed={harkProjectDone(conversation, statuses, completedAt)} />
           </span>
           <span className="mt-1 flex min-w-0 items-center gap-2 text-[11.5px] text-ink-muted">
             {conversation.kind === 'main' && <span className="shrink-0">默认会话</span>}
@@ -227,19 +229,20 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
   const mainConversation = useMemo(() => conversations?.find((item) => item.kind === 'main') ?? null, [conversations])
   const projects = useMemo(() => (conversations ? harkProjectsByRecency(conversations) : []), [conversations])
   const openedAt = useMemo(() => openedAtByProject(bot.id, projectReadAt), [bot.id, projectReadAt])
+  const completedAtByProject = useMemo(() => bot.harkProjectCompletedAt ?? {}, [bot.harkProjectCompletedAt])
   const filteredProjects = useMemo(() => {
     const keyword = query.trim().toLowerCase()
     const matches = keyword ? projects.filter((item) => conversationTitle(item).toLowerCase().includes(keyword)) : projects
-    const split = splitAwaitingAction(matches, statuses, openedAt)
+    const split = splitAwaitingAction(matches, statuses, openedAt, completedAtByProject)
     return [...split.awaiting, ...split.rest]
-  }, [openedAt, projects, query, statuses])
+  }, [completedAtByProject, openedAt, projects, query, statuses])
   const workingProjects = useMemo(
     () => harkWorkingProjects(projects, statuses),
     [projects, statuses]
   )
   const awaitingProjects = useMemo(
-    () => splitAwaitingAction(projects, statuses, openedAt).awaiting,
-    [openedAt, projects, statuses]
+    () => splitAwaitingAction(projects, statuses, openedAt, completedAtByProject).awaiting,
+    [completedAtByProject, openedAt, projects, statuses]
   )
 
   const openConversation = useCallback(async (conversation: HarkConversation) => {
@@ -422,15 +425,15 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
             <>
               <section className="flex flex-col gap-2">
                 <div className="flex items-center gap-2 px-1">
-                  <h2 className="text-[12px] font-medium text-ink-secondary">待我处理</h2>
+                  <h2 className="text-[12px] font-medium text-ink-secondary">已完成 · 待处理</h2>
                   <span className="rounded-full bg-status-attention/10 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-status-attention-ink">{awaitingProjects.length}</span>
                 </div>
                 {awaitingProjects.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-line bg-surface/50 px-4 py-3 text-[12px] text-ink-muted">暂无待处理</div>
+                  <div className="rounded-2xl border border-dashed border-line bg-surface/50 px-4 py-3 text-[12px] text-ink-muted">暂无已完成待处理</div>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {(awaitingExpanded ? awaitingProjects : awaitingProjects.slice(0, 5)).map((conversation) => (
-                      <ConversationRow key={`awaiting-${conversation.id}`} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
+                      <ConversationRow key={`awaiting-${conversation.id}`} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
                     ))}
                     {awaitingProjects.length > 5 && (
                       <button type="button" className="self-start rounded-xl px-2 py-1 text-[11.5px] font-medium text-accent-600 hover:bg-hover" onClick={() => setAwaitingExpanded((value) => !value)}>
@@ -449,7 +452,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
                   </div>
                   <div className="flex flex-col gap-2">
                     {workingProjects.map((conversation) => (
-                      <ConversationRow key={`working-${conversation.id}`} bot={bot} conversation={conversation} status="working" opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
+                      <ConversationRow key={`working-${conversation.id}`} bot={bot} conversation={conversation} status="working" statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
                     ))}
                   </div>
                 </section>
@@ -458,7 +461,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
               {mainConversation && (
                 <section className="flex flex-col gap-2">
                   <h2 className="px-1 text-[11.5px] font-medium tracking-wide text-ink-muted">主对话</h2>
-                  <ConversationRow bot={bot} conversation={mainConversation} status={harkProjectStatus(mainConversation, statuses)} opening={openingId === mainConversation.id} featured onOpen={(conversation) => void openConversation(conversation)} />
+                  <ConversationRow bot={bot} conversation={mainConversation} status={harkProjectStatus(mainConversation, statuses)} statuses={statuses} completedAt={completedAtByProject[mainConversation.id] ?? 0} opening={openingId === mainConversation.id} featured onOpen={(conversation) => void openConversation(conversation)} />
                 </section>
               )}
 
@@ -478,7 +481,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
                 ) : (
                   <div className="flex flex-col gap-2">
                     {filteredProjects.map((conversation) => (
-                      <ConversationRow key={conversation.id} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
+                      <ConversationRow key={conversation.id} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
                     ))}
                   </div>
                 )}

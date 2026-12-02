@@ -63,6 +63,8 @@ export interface Bot {
   harkProjects?: HarkProjectSummary[]
   /** Hark: statuses keyed by conversation id (working/unread/...). */
   harkProjectStatuses?: Record<string, string>
+  /** Hark: last observed completion time (ms) keyed by project id. */
+  harkProjectCompletedAt?: Record<string, number>
   /** Hark: when the project list was last refreshed. */
   harkProjectsUpdatedAt?: number
   /** Grok Bot agent UUID to talk to (optional; defaults to first agent). */

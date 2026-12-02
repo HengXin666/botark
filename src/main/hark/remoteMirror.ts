@@ -8,7 +8,7 @@
 import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fetch } from 'undici'
+import { systemAwareFetch } from '../proxyTransport'
 import type { FleetPullRequest, RemoteWorkspaceSnapshot } from '@shared/fleet'
 import type { HarkMirrorCounts } from '@shared/ipc'
 
@@ -69,6 +69,9 @@ function parseBots(raw: unknown): MirrorBot[] {
 
 interface Reply { status: number; body: unknown }
 
+// The remote BotArk sits behind Cloudflare. Node's undici TLS fingerprint is
+// challenged with a 403 HTML page even with a browser UA, so go through
+// Electron's Chromium network stack when this runs in the app.
 async function call(
   base: string,
   path: string,
@@ -79,7 +82,7 @@ async function call(
     'User-Agent': BROWSER_UA
   }
   if (init.token) headers['Authorization'] = 'Bearer ' + init.token
-  const response = await fetch(base + path, {
+  const response = await systemAwareFetch(base + path, {
     method: init.method,
     headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),

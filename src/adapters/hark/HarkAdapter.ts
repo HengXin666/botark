@@ -304,6 +304,18 @@ export class HarkAdapter implements PlatformAdapter {
     return [...this.accounts.values()]
   }
 
+  /** Hark 账号专用：换一个能访问 app.hark.com 的代理。 */
+  private async rotateHarkProxy(accountId: string): Promise<boolean> {
+    const muse = getBotHubBridge()?.muse
+    if (!muse?.assignNextAvailableProxy) return false
+    const result = await muse.assignNextAvailableProxy(accountId, 'hark').catch(() => null)
+    return Boolean(result?.assigned)
+  }
+
+  private harkAuthDetail(status: { error?: { message: string } }): string {
+    return status.error?.message || '未登录 Hark'
+  }
+
   async connect(accountId: string): Promise<ConnectionStatus> {
     this.bindBridgeEvents()
     this.upsert(accountId)
@@ -315,7 +327,10 @@ export class HarkAdapter implements PlatformAdapter {
     try {
       const status = await bridge.authStatus(accountId)
       if (!status.signedIn) {
-        this.setStatus(accountId, 'offline', '未登录 Hark')
+        // Do not probe the whole proxy pool for every account at startup. The
+        // login path rotates automatically; here the detailed 403 message tells
+        // the user this is an egress problem, not a dead account.
+        this.setStatus(accountId, 'offline', this.harkAuthDetail(status))
         return 'offline'
       }
       this.upsert(accountId, { displayName: status.displayName, handle: status.handle })
@@ -349,6 +364,21 @@ export class HarkAdapter implements PlatformAdapter {
     }
     this.setStatus(accountId, 'offline', '在弹出的窗口里完成 Google 登录')
     try {
+      let pre = await bridge.authStatus(accountId).catch(() => null)
+      if (pre && !pre.signedIn && pre.error?.code === 'hark_cloudflare_403') {
+        if (await this.rotateHarkProxy(accountId)) {
+          pre = await bridge.authStatus(accountId).catch(() => null)
+        }
+      }
+      if (pre?.signedIn) {
+        this.upsert(accountId, { displayName: pre.displayName, handle: pre.handle })
+        this.startStatusWatch(accountId)
+        this.setStatus(accountId, this.statusAfterWork(accountId))
+        return this.getStatus(accountId)
+      }
+      if (pre && !pre.signedIn && pre.error) {
+        this.setStatus(accountId, 'offline', pre.error.message)
+      }
       const status = await bridge.openLogin({ accountId })
       if (status.signedIn) {
         this.upsert(accountId, { displayName: status.displayName, handle: status.handle })
@@ -356,6 +386,7 @@ export class HarkAdapter implements PlatformAdapter {
         this.setStatus(accountId, this.statusAfterWork(accountId))
         return this.getStatus(accountId)
       }
+      if (status.error) this.setStatus(accountId, 'offline', status.error.message)
       return this.getStatus(accountId)
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)

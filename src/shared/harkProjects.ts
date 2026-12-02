@@ -136,14 +136,41 @@ export function harkStatusCompleted(status: string): boolean {
   return harkStatusTokens(status).some((token) => HARK_COMPLETED_STATUSES.has(token))
 }
 
-/** True when a finished project changed after the user last opened it. */
-export function harkProjectAwaiting(
-  project: Pick<HarkProjectSummary, 'id' | 'status' | 'activityAt'>,
+/** True when a status string still carries an unread marker. */
+export function harkStatusUnread(status: string): boolean {
+  return harkStatusTokens(status).some((token) => token === 'unread')
+}
+
+/**
+ * True when a project should be presented as finished. The live status
+ * endpoint never reports `completed`; Hark only exposes `working`/`unread`.
+ * A completion event persisted in `harkProjectCompletedAt` therefore counts as
+ * finished as long as the project has not produced newer activity.
+ */
+export function harkProjectDone(
+  project: Pick<HarkProjectSummary, 'id' | 'status' | 'activityAt'> & { unread?: boolean },
   statuses: Record<string, string> = {},
-  openedAt = 0
+  completedAt = 0
 ): boolean {
   const status = harkProjectStatus(project, statuses)
-  if (!harkStatusCompleted(status)) return false
+  if (status === 'working') return false
+  if (harkStatusCompleted(status)) return true
+  // A bare `unread` is Hark's default for every project with history (the
+  // status endpoint returns it for old conversations too), so it cannot mean
+  // "just finished". Completion must come from an observed working→idle
+  // transition persisted in `completedAt`.
+  if (completedAt > 0 && harkActivityTime(project) <= completedAt) return true
+  return false
+}
+
+/** True when a finished project changed after the user last opened it. */
+export function harkProjectAwaiting(
+  project: Pick<HarkProjectSummary, 'id' | 'status' | 'activityAt'> & { unread?: boolean },
+  statuses: Record<string, string> = {},
+  openedAt = 0,
+  completedAt = 0
+): boolean {
+  if (!harkProjectDone(project, statuses, completedAt)) return false
   return harkActivityTime(project) > openedAt
 }
 
@@ -151,14 +178,18 @@ export function harkProjectAwaiting(
 export function splitAwaitingAction(
   projects: HarkProjectSummary[],
   statuses: Record<string, string> = {},
-  openedAt: Record<string, number> = {}
+  openedAt: Record<string, number> = {},
+  completedAt: Record<string, number> = {}
 ): { awaiting: HarkProjectSummary[]; rest: HarkProjectSummary[] } {
   const awaiting: HarkProjectSummary[] = []
   const rest: HarkProjectSummary[] = []
   const sorted = [...projects].sort((left, right) => harkActivityTime(right) - harkActivityTime(left))
   for (const project of sorted) {
-    if (harkProjectAwaiting(project, statuses, openedAt[project.id] ?? 0)) awaiting.push(project)
-    else rest.push(project)
+    if (harkProjectAwaiting(project, statuses, openedAt[project.id] ?? 0, completedAt[project.id] ?? 0)) {
+      awaiting.push(project)
+    } else {
+      rest.push(project)
+    }
   }
   return { awaiting, rest }
 }

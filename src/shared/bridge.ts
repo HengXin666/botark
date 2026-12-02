@@ -159,7 +159,7 @@ export interface MuseBridge {
   ): Promise<{ path: string; filename: string; mimeType: string }>
   getProxy(accountId: string): Promise<MuseProxyView>
   setProxy(accountId: string, config: MuseProxyConfigInput): Promise<MuseProxyView>
-  testProxy(accountId: string, config?: MuseProxyConfigInput): Promise<import('./ipc').MuseProxyTestResult>
+  testProxy(accountId: string, config?: MuseProxyConfigInput, platformId?: string): Promise<import('./ipc').MuseProxyTestResult>
   listProxyPool(): Promise<MuseProxyPoolItemView[]>
   importProxyPool(
     rawText: string,
@@ -171,7 +171,7 @@ export interface MuseBridge {
   assignProxyPool(accountIds: string[], keepIds?: string[]): Promise<{ assignedCount: number; items: MuseProxyPoolItemView[] }>
   testProxyPool(ids?: string[]): Promise<Record<string, import('./ipc').MuseProxyTestResult>>
   /** Probe the pool and bind one free, working proxy to this account immediately. */
-  assignNextAvailableProxy(accountId: string): Promise<import('./ipc').AssignNextProxyResult>
+  assignNextAvailableProxy(accountId: string, platformId?: string): Promise<import('./ipc').AssignNextProxyResult>
   subscribeProxyPool(
     url: string,
     defaultMode?: Exclude<import('./ipc').MuseProxyMode, 'direct'>

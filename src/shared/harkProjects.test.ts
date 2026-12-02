@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   harkActivityTime,
   harkHasHistory,
+  harkProjectAwaiting,
+  harkProjectDone,
   harkProjectStatus,
   harkProjectTitle,
   harkProjectsByRecency,
+  harkStatusUnread,
   harkWorkingProjects,
   parseHarkConversations,
   parseHarkStatuses,
@@ -86,6 +89,46 @@ describe('harkProject helpers', () => {
   })
 })
 
+describe('harkProjectDone', () => {
+  const activityAt = '2026-11-27T09:00:00.000Z'
+
+  it('never marks a working project done', () => {
+    expect(harkProjectDone({ id: 'p1', status: 'working', activityAt })).toBe(false)
+    expect(
+      harkProjectDone({ id: 'p1', status: '', activityAt }, { p1: 'working' }, Date.parse('2026-11-27T10:00:00.000Z'))
+    ).toBe(false)
+  })
+
+  it('recognises completed status but not a bare unread marker', () => {
+    expect(harkStatusUnread('unread')).toBe(true)
+    expect(harkStatusUnread('has_unread')).toBe(true)
+    expect(harkStatusUnread('working')).toBe(false)
+    expect(harkProjectDone({ id: 'p1', status: 'completed', activityAt })).toBe(true)
+    // Hark returns `unread` for every project with history; it is not a
+    // completion signal (otherwise every old project would be 'done').
+    expect(harkProjectDone({ id: 'p1', status: 'UNREAD', activityAt })).toBe(false)
+    expect(harkProjectDone({ id: 'p1', status: '', activityAt, unread: true })).toBe(false)
+  })
+
+  it('uses the recorded completion time only while activity is not newer', () => {
+    const completedAt = Date.parse('2026-11-27T10:00:00.000Z')
+    expect(
+      harkProjectDone({ id: 'p1', status: '', activityAt: '2026-11-27T09:00:00.000Z' }, {}, completedAt)
+    ).toBe(true)
+    expect(
+      harkProjectDone({ id: 'p1', status: '', activityAt: '2026-11-27T11:00:00.000Z' }, {}, completedAt)
+    ).toBe(false)
+    expect(harkProjectDone({ id: 'p1', status: '', activityAt }, {}, 0)).toBe(false)
+  })
+
+  it('keeps the backward-compatible openedAt check', () => {
+    const completedAt = Date.parse('2026-11-27T10:00:00.000Z')
+    const project = { id: 'p1', status: '', activityAt: '2026-11-27T09:30:00.000Z' }
+    expect(harkProjectAwaiting(project, {}, 0, completedAt)).toBe(true)
+    expect(harkProjectAwaiting(project, {}, Date.parse('2026-11-27T09:45:00.000Z'), completedAt)).toBe(false)
+  })
+})
+
 describe('splitAwaitingAction', () => {
   const projects = parseHarkConversations({
     conversations: [
@@ -116,6 +159,65 @@ describe('splitAwaitingAction', () => {
     const { awaiting, rest } = splitAwaitingAction(projects, { 'done-new': 'working', idle: 'completed' })
     expect(awaiting.map((project) => project.id)).toEqual(['done-read', 'ended-new', 'idle'])
     expect(rest.map((project) => project.id)).toEqual(['working', 'done-new'])
+  })
+
+  it('does not pin a bare unread project without a completion record', () => {
+    const unread = parseHarkConversations({
+      conversations: [
+        {
+          id: 'unread',
+          kind: 'project',
+          title: 'Unread',
+          status: 'unread',
+          activityAt: '2026-11-27T10:00:00.000Z'
+        }
+      ]
+    })
+    expect(splitAwaitingAction(unread).awaiting).toEqual([])
+    // Only an observed completion record makes it actionable.
+    expect(
+      splitAwaitingAction(
+        unread,
+        {},
+        {},
+        { unread: Date.parse('2026-11-27T10:00:02.000Z') }
+      ).awaiting.map((project) => project.id)
+    ).toEqual(['unread'])
+  })
+
+  it('uses per-project completion records and pins them before newer non-done work', () => {
+    const completed = parseHarkConversations({
+      conversations: [
+        {
+          id: 'completed-event',
+          kind: 'project',
+          title: 'Completed event',
+          activityAt: '2026-11-27T10:00:00.000Z'
+        },
+        { id: 'newer-idle', kind: 'project', title: 'Newer idle', activityAt: '2026-11-28T10:00:00.000Z' },
+        {
+          id: 'newer-activity',
+          kind: 'project',
+          title: 'Newer activity',
+          activityAt: '2026-11-29T10:00:00.000Z'
+        }
+      ]
+    })
+    const completedAt = {
+      'completed-event': Date.parse('2026-11-27T10:00:02.000Z'),
+      'newer-activity': Date.parse('2026-11-28T10:00:00.000Z')
+    }
+    const { awaiting, rest } = splitAwaitingAction(completed, {}, {}, completedAt)
+    expect(awaiting.map((project) => project.id)).toEqual(['completed-event'])
+    expect(rest.map((project) => project.id)).toEqual(['newer-activity', 'newer-idle'])
+    expect(
+      splitAwaitingAction(
+        completed,
+        {},
+        { 'completed-event': Date.parse('2026-11-27T10:00:02.000Z') },
+        completedAt
+      ).awaiting
+    ).toEqual([])
   })
 
   it('returns empty groups when nothing needs action', () => {

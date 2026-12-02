@@ -22,11 +22,26 @@ export const HARK_CLIENT_VERSION = '0.1.21'
 export const HARK_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Hark/0.1.21 Chrome/134.0.6998.88 Electron/35.1.2 Safari/537.36'
 
+const HARK_CLOUDFLARE_403_MESSAGE =
+  'Hark 403：当前代理出口被 Cloudflare 拦截，账号本身未必有问题，请更换能访问 app.hark.com 的代理'
+
+/**
+ * True when a non-2xx body is a Cloudflare challenge/block page rather than a
+ * Hark JSON error. cf_clearance cookies are bound to IP + UA, so a 403 here
+ * usually means the account's proxy exit is challenged (the account itself may
+ * still be fine — its session endpoint works from another exit).
+ */
+export function isHarkCloudflareBlockPage(text: string): boolean {
+  if (!text) return false
+  return /(?:just a moment|attention required|cf-chl|cloudflare|enable javascript and cookies)/i.test(text)
+}
+
 export class HarkApiError extends Error {
   readonly status: number
   readonly body: unknown
+  readonly code?: string
 
-  constructor(status: number, bodyText: string) {
+  constructor(status: number, bodyText: string, options?: { code?: string; message?: string }) {
     let parsed: unknown = bodyText
     try {
       parsed = JSON.parse(bodyText)
@@ -43,10 +58,11 @@ export class HarkApiError extends Error {
             typeof (parsed as { error?: unknown }).error === 'string'
           ? (parsed as { error: string }).error
           : `Hark API error ${status}`
-    super(message)
+    super(options?.message ?? message)
     this.name = 'HarkApiError'
     this.status = status
     this.body = parsed
+    this.code = options?.code
   }
 }
 
@@ -156,7 +172,13 @@ async function harkFetch(
 
       const text = await response.text()
       if (!response.ok) {
-        const err = new HarkApiError(response.status, text || response.statusText)
+        const err =
+          response.status === 403 && isHarkCloudflareBlockPage(text)
+            ? new HarkApiError(403, text, {
+                code: 'hark_cloudflare_403',
+                message: HARK_CLOUDFLARE_403_MESSAGE
+              })
+            : new HarkApiError(response.status, text || response.statusText)
         if (
           (response.status === 429 ||
             response.status === 502 ||
