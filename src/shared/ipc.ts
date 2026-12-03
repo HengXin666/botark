@@ -319,7 +319,15 @@ export interface MuseProxyPoolItemView {
 
 /** Outcome of a single-account "assign next available proxy" action. */
 export type AssignNextProxyResult =
-  | { assigned: true; view: MuseProxyView; probed: number; removed: number; blocked?: number }
+  | {
+      assigned: true
+      view: MuseProxyView
+      probed: number
+      removed: number
+      blocked?: number
+      /** Account whose idle slot was reclaimed to satisfy this assignment. */
+      reclaimedFrom?: string
+    }
   | { assigned: false; probed: number; removed: number; blocked?: number }
 
 export interface UrPoolSyncResult {

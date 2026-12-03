@@ -133,6 +133,16 @@ describe('subscription parsing', () => {
   })
 })
 describe('proxy selection', () => {
+  it('rejects 良心云 hosts before probing', async () => {
+    const { selectProxyNodes } = await import('./subscription')
+    const report = await selectProxyNodes([
+      { mode: 'http', host: 'aws-link1.lxyun.xyz', port: 443 },
+      { mode: 'http', host: '203.0.113.10', port: 3129 }
+    ])
+    expect(report.nodes.map((n) => n.host)).toEqual(['203.0.113.10'])
+    expect(report.rejected.some((r) => r.reason === 'blocked_source')).toBe(true)
+  })
+
   it('keeps public http/socks5 endpoints and drops loopback and duplicates', async () => {
     const { selectProxyNodes } = await import('./subscription')
     const report = await selectProxyNodes([

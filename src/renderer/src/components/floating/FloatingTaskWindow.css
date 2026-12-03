@@ -1,0 +1,197 @@
+.floating-task-window {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 14px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 90% 0%, rgba(99, 102, 241, 0.26), transparent 48%),
+    linear-gradient(150deg, rgba(24, 27, 38, 0.97), rgba(15, 17, 26, 0.98));
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f5f6fa;
+  font-family: Inter, "Noto Sans SC", system-ui, sans-serif;
+  cursor: pointer;
+  user-select: none;
+}
+
+.floating-task-header {
+  -webkit-app-region: drag;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px 12px;
+}
+
+.floating-task-kicker {
+  color: rgba(165, 180, 252, 0.76);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.floating-task-title {
+  margin-top: 1px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.floating-task-counts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.floating-task-count,
+.floating-task-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.floating-task-count.working {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+}
+
+.floating-task-count.done {
+  background: rgba(52, 211, 153, 0.16);
+  color: #34d399;
+}
+
+.floating-task-open {
+  margin-left: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+}
+
+.floating-task-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 4px;
+  -webkit-app-region: no-drag;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.floating-task-section + .floating-task-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.floating-task-section-title {
+  margin-bottom: 6px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.floating-task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 8px 8px 6px;
+  border-radius: 10px;
+}
+
+.floating-task-item:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.floating-task-dot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.floating-task-dot.working {
+  background: #fbbf24;
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.1);
+}
+
+.floating-task-dot.done {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  background: rgba(52, 211, 153, 0.16);
+  color: #34d399;
+}
+
+.floating-task-copy {
+  min-width: 0;
+}
+
+.floating-task-name {
+  overflow: hidden;
+  color: rgba(250, 250, 255, 0.94);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.floating-task-sub {
+  overflow: hidden;
+  margin-top: 1px;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.floating-task-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 12px;
+  text-align: center;
+}
+
+.floating-task-empty-mark {
+  margin-bottom: 6px;
+  color: rgba(165, 180, 252, 0.5);
+  font-size: 30px;
+}
+
+.floating-task-empty-sub {
+  margin-top: 6px;
+  color: rgba(255, 255, 255, 0.26);
+  font-size: 10px;
+}
+
+.floating-task-footer {
+  -webkit-app-region: no-drag;
+  padding-top: 8px;
+  color: rgba(255, 255, 255, 0.3);
+  font-size: 9px;
+  text-align: center;
+  letter-spacing: 0.03em;
+}

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ShieldCheck, Shuffle } from 'lucide-react'
 import type { MuseProxyMode, MuseProxyTestResult, MuseProxyView } from '@shared/ipc'
+import { reclaimableProxyAccountIds } from '@shared/proxyPool'
 import { EmptyLine, Section } from '@/components/info/Section'
 import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Field'
@@ -24,6 +25,9 @@ const MODES: Array<{ value: MuseProxyMode; label: () => string }> = [
  */
 export function ProxySection({ accountId }: { accountId: string }) {
   const platformId = useBotStore((s) => s.accounts[accountId]?.platformId)
+  const accounts = useBotStore((s) => s.accounts)
+  const bots = useBotStore((s) => s.bots)
+  const messages = useBotStore((s) => s.messages)
   const [view, setView] = useState<MuseProxyView | null>(null)
   const [mode, setMode] = useState<MuseProxyMode>('direct')
   const [host, setHost] = useState('')
@@ -34,12 +38,25 @@ export function ProxySection({ accountId }: { accountId: string }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
   const [hint, setHint] = useState<string>()
-  const [poolItems, setPoolItems] = useState<Array<{ id: string; mode: string; host: string; port: number }>>([])
+  const [poolItems, setPoolItems] = useState<
+    Array<{ id: string; mode: string; host: string; port: number; assignedAccountId?: string }>
+  >([])
   const [selectedPoolId, setSelectedPoolId] = useState('')
   const [picking, setPicking] = useState(false)
   const [assigning, setAssigning] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<MuseProxyTestResult | null>(null)
+  const reclaimAccountIds = useMemo(
+    () =>
+      reclaimableProxyAccountIds({
+        slots: poolItems,
+        accounts,
+        bots,
+        messages,
+        excludeAccountId: accountId
+      }),
+    [poolItems, accounts, bots, messages, accountId]
+  )
 
   const refresh = useCallback(async () => {
     const muse = getBridge()?.muse
@@ -73,7 +90,15 @@ export function ProxySection({ accountId }: { accountId: string }) {
     if (!muse?.listProxyPool) return
     try {
       const items = await muse.listProxyPool()
-      setPoolItems(items.map((i) => ({ id: i.id, mode: i.mode, host: i.host, port: i.port })))
+      setPoolItems(
+        items.map((i) => ({
+          id: i.id,
+          mode: i.mode,
+          host: i.host,
+          port: i.port,
+          assignedAccountId: i.assignedAccountId
+        }))
+      )
     } catch {
       /* pool may be unavailable; keep the previous list */
     }
@@ -113,7 +138,7 @@ export function ProxySection({ accountId }: { accountId: string }) {
     setError(undefined)
     setHint(undefined)
     try {
-      const result = await muse.assignNextAvailableProxy(accountId, platformId)
+      const result = await muse.assignNextAvailableProxy(accountId, platformId, reclaimAccountIds)
       if (!result.assigned) {
         const blocked = result.blocked ?? 0
         setError(
@@ -128,9 +153,13 @@ export function ProxySection({ accountId }: { accountId: string }) {
       }
       await Promise.all([refresh(), refreshPool()])
       setSelectedPoolId('')
+      const reclaimedName = result.reclaimedFrom
+        ? accounts[result.reclaimedFrom]?.displayName || result.reclaimedFrom
+        : ''
       setHint(
         `已自动分配并生效：${result.view.mode}://${result.view.host ?? ''}:${result.view.port ?? ''}` +
           ` · 探测 ${result.probed} 个${result.removed > 0 ? ` · 剔除失效节点 ${result.removed} 个` : ''}` +
+          (reclaimedName ? ` · 已回收 ${reclaimedName} 的闲置代理` : '') +
           (platformId === 'meta-muse' ? ' · 建议重连 Muse 以完整应用 WSS' : '')
       )
     } catch (err) {
@@ -310,8 +339,8 @@ export function ProxySection({ accountId }: { accountId: string }) {
         </Button>
         <p className="text-[10.5px] leading-snug text-ink-muted">
           {platformId === 'hark'
-            ? '一键探测空闲节点能否访问 app.hark.com，挑一个未被占用且未被 Cloudflare 拦截的节点立即替换；能连通但被拦截的节点会保留给其他平台使用。'
-            : '一键探测代理池，挑一个未被其他账号占用且当前可连通的节点立即替换生效；连不通的节点会自动剔除。'}
+            ? '一键探测空闲节点能否访问 app.hark.com，挑一个未被占用且未被 Cloudflare 拦截的节点立即替换；能连通但被拦截的节点会保留给其他平台使用。没有可用空闲节点时，会回收 7 天未对话账号的代理。'
+            : '一键探测代理池，挑一个未被其他账号占用且当前可连通的节点立即替换生效；连不通的节点会自动剔除。没有可用空闲节点时，会回收 7 天未对话账号的代理。'}
         </p>
       </div>
     </Section>

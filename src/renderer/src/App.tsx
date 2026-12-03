@@ -23,6 +23,7 @@ import { getBridge } from '@/lib/bridge'
 import { restoreAutoGroupedBots, syncHarkPool } from '@/lib/harkPoolSync'
 import { syncRemoteHarkAccounts } from '@/lib/remoteHarkSync'
 import { applySavedWorkspaceMetadata, startWorkspaceMetadataBridge } from '@/services/workspaceMetadataBridge'
+import { collectFloatingTasks, FLOATING_TASKS_KEY } from '@shared/floatingTasks'
 
 export default function App() {
   const settingsOpen = useBotStore((s) => s.settingsOpen)
@@ -32,6 +33,35 @@ export default function App() {
   const selectedBotId = useBotStore((s) => s.selectedBotId)
   const activeRoom = useRooms((s) => s.rooms.find((r) => r.id === selectedRoomId))
   useQuotaUsageCollector()
+
+  // Keep the compact always-on-top task snapshot fresh without making the
+  // floating renderer parse the full workspace (messages can be very large).
+  useEffect(() => {
+    let scheduled = false
+    const publish = (): void => {
+      try {
+        const state = useBotStore.getState()
+        localStorage.setItem(FLOATING_TASKS_KEY, JSON.stringify(collectFloatingTasks(state)))
+      } catch {
+        // Storage-full is not worth breaking the workspace for.
+      }
+    }
+    const schedule = (): void => {
+      if (scheduled) return
+      scheduled = true
+      window.setTimeout(() => {
+        scheduled = false
+        publish()
+      }, 250)
+    }
+    publish()
+    const unsubscribe = useBotStore.subscribe(schedule)
+    const timer = window.setInterval(publish, 1500)
+    return () => {
+      unsubscribe()
+      window.clearInterval(timer)
+    }
+  }, [])
 
   useEffect(() => startWorkspaceMetadataBridge(), [])
 

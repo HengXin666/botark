@@ -8,6 +8,7 @@ import { isAndroidShell, startAndroidBridge } from './lib/androidBridge'
 import { installWebBridge } from './lib/webBridge'
 import MobileApp from './mobile/MobileApp'
 import App from './App'
+import FloatingTaskWindow from './components/floating/FloatingTaskWindow'
 
 // The Android WebView and the browser gateway both inject a bridge before
 // adapters are constructed; adapters read window.electron at construction.
@@ -25,11 +26,12 @@ for (const type of ['dragover', 'drop'] as const) {
 
 const container = document.getElementById('root')
 if (!container) throw new Error('Root element #root not found')
+const floatingShell = new URLSearchParams(window.location.search).get('floating') === '1'
 
 createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
-      {androidShell ? <MobileApp /> : <App />}
+      {floatingShell ? <FloatingTaskWindow /> : androidShell ? <MobileApp /> : <App />}
     </ErrorBoundary>
   </StrictMode>
 )

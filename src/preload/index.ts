@@ -103,7 +103,8 @@ const bridge: BotHubBridge = {
     clearProxyPool: () => ipcRenderer.invoke(MUSE_CHANNELS.clearProxyPool),
     assignProxyPool: (accountIds, keepIds) => ipcRenderer.invoke(MUSE_CHANNELS.assignProxyPool, accountIds, keepIds),
     testProxyPool: (ids) => ipcRenderer.invoke(MUSE_CHANNELS.testProxyPool, ids),
-    assignNextAvailableProxy: (accountId, platformId) => ipcRenderer.invoke(MUSE_CHANNELS.assignNextAvailableProxy, accountId, platformId),
+    assignNextAvailableProxy: (accountId, platformId, reclaimAccountIds) =>
+      ipcRenderer.invoke(MUSE_CHANNELS.assignNextAvailableProxy, accountId, platformId, reclaimAccountIds),
     subscribeProxyPool: (url, defaultMode) => ipcRenderer.invoke(MUSE_CHANNELS.subscribeProxyPool, url, defaultMode),
     listSubscriptionSources: () => ipcRenderer.invoke(MUSE_CHANNELS.listSubscriptionSources),
     reimportProxyConfigs: (nodes, accountIds) => ipcRenderer.invoke(MUSE_CHANNELS.reimportProxyConfigs, nodes, accountIds),
@@ -234,6 +235,9 @@ const bridge: BotHubBridge = {
   },
   workspacePortal: {
     manage: (request) => ipcRenderer.invoke(WORKSPACE_PORTAL_CHANNEL, request)
+  },
+  floating: {
+    focusMain: () => ipcRenderer.invoke('bothub:floating:focus') as Promise<boolean>
   },
   vault: {
     status: (request) => ipcRenderer.invoke(VAULT_CHANNELS.status, request ?? {}),

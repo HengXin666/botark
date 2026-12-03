@@ -394,25 +394,33 @@ export function registerMuseIpc(): void {
     )
   })
 
-  ipcMain.handle(MUSE_CHANNELS.assignNextAvailableProxy, async (event, accountId: unknown, platformId: unknown) => {
-    if (typeof accountId !== 'string' || !accountId) throw new TypeError('Invalid accountId')
-    const platform = platformId === 'hark' ? 'hark' : undefined
-    let result = await assignOneUnusedProxy(accountId, platform)
-    if (!result.assigned && result.probed === 0) {
-      const imported = await fillPoolFromMihomoBindings().catch(() => 0)
-      if (imported > 0) result = await assignOneUnusedProxy(accountId, platform)
-    }
-    if (!result.assigned) {
-      const synced = await syncUrPool().catch(() => null)
-      if (synced?.configured && (synced.imported > 0 || synced.selected > 0)) {
-        result = await assignOneUnusedProxy(accountId, platform)
+  ipcMain.handle(
+    MUSE_CHANNELS.assignNextAvailableProxy,
+    async (event, accountId: unknown, platformId: unknown, reclaimAccountIds: unknown) => {
+      if (typeof accountId !== 'string' || !accountId) throw new TypeError('Invalid accountId')
+      const platform = platformId === 'hark' ? 'hark' : undefined
+      const reclaim = Array.isArray(reclaimAccountIds)
+        ? reclaimAccountIds.filter((id): id is string => typeof id === 'string' && Boolean(id))
+        : []
+      let result = await assignOneUnusedProxy(accountId, platform, reclaim)
+      if (!result.assigned && result.probed === 0) {
+        const imported = await fillPoolFromMihomoBindings().catch(() => 0)
+        if (imported > 0) result = await assignOneUnusedProxy(accountId, platform, reclaim)
       }
+      if (!result.assigned) {
+        // UR is the primary residential source. Import it whenever no existing
+        // free node worked, not only when the pool had zero slots.
+        const synced = await syncUrPool().catch(() => null)
+        if (synced?.configured && (synced.imported > 0 || synced.selected > 0)) {
+          result = await assignOneUnusedProxy(accountId, platform, reclaim)
+        }
+      }
+      if (!result.assigned) return result
+      await managerFor(event).applyAccountProxy(accountId).catch(() => undefined)
+      rebindNonMuseAccountStreams(accountId)
+      return result
     }
-    if (!result.assigned) return result
-    await managerFor(event).applyAccountProxy(accountId).catch(() => undefined)
-    rebindNonMuseAccountStreams(accountId)
-    return result
-  })
+  )
 
   ipcMain.handle(MUSE_CHANNELS.selectOption, async (event, request: unknown) => {
     if (typeof request !== 'object' || request === null) throw new TypeError('Invalid selectOption request')

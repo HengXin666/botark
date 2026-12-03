@@ -26,7 +26,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../webContentsViewManager', () => ({ partitionForAccount: (id: string) => `persist:test-${id}` }))
 
-const { assignOneUnusedProxy } = await import('./accountProxy')
+const { assignOneUnusedProxy, purgeBlockedProxyPool } = await import('./accountProxy')
 
 const enc = (cfg: object) => Buffer.from('enc:' + JSON.stringify(cfg)).toString('base64')
 const poolPath = () => join(dir, 'muse-proxy-pool.json')
@@ -48,6 +48,22 @@ beforeEach(() => {
 })
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('purgeBlockedProxyPool', () => {
+  it('removes 良心云 endpoints from pool and account bindings', async () => {
+    writeFileSync(poolPath(), JSON.stringify([
+      { id: 'bad', enc: enc({ mode: 'http', host: 'aws-link1.lxyun.xyz', port: 443 }) },
+      { id: 'good', enc: enc({ mode: 'http', host: '10.0.0.2', port: 8080 }) }
+    ]))
+    writeFileSync(accountPath(), JSON.stringify({
+      acc1: { enc: enc({ mode: 'http', host: 'aws-link1.lxyun.xyz', port: 443 }) }
+    }))
+    const result = await purgeBlockedProxyPool()
+    expect(result).toEqual({ pool: 1, accounts: 1 })
+    expect(readPool().map((s) => s.id)).toEqual(['good'])
+    expect(readAccounts()).toEqual({})
+  })
+})
 
 describe('assignOneUnusedProxy', () => {
   it('binds a free live node, drops dead ones and writes the pool assignment', async () => {
@@ -110,6 +126,24 @@ describe('assignOneUnusedProxy', () => {
       ['blocked', undefined],
       ['hark-ok', 'acc1']
     ])
+  })
+
+  it('reclaims a stale account slot when no free live node exists', async () => {
+    writeFileSync(poolPath(), JSON.stringify([
+      { id: 'stale', enc: enc({ mode: 'http', host: '10.0.0.8', port: 8080 }), assignedAccountId: 'old' },
+      { id: 'other', enc: enc({ mode: 'http', host: '10.0.0.9', port: 8080 }), assignedAccountId: 'other' }
+    ]))
+    writeFileSync(accountPath(), JSON.stringify({
+      old: { enc: enc({ mode: 'http', host: '10.0.0.8', port: 8080 }) }
+    }))
+    const result = await assignOneUnusedProxy('acc1', undefined, ['old'])
+    expect(result).toMatchObject({ assigned: true, reclaimedFrom: 'old' })
+    expect(readPool().map((s) => [s.id, s.assignedAccountId])).toEqual([
+      ['stale', 'acc1'],
+      ['other', 'other']
+    ])
+    expect(readAccounts()['old']).toBeUndefined()
+    expect(readAccounts()['acc1']).toBeDefined()
   })
 
   it('reports no probe when the pool has no free slot at all', async () => {

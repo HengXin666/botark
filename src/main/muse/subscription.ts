@@ -4,6 +4,8 @@
  * providers return text/html for a base64 payload.
  */
 
+import { isBlockedProxyHost } from '@shared/proxyBlocklist'
+
 export type SubscriptionFormat = 'clash-yaml' | 'base64-uri' | 'uri-list' | 'unknown'
 
 export interface SubscriptionNode {
@@ -365,6 +367,7 @@ export async function selectProxyNodes(
   for (const node of nodes) {
     if (!modes.includes(node.mode as 'http' | 'https' | 'socks5')) { bump('protocol'); continue }
     if (!node.host || !Number.isInteger(node.port) || node.port < 1 || node.port > 65535) { bump('host_or_port'); continue }
+    if (isBlockedProxyHost(node.host)) { bump('blocked_source'); continue }
     if (requirePublicIp && !isPublicIpv4(node.host)) { bump('non_public_ip'); continue }
     const key = `${node.mode}:${node.host}:${node.port}`
     if (seen.has(key)) { bump('duplicate'); continue }

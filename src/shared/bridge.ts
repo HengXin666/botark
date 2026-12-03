@@ -170,8 +170,12 @@ export interface MuseBridge {
   /** `keepIds`: accounts whose current slot is kept but who get no new one. */
   assignProxyPool(accountIds: string[], keepIds?: string[]): Promise<{ assignedCount: number; items: MuseProxyPoolItemView[] }>
   testProxyPool(ids?: string[]): Promise<Record<string, import('./ipc').MuseProxyTestResult>>
-  /** Probe the pool and bind one free, working proxy to this account immediately. */
-  assignNextAvailableProxy(accountId: string, platformId?: string): Promise<import('./ipc').AssignNextProxyResult>
+  /** Probe the pool and bind one free, working proxy to this account immediately; optionally reclaim a stale idle account's slot. */
+  assignNextAvailableProxy(
+    accountId: string,
+    platformId?: string,
+    reclaimAccountIds?: string[]
+  ): Promise<import('./ipc').AssignNextProxyResult>
   subscribeProxyPool(
     url: string,
     defaultMode?: Exclude<import('./ipc').MuseProxyMode, 'direct'>
@@ -295,6 +299,11 @@ export interface VaultBridge {
   hardenPermissions(): Promise<{ repaired: number; status: SecurityVaultStatus }>
 }
 
+export interface FloatingBridge {
+  /** Bring the main workspace window to the foreground. */
+  focusMain(): Promise<boolean>
+}
+
 export interface BotHubBridge {
   /** Node-style platform string, e.g. "darwin", "win32", "linux". */
   readonly platform: string
@@ -317,4 +326,5 @@ export interface BotHubBridge {
   readonly workspace?: WorkspaceBridge
   readonly workspacePortal?: PortalBridge
   readonly workspaceMetadata?: WorkspaceMetadataBridge
+  readonly floating?: FloatingBridge
 }

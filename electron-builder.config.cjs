@@ -41,7 +41,8 @@ module.exports = {
   asar: true,
   extraResources: [
     { from: 'build/mihomo', to: 'mihomo' },
-    { from: 'dist/web', to: 'web' }
+    { from: 'dist/web', to: 'web' },
+    { from: 'build/icon.png', to: 'icon.png' }
   ],
   mac: {
     category: 'public.app-category.productivity',

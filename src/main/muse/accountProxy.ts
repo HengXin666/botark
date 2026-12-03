@@ -7,6 +7,7 @@ import { app, safeStorage, session as electronSession } from "electron"
 import { partitionForAccount } from "../webContentsViewManager"
 import { readJsonFile, writeJsonAtomic } from "../jsonFile"
 import { createMutex, planPoolAssignment, planSinglePoolSwap, releasePoolSlot } from "@shared/proxyPool"
+import { isBlockedProxyHost } from "@shared/proxyBlocklist"
 import type { AssignNextProxyResult, MuseProxyTestResult } from "@shared/ipc"
 import { probeProxyUrl, runWithConcurrency, type ProxyProbeOptions } from "../proxyHealthCheck"
 import { syncNodeMaintLiveNodes, type NodeMaintLiveNode } from './nodeMaint'
@@ -311,6 +312,7 @@ async function importIntoPoolUnlocked(
   for (const line of rawText.split(/\r?\n/)) {
     const parsed = parseProxyLine(line, defaultMode)
     if (!parsed || parsed.mode === "direct" || !parsed.host || !parsed.port) continue
+    if (isBlockedProxyHost(parsed.host)) continue
     const key = `${parsed.mode}://${parsed.username || ""}@${parsed.host}:${parsed.port}`
     const existingItem = existingByKey.get(key)
     if (existingItem && !promotedIds.has(existingItem.id)) {
@@ -400,6 +402,7 @@ async function seedPoolFromNodeMaint(onProgress?: (p: ProxyAssignProgress) => vo
   // Preserve the endpoint scheme: an https node is a TLS proxy listener and must
   // not be downgraded to http:// (`MuseProxyMode` has a dedicated https mode).
   const lines = live
+    .filter((n) => !isBlockedProxyHost(n.server))
     .map((n) => {
       const auth = n.username
         ? `${encodeURIComponent(n.username)}:${encodeURIComponent(n.password ?? '')}@`
@@ -426,7 +429,9 @@ async function runAssign(
     const candidates: Array<{ slot: typeof pool[number]; cfg: NonNullable<Awaited<ReturnType<typeof decryptPoolItem>>> }> = []
     for (const slot of pool) {
       const cfg = await decryptPoolItem(slot)
-      if (cfg && cfg.mode !== "direct" && cfg.host && cfg.port) candidates.push({ slot, cfg })
+      if (cfg && cfg.mode !== "direct" && cfg.host && cfg.port && !isBlockedProxyHost(cfg.host)) {
+        candidates.push({ slot, cfg })
+      }
     }
     candidates.sort((left, right) => Number(right.slot.source === 'ur') - Number(left.slot.source === 'ur'))
     const total = candidates.length
@@ -494,6 +499,45 @@ export async function releaseProxyPoolAccount(accountId: string): Promise<void> 
 }
 
 /**
+ * Remove 良心云 endpoints from the pool and from account bindings. These proxies
+ * have a low concurrent-connection cap and can take the whole LAN down.
+ */
+export async function purgeBlockedProxyPool(): Promise<{ pool: number; accounts: number }> {
+  return withProxyStoreLock(async () => {
+    const pool = readPoolStore()
+    const kept: StoredPoolItem[] = []
+    let removed = 0
+    for (const item of pool) {
+      const cfg = await decryptPoolItem(item)
+      if (cfg?.host && isBlockedProxyHost(cfg.host)) {
+        removed += 1
+      } else {
+        kept.push(item)
+      }
+    }
+    if (removed > 0) writePoolStore(kept)
+    const store = readStore()
+    let cleared = 0
+    for (const [accountId, entry] of Object.entries(store)) {
+      try {
+        const cfg = JSON.parse(
+          (await safeStorage.decryptStringAsync(Buffer.from(entry.enc, 'base64'))).result
+        ) as MuseProxyConfig
+        if (cfg.host && isBlockedProxyHost(cfg.host)) {
+          delete store[accountId]
+          proxyConfigCache.set(accountId, { mode: 'direct' })
+          cleared += 1
+        }
+      } catch {
+        // Unreadable entries are handled by applyAllStoredProxies' fail-closed path.
+      }
+    }
+    if (cleared > 0) writeStore(store)
+    return { pool: removed, accounts: cleared }
+  })
+}
+
+/**
  * Apply every stored account proxy before any window or request runs.
  * Partitions start direct after a restart; Hark (no connect step) used to
  * stay direct until the proxy was saved again.
@@ -534,51 +578,80 @@ export async function applyAllStoredProxies(log: (msg: string, err: unknown) => 
  */
 export async function assignOneUnusedProxy(
   accountId: string,
-  platformId?: string
+  platformId?: string,
+  reclaimAccountIds: readonly string[] = []
 ): Promise<AssignNextProxyResult> {
   return withProxyStoreLock(async () => {
     const pool = readPoolStore()
     const harkOnly = platformId === 'hark'
-    // Only genuinely free slots are candidates; the slot currently held by
-    // this account is released (not re-picked) so a broken proxy is swapped.
+    // Free slots are always preferred. The slot currently held by this account
+    // is released (not re-picked) so a broken proxy is swapped.
     const freeSlots = pool
       .filter((s) => !s.assignedAccountId)
       .sort((left, right) => Number(right.source === 'ur') - Number(left.source === 'ur'))
-    const urCount = freeSlots.filter((slot) => slot.source === 'ur').length
-    // Hark needs a node that can actually reach app.hark.com. Keep the search
-    // bounded: if 96 free nodes all fail the Hark edge, another 300 probes will
-    // only make the button hang longer; the caller reports how many were blocked.
-    const budget = harkOnly
-      ? Math.min(freeSlots.length, 96)
-      : Math.min(freeSlots.length, Math.max(64, urCount))
-    const liveIds = new Set<string>()
-    const deadIds = new Set<string>()
-    let blocked = 0
-    let probed = 0
-    const batchSize = 32
-    for (let i = 0; i < budget; i += batchSize) {
-      const slice = freeSlots.slice(i, Math.min(i + batchSize, budget))
-      const results = await Promise.all(slice.map(async (slot) => {
-        const cfg = await decryptPoolItem(slot)
-        if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port) {
-          return { id: slot.id, ok: false, reachable: false, blocked: false }
+    const reclaimable = new Set(reclaimAccountIds)
+    const reclaimSlots = pool
+      .filter(
+        (s) =>
+          s.assignedAccountId &&
+          s.assignedAccountId !== accountId &&
+          reclaimable.has(s.assignedAccountId)
+      )
+      .sort((left, right) => Number(right.source === 'ur') - Number(left.source === 'ur'))
+    const probeSlots = async (slots: typeof freeSlots, deadIds: Set<string>) => {
+      const urCount = slots.filter((slot) => slot.source === 'ur').length
+      // Hark needs a node that can actually reach app.hark.com. Keep the search
+      // bounded: if 96 nodes all fail the Hark edge, another 300 probes will
+      // only make the button hang longer; the caller reports how many were blocked.
+      const budget = harkOnly ? Math.min(slots.length, 96) : Math.min(slots.length, Math.max(64, urCount))
+      const liveIds = new Set<string>()
+      let blocked = 0
+      let probed = 0
+      const batchSize = 32
+      for (let i = 0; i < budget; i += batchSize) {
+        const slice = slots.slice(i, Math.min(i + batchSize, budget))
+        const results = await Promise.all(slice.map(async (slot) => {
+          const cfg = await decryptPoolItem(slot)
+          if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port || isBlockedProxyHost(cfg.host)) {
+            return { id: slot.id, ok: false, reachable: false, blocked: false }
+          }
+          if (harkOnly) {
+            const probe = await probeHarkProxyNode(cfg, 12_000)
+            return { id: slot.id, ok: probe.ok, reachable: probe.reachable, blocked: !probe.ok && probe.reachable }
+          }
+          const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
+          return { id: slot.id, ok: probe.ok, reachable: probe.ok, blocked: false }
+        }))
+        probed += results.length
+        for (const r of results) {
+          if (r.ok) liveIds.add(r.id)
+          else if (!r.reachable) deadIds.add(r.id)
+          else if (r.blocked) blocked += 1
         }
-        if (harkOnly) {
-          const probe = await probeHarkProxyNode(cfg, 12_000)
-          return { id: slot.id, ok: probe.ok, reachable: probe.reachable, blocked: !probe.ok && probe.reachable }
-        }
-        const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
-        return { id: slot.id, ok: probe.ok, reachable: probe.ok, blocked: false }
-      }))
-      probed += results.length
-      for (const r of results) {
-        if (r.ok) liveIds.add(r.id)
-        else if (!r.reachable) deadIds.add(r.id)
-        else if (r.blocked) blocked += 1
+        if (liveIds.size > 0) break // one working node is enough for a single account
       }
-      if (liveIds.size > 0) break // one working node is enough for a single account
+      return { liveIds, blocked, probed }
     }
-    const { pool: next, chosen } = planSinglePoolSwap(pool, accountId, liveIds, deadIds)
+
+    const deadIds = new Set<string>()
+    const freeResult = await probeSlots(freeSlots, deadIds)
+    let liveIds = freeResult.liveIds
+    let blocked = freeResult.blocked
+    let probed = freeResult.probed
+    // Only touch another account's slot when no free live node exists.
+    if (liveIds.size === 0 && reclaimSlots.length > 0) {
+      const reclaimResult = await probeSlots(reclaimSlots, new Set<string>())
+      liveIds = reclaimResult.liveIds
+      blocked += reclaimResult.blocked
+      probed += reclaimResult.probed
+    }
+    const { pool: next, chosen, reclaimedFrom } = planSinglePoolSwap(
+      pool,
+      accountId,
+      liveIds,
+      deadIds,
+      reclaimAccountIds
+    )
     writePoolStore(next)
     if (!chosen) {
       return { assigned: false as const, probed, removed: deadIds.size, blocked }
@@ -587,8 +660,16 @@ export async function assignOneUnusedProxy(
     if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port) {
       return { assigned: false as const, probed, removed: deadIds.size, blocked }
     }
+    if (reclaimedFrom) {
+      // The stale owner must not keep sending through the same exit IP.
+      const store = readStore()
+      delete store[reclaimedFrom]
+      writeStore(store)
+      proxyConfigCache.set(reclaimedFrom, { mode: 'direct' })
+      await applyProxyToPartition(reclaimedFrom, { mode: 'direct' }).catch(() => undefined)
+    }
     const view = await saveProxyConfigUnlocked(accountId, cfg)
-    return { assigned: true as const, view, probed, removed: deadIds.size, blocked }
+    return { assigned: true as const, view, probed, removed: deadIds.size, blocked, reclaimedFrom }
   })
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createMutex, planPoolAssignment, planSinglePoolSwap, releasePoolSlot } from './proxyPool'
+import { createMutex, planPoolAssignment, planSinglePoolSwap, reclaimableProxyAccountIds, releasePoolSlot } from './proxyPool'
 
 const pool = (...owners: Array<string | undefined>) => owners.map((o, i) => ({ id: `p${i}`, assignedAccountId: o }))
 
@@ -93,6 +93,61 @@ describe('planSinglePoolSwap', () => {
     planSinglePoolSwap(input, 'acc', new Set(['free']), new Set())
     expect(input[0]!.assignedAccountId).toBe('acc')
     expect(input[1]!.assignedAccountId).toBeUndefined()
+  })
+
+  it('reclaims a stale owner slot only when no free live slot exists', () => {
+    const { pool: next, chosen, reclaimedFrom } = planSinglePoolSwap(
+      p(['stale', 'old'], ['other', 'other']),
+      'acc',
+      new Set(['stale', 'other']),
+      new Set(),
+      ['old']
+    )
+    expect(chosen?.id).toBe('stale')
+    expect(reclaimedFrom).toBe('old')
+    expect(next.map((s) => [s.id, s.assignedAccountId])).toEqual([
+      ['stale', 'acc'],
+      ['other', 'other']
+    ])
+  })
+
+  it('prefers a free live slot over reclaiming an idle account', () => {
+    const { chosen, reclaimedFrom } = planSinglePoolSwap(
+      p(['free', undefined], ['stale', 'old']),
+      'acc',
+      new Set(['free', 'stale']),
+      new Set(),
+      ['old']
+    )
+    expect(chosen?.id).toBe('free')
+    expect(reclaimedFrom).toBeUndefined()
+  })
+})
+
+describe('reclaimableProxyAccountIds', () => {
+  it('reclaims never-chatted, old-chat and orphaned accounts but not busy ones', () => {
+    const now = 1_000_000_000
+    const week = 7 * 24 * 60 * 60 * 1000
+    const ids = reclaimableProxyAccountIds({
+      slots: [
+        { id: 'p0', assignedAccountId: 'never' },
+        { id: 'p1', assignedAccountId: 'old' },
+        { id: 'p2', assignedAccountId: 'fresh' },
+        { id: 'p3', assignedAccountId: 'busy' },
+        { id: 'p4', assignedAccountId: 'gone' }
+      ],
+      accounts: {
+        never: { status: 'online' },
+        old: { status: 'online' },
+        fresh: { status: 'online' },
+        busy: { status: 'busy' }
+      },
+      bots: [{ id: 'b1', accountIds: ['never', 'old', 'fresh', 'busy'] }],
+      messages: { b1: [{ accountId: 'old', createdAt: now - week - 1 }, { accountId: 'fresh', createdAt: now - 10 }] },
+      now,
+      idleMs: week
+    })
+    expect(ids).toEqual(['gone', 'never', 'old'])
   })
 })
 

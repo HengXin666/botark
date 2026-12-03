@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
 import { attachWebViewManager, registerWebViewIpc } from './webViewIpc'
 import { attachMuseSessionManager, disposeAllMuseManagers, registerMuseIpc } from './muse/museIpc'
 import { registerUpdaterIpc, startAutoUpdater } from './updater'
@@ -17,7 +17,7 @@ import { cancelAllHermesRuns } from './hermes/hermesClient'
 import { registerAntigravityIpc } from './antigravity/antigravityIpc'
 import { cancelAllAntigravityRuns } from './antigravity/antigravityClient'
 import { registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
-import { applyAllStoredProxies, lookupProxyCredentials } from './muse/accountProxy'
+import { applyAllStoredProxies, lookupProxyCredentials, purgeBlockedProxyPool } from './muse/accountProxy'
 import { syncUrPool, urPoolSubUrl } from './muse/urPool'
 import { persistMihomoBindings, restoreMihomoFromFile, stopMihomo } from './muse/mihomoManager'
 import { hardenVaultFilePermissions, registerVaultIpc } from './securityVault'
@@ -25,6 +25,7 @@ import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
 import { captureIpcHandlers, startWebGateway, stopWebGateway } from './web/webGateway'
 import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
+import { ensureKdeFloatingWindowOnTop } from './kdeFloatingWindowRule'
 
 app.setName('BotArk')
 const WEB_MODE = process.env['BOTARK_WEB'] === '1' || process.argv.includes('--web')
@@ -40,6 +41,8 @@ if (WEB_MODE) app.disableHardwareAcceleration()
 const isMac = process.platform === 'darwin'
 const isLinux = process.platform === 'linux'
 let mainWindow: BrowserWindow | null = null
+let floatingWindow: BrowserWindow | null = null
+let tray: Tray | null = null
 let quitting = false
 
 // Linux compositor/GPU tuning. Electron chooses X11/Wayland before this module
@@ -179,6 +182,7 @@ function createMainWindow(): BrowserWindow {
   })
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
+    if (floatingWindow && !floatingWindow.isDestroyed()) floatingWindow.close()
   })
 
   // Never open new Electron windows from the renderer; hand http(s) links to the OS.
@@ -232,8 +236,143 @@ function createMainWindow(): BrowserWindow {
   return win
 }
 
+function focusMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+/** Small always-on-top task window for the Linux desktop workspace. */
+function createFloatingWindow(): BrowserWindow {
+  const area = screen.getPrimaryDisplay().workArea
+  const width = 320
+  const height = 440
+  const win = new BrowserWindow({
+    width,
+    height,
+    x: area.x + area.width - width - 24,
+    y: area.y + 24,
+    minWidth: 260,
+    minHeight: 220,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: true,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: true,
+    title: 'BotArk 任务',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false
+    }
+  })
+  win.setAlwaysOnTop(true, 'screen-saver')
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  win.on('page-title-updated', (event) => {
+    event.preventDefault()
+    win.setTitle('BotArk 任务')
+  })
+  win.on('close', (event) => {
+    if (!quitting) {
+      event.preventDefault()
+      win.hide()
+      tray?.setContextMenu(buildTrayMenu())
+    }
+  })
+  win.once('ready-to-show', () => {
+    win.showInactive()
+    win.setAlwaysOnTop(true, 'screen-saver')
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.on('closed', () => {
+    if (floatingWindow === win) floatingWindow = null
+  })
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!app.isPackaged && devUrl) {
+    const sep = devUrl.includes('?') ? '&' : '?'
+    void win.loadURL(`${devUrl}${sep}floating=1`)
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query: { floating: '1' } })
+  }
+  return win
+}
+
+function showFloatingWindow(): void {
+  if (!floatingWindow || floatingWindow.isDestroyed()) floatingWindow = createFloatingWindow()
+  if (floatingWindow.isMinimized()) floatingWindow.restore()
+  floatingWindow.showInactive()
+  floatingWindow.setAlwaysOnTop(true, 'screen-saver')
+  tray?.setContextMenu(buildTrayMenu())
+}
+
+function trayIcon(): Electron.NativeImage {
+  const candidates = [
+    join(process.resourcesPath, 'icon.png'),
+    join(__dirname, '../../build/icon.png'),
+    join(app.getAppPath(), 'build/icon.png')
+  ]
+  for (const path of candidates) {
+    const image = nativeImage.createFromPath(path)
+    if (!image.isEmpty()) return image
+  }
+  return nativeImage.createEmpty()
+}
+
+function buildTrayMenu(): Menu {
+  const visible = Boolean(floatingWindow && !floatingWindow.isDestroyed() && floatingWindow.isVisible())
+  return Menu.buildFromTemplate([
+    {
+      label: visible ? '隐藏任务窗' : '显示任务窗',
+      click: () => {
+        if (visible) {
+          floatingWindow?.hide()
+          tray?.setContextMenu(buildTrayMenu())
+        } else {
+          showFloatingWindow()
+        }
+      }
+    },
+    { label: '打开工作区', click: () => focusMainWindow() },
+    { type: 'separator' },
+    { label: '退出 BotArk', click: () => app.quit() }
+  ])
+}
+
+function createTray(): void {
+  if (tray) return
+  try {
+    tray = new Tray(trayIcon())
+    tray.setToolTip('BotArk 任务')
+    tray.setContextMenu(buildTrayMenu())
+    tray.on('click', () => {
+      if (floatingWindow && !floatingWindow.isDestroyed() && floatingWindow.isVisible()) {
+        floatingWindow.hide()
+        tray?.setContextMenu(buildTrayMenu())
+      } else {
+        showFloatingWindow()
+      }
+    })
+  } catch (error) {
+    console.warn('[floating] tray unavailable:', error instanceof Error ? error.message : error)
+  }
+}
+
 app.on('before-quit', () => {
   quitting = true
+  if (floatingWindow && !floatingWindow.isDestroyed()) floatingWindow.close()
   stopGrokAccountWatch('*')
   closeCelsiusWatcher('*')
   cancelHarkWatch('*')
@@ -262,6 +401,7 @@ app.on('login', (event, _webContents, _request, authInfo, callback) => {
 app.whenReady().then(async () => {
   if (!gotLock) return
   hardenVaultFilePermissions()
+  await purgeBlockedProxyPool().catch((error) => console.warn('[proxy] blocked-node purge failed:', error))
   // Before any partition loads: otherwise the first requests go direct.
   await Promise.race([applyAllStoredProxies(), new Promise((r) => setTimeout(r, 5_000))])
   void syncUrPool()
@@ -294,7 +434,16 @@ app.whenReady().then(async () => {
   registerApiKeyIpc()
   registerWorkspaceIpc(() => mainWindow)
   registerWorkspacePortalIpc(() => mainWindow)
+  ipcMain.handle('bothub:floating:focus', () => {
+    focusMainWindow()
+    return true
+  })
   mainWindow = WEB_MODE ? createHostWindow() : createMainWindow()
+  if (!WEB_MODE) {
+    ensureKdeFloatingWindowOnTop()
+    floatingWindow = createFloatingWindow()
+    createTray()
+  }
   if (WEB_MODE) {
     try {
       await startWebGateway(mainWindow)
@@ -314,6 +463,7 @@ app.whenReady().then(async () => {
     }
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show()
     else mainWindow = createMainWindow()
+    if (!floatingWindow || floatingWindow.isDestroyed()) floatingWindow = createFloatingWindow()
   })
 })
 
