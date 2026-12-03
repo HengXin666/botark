@@ -68,6 +68,11 @@ const api = new RestApi({
     if (channel === 'bothub:hark:rpc' && request.op === 'call' && request.method === 'DELETE') {
       return String(request.path).endsWith('/gone') ? { ok: false, status: 404, message: 'not found' } : { ok: true, data: {} }
     }
+    if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages' && request.conversationId === 'withMedia') {
+      // Hark snapshot shape: harkIpc already maps artifacts to media (kind/path/name/mimeType)
+      const media = [{ kind: 'image', path: '/api/files/s1/artifact?key=sessions%2Fs1%2Fuploads%2Fa.jpg', name: 'a.jpg', mimeType: 'image/jpeg' }]
+      return { ok: true, data: { messages: [{ id: 'm9', role: 'assistant', content: '', createdAt: '2026-12-01T00:00:00Z', media }, { id: 'm10', role: 'user', content: 'hi', media: 'bad' }] } }
+    }
     if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages' && request.conversationId === 'blocked') {
       return { ok: false, status: 403, message: 'Hark API error 403' }
     }
@@ -276,6 +281,18 @@ describe('rest api v1', () => {
     expect(projects.body.projects.find((p: { id: string }) => p.id === 'p1')).toMatchObject({ id: 'p1', title: 'Alpha' })
     const messages = await json('/api/v1/accounts/h1/projects/p1/messages', auth())
     expect(messages.body.messages[0]).toMatchObject({ id: 'm1', role: 'user', text: 'hello' })
+  })
+
+  it('keeps Hark message attachments on project messages', async () => {
+    const res = await json('/api/v1/accounts/h1/projects/withMedia/messages', auth())
+    expect(res.status).toBe(200)
+    expect(res.body.messages[0]).toMatchObject({
+      id: 'm9',
+      role: 'assistant',
+      text: '',
+      media: [{ kind: 'image', path: '/api/files/s1/artifact?key=sessions%2Fs1%2Fuploads%2Fa.jpg', name: 'a.jpg', mimeType: 'image/jpeg' }]
+    })
+    expect(res.body.messages[1].media).toBeUndefined()
   })
 
   it('pages older Hark messages with before / nextBefore', async () => {

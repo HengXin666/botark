@@ -318,6 +318,21 @@ function proxyView(view: Record<string, unknown> | null): Record<string, unknown
   return { mode, host: stringValue(view['host']), port: numberValue(view['port']) ?? null }
 }
 
+// Attachments harkIpc mapped from Hark artifacts ({kind, path, name, mimeType}); clients fetch them via /artifacts?ref=<path>
+function mediaOf(message: Record<string, unknown>): { media?: Array<Record<string, string>> } {
+  const rows = Array.isArray(message['media']) ? message['media'] : []
+  const media = rows.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const m = item as Record<string, unknown>
+    const path = stringValue(m['path'])
+    if (!path) return []
+    const name = stringValue(m['name'])
+    const mimeType = stringValue(m['mimeType'])
+    return [{ kind: stringValue(m['kind']) === 'image' ? 'image' : 'file', path, ...(name ? { name } : {}), ...(mimeType ? { mimeType } : {}) }]
+  })
+  return media.length ? { media } : {}
+}
+
 function normalizeHarkMessages(raw: unknown): Array<Record<string, unknown>> {
   const root = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const rows = Array.isArray(root['messages']) ? root['messages'] : []
@@ -333,6 +348,7 @@ function normalizeHarkMessages(raw: unknown): Array<Record<string, unknown>> {
       text: stringValue(message['content']) || stringValue(message['text']),
       createdAt: parseTime(message['createdAt']),
       ...(Array.isArray(message['toolCalls']) ? { toolCalls: message['toolCalls'] } : {}),
+      ...mediaOf(message),
       ...(message['jobStatus'] ? { jobStatus: stringValue(message['jobStatus']) } : {}),
       ...(message['error'] ? { error: stringValue(message['error']) } : {})
     }]
@@ -875,8 +891,9 @@ export class RestApi {
           return
         }
         // Older pollReply results carry no done flag: treat any text as settled (previous behavior)
-        const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && text)
-        if (!done || !reply || !text) continue
+        const media = reply ? mediaOf(reply) : {}
+        const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && (text || media.media))
+        if (!done || !reply || !(text || media.media)) continue
         this.broadcastSse({
           type: 'message',
           botId: botId ?? projectId,
@@ -886,6 +903,7 @@ export class RestApi {
             accountId,
             role: 'bot',
             text,
+            ...media,
             createdAt: Date.now()
           }
         })
