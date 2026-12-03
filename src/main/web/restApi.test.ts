@@ -433,6 +433,11 @@ describe('rest api v1', () => {
       expect(typeof last['seq']).toBe('number')
       // the settled reply clears the status line
       expect(await next('activity')).toMatchObject({ projectId: 'p1', busy: false })
+      // Hark can re-report the last line as busy after the turn ended: dropped until something new happens
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Running browser' })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Thinking' })
+      expect(await next('activity')).toMatchObject({ projectId: 'p1', busy: true, text: 'Thinking' })
       expect(buffer).not.toContain('event: ')
     } finally {
       controller.abort()

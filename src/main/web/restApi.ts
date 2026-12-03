@@ -426,6 +426,9 @@ export class RestApi {
   // Last relayed Hark activity per account|project and text per streaming message, so repeats are dropped
   private readonly relayActivity = new Map<string, string>()
   private readonly relayDelta = new Map<string, string>()
+  // account|project -> status text shown when its reply settled. Hark's sync stream can keep
+  // reporting that line as busy after the turn ended; drop it until something new happens.
+  private readonly relaySettled = new Map<string, string>()
 
   dispose(): void {
     this.unsubscribeEvents?.()
@@ -494,6 +497,10 @@ export class RestApi {
       const projectId = stringValue(event['conversationId'])
       const busy = event['busy'] === true
       const text = busy ? stringValue(event['activityText']).slice(0, 200) : ''
+      const settledKey = accountId + '|' + projectId
+      const stale = this.relaySettled.get(settledKey)
+      if (busy && stale !== undefined && (text === '' || text === stale)) return
+      this.relaySettled.delete(settledKey)
       this.relayActivityState(accountId, projectId, busy, text)
       return
     }
@@ -523,9 +530,15 @@ export class RestApi {
         ...(tools?.length ? { tools } : {})
       })
     }
+    const settledKey = accountId + '|' + projectId
     if (done) {
       this.relayDelta.delete(key)
+      const shown = this.relayActivity.get(settledKey)
+      this.relaySettled.set(settledKey, shown ? shown.slice(1) : '')
+      if (this.relaySettled.size > 200) this.relaySettled.delete(this.relaySettled.keys().next().value!)
       this.relayActivityState(accountId, projectId, false, '')
+    } else {
+      this.relaySettled.delete(settledKey)
     }
   }
 
