@@ -300,8 +300,10 @@ export interface VaultBridge {
 }
 
 export interface FloatingBridge {
-  /** Bring the main workspace window to the foreground. */
-  focusMain(): Promise<boolean>
+  /** Bring the main workspace window to the foreground, optionally opening a task. */
+  focusMain(target?: import('./floatingTasks').FloatingTaskTarget): Promise<boolean>
+  /** Receive task-open requests from the floating window. */
+  onOpenTask(listener: (target: import('./floatingTasks').FloatingTaskTarget) => void): () => void
 }
 
 export interface BotHubBridge {

@@ -31,6 +31,11 @@ import {
 } from '@shared/apiKeys'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
 import { WORKSPACE_PORTAL_CHANNEL } from '@shared/workspacePortal'
+import {
+  FLOATING_TASK_FOCUS_CHANNEL,
+  FLOATING_TASK_OPEN_CHANNEL,
+  type FloatingTaskTarget
+} from '@shared/floatingTasks'
 
 const bridge: BotHubBridge = {
   platform: process.platform,
@@ -237,7 +242,13 @@ const bridge: BotHubBridge = {
     manage: (request) => ipcRenderer.invoke(WORKSPACE_PORTAL_CHANNEL, request)
   },
   floating: {
-    focusMain: () => ipcRenderer.invoke('bothub:floating:focus') as Promise<boolean>
+    focusMain: (target?: FloatingTaskTarget) =>
+      ipcRenderer.invoke(FLOATING_TASK_FOCUS_CHANNEL, target) as Promise<boolean>,
+    onOpenTask: (listener: (target: FloatingTaskTarget) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, target: FloatingTaskTarget) => listener(target)
+      ipcRenderer.on(FLOATING_TASK_OPEN_CHANNEL, handler)
+      return () => ipcRenderer.removeListener(FLOATING_TASK_OPEN_CHANNEL, handler)
+    }
   },
   vault: {
     status: (request) => ipcRenderer.invoke(VAULT_CHANNELS.status, request ?? {}),

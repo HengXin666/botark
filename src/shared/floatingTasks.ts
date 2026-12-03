@@ -1,15 +1,35 @@
 import { harkProjectTitle, type HarkProjectSummary } from './harkProjects'
 
 export const FLOATING_TASKS_KEY = 'botark:floating-tasks'
+export const FLOATING_TASK_FOCUS_CHANNEL = 'bothub:floating:focus'
+export const FLOATING_TASK_OPEN_CHANNEL = 'bothub:floating:open-task'
 
 export type FloatingTaskState = 'working' | 'completed'
 
+export interface FloatingTaskTarget {
+  botId: string
+  kind: 'hark' | 'bot'
+  projectId?: string
+  title?: string
+}
+
 export interface FloatingTask {
   id: string
+  /** Project title for Hark, or the active conversation title for other bots. */
   title: string
+  /** The name we gave the bot; rendered after the project title. */
   subtitle: string
   state: FloatingTaskState
   at: number
+  /** Latest narration / activity line while the bot is working. */
+  progress?: string
+  botId: string
+  kind: 'hark' | 'bot'
+  projectId?: string
+  avatar?: string
+  avatarShape?: string
+  avatarColor?: string
+  emoji?: string
 }
 
 interface FloatingBotLike {
@@ -17,6 +37,12 @@ interface FloatingBotLike {
   name: string
   platformId?: string
   activeAccountId?: string
+  activeSessionId?: string
+  activeSessionTitle?: string
+  emoji?: string
+  avatar?: string
+  avatarShape?: string
+  avatarColor?: string
   harkProjects?: HarkProjectSummary[]
   harkProjectStatuses?: Record<string, string>
   harkProjectCompletedAt?: Record<string, number>
@@ -56,6 +82,19 @@ export function collectFloatingTasks(state: FloatingTaskSourceState): FloatingTa
   }
   for (const bot of state.bots ?? []) {
     const projects = Array.isArray(bot.harkProjects) ? bot.harkProjects : []
+    const workingProjects = projects.filter(
+      (project) => project.kind === 'project' && projectStatus(project, bot.harkProjectStatuses) === 'working'
+    )
+    const activity = bot.activeAccountId ? state.activity?.[bot.activeAccountId] : undefined
+    const progress = activity?.busy ? activity.text?.trim() || '' : ''
+    // The account-level narration belongs to the active project. With a single
+    // working project it is unambiguous; with several, only the active one gets it.
+    const currentWorkingId =
+      bot.activeSessionId && workingProjects.some((project) => project.id === bot.activeSessionId)
+        ? bot.activeSessionId
+        : workingProjects.length === 1
+          ? workingProjects[0]!.id
+          : ''
     let hasWorkingProject = false
     for (const project of projects) {
       if (project.kind !== 'project') continue
@@ -69,7 +108,15 @@ export function collectFloatingTasks(state: FloatingTaskSourceState): FloatingTa
           title: harkProjectTitle(project),
           subtitle: bot.name,
           state: 'working',
-          at
+          at,
+          progress: project.id === currentWorkingId && progress ? progress : '正在工作…',
+          botId: bot.id,
+          kind: 'hark',
+          projectId: project.id,
+          avatar: bot.avatar,
+          avatarShape: bot.avatarShape,
+          avatarColor: bot.avatarColor,
+          emoji: bot.emoji
         })
       } else if (completedAt > 0 || isCompletedStatus(status)) {
         add({
@@ -77,20 +124,33 @@ export function collectFloatingTasks(state: FloatingTaskSourceState): FloatingTa
           title: harkProjectTitle(project),
           subtitle: bot.name,
           state: 'completed',
-          at: completedAt || at
+          at: completedAt || at,
+          botId: bot.id,
+          kind: 'hark',
+          projectId: project.id,
+          avatar: bot.avatar,
+          avatarShape: bot.avatarShape,
+          avatarColor: bot.avatarColor,
+          emoji: bot.emoji
         })
       }
     }
     if (hasWorkingProject) continue
-    const activity = bot.activeAccountId ? state.activity?.[bot.activeAccountId] : undefined
     const busy = Boolean(state.typing?.[bot.id] || state.typing?.[bot.activeAccountId ?? ''] || activity?.busy)
     if (busy) {
       add({
         id: `bot:${bot.id}:working`,
-        title: bot.name,
-        subtitle: activity?.text || '正在回复',
+        title: bot.activeSessionTitle?.trim() || bot.name,
+        subtitle: bot.name,
         state: 'working',
-        at: 0
+        at: 0,
+        progress: progress || '正在回复',
+        botId: bot.id,
+        kind: 'bot',
+        avatar: bot.avatar,
+        avatarShape: bot.avatarShape,
+        avatarColor: bot.avatarColor,
+        emoji: bot.emoji
       })
     }
   }

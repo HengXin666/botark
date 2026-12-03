@@ -76,11 +76,16 @@ function ConversationRow({ bot, conversation, status, statuses = {}, completedAt
     <div className={cn('group flex w-full items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-soft transition-colors', 'hover:border-line-strong hover:bg-hover/60', featured && 'p-2.5')}>
       <button type="button" disabled={opening || deleting} aria-busy={opening || deleting || undefined} aria-label={`打开${title}`} onClick={() => onOpen(conversation)}
         className="press flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1.5 text-left disabled:cursor-default disabled:opacity-70">
-        {conversation.kind === 'main' ? (
-          <BotAvatar emoji={bot.emoji} seed={bot.id} avatar={bot.avatar} avatarShape={bot.avatarShape} avatarColor={bot.avatarColor} platformId={bot.platformId} size={featured ? 'md' : 'sm'} />
-        ) : (
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-hover text-ink-secondary"><FolderKanban className="size-[18px]" aria-hidden /></span>
-        )}
+        <BotAvatar
+          emoji={bot.emoji}
+          seed={bot.id}
+          avatar={bot.avatar}
+          avatarShape={bot.avatarShape}
+          avatarColor={bot.avatarColor}
+          platformId={bot.platformId}
+          isWorking={status === 'working'}
+          size={featured ? 'md' : 'sm'}
+        />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className={cn('min-w-0 max-w-full truncate font-medium text-ink', featured ? 'text-[14px]' : 'text-[13px]')}>{title}</span>

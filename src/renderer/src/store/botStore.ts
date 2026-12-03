@@ -153,6 +153,8 @@ export interface BotHubState {
   activeDocument: import('@/components/chat/NativeDocumentDialog').NativeDocumentTarget | null
   /** Per-bot pending quote-reply target shown in Composer. */
   replyingTo: Record<string, ChatReplyTarget | undefined>
+  /** Temporary composer text per conversation/session, persisted with the workspace. */
+  drafts: Record<string, string>
   /** Per-account Grok agentIds explicitly removed from sidebar so auto-sync respects user deletion until manual sync. */
   dismissedGrokAgents: Record<string, string[]>
   /** Hark: open the last active conversation on launch instead of the project list. */
@@ -162,6 +164,8 @@ export interface BotHubState {
   selectBot: (botId: string) => void
   setActiveDocument: (doc: import('@/components/chat/NativeDocumentDialog').NativeDocumentTarget | null) => void
   setReplyTarget: (botId: string, target: ChatReplyTarget | null) => void
+  setDraft: (key: string, text: string) => void
+  clearDraft: (key: string) => void
   deleteMessages: (botId: string, messageIds: string[]) => void
   toggleGroup: (groupId: string) => void
   /** Create a local sidebar section (Grok-like; not a host API). */
@@ -686,6 +690,7 @@ export const useBotStore = create<BotHubState>()(
     settingsTab: 'overview',
     activeDocument: null,
     replyingTo: {},
+    drafts: {},
     dismissedGrokAgents: {},
     harkResumeLastConversation: true,
 
@@ -699,6 +704,16 @@ export const useBotStore = create<BotHubState>()(
           return { replyingTo: rest }
         }
         return { replyingTo: { ...state.replyingTo, [botId]: target } }
+      }),
+
+    setDraft: (key, text) =>
+      set((state) => (state.drafts[key] === text ? state : { drafts: { ...state.drafts, [key]: text } })),
+
+    clearDraft: (key) =>
+      set((state) => {
+        if (!(key in state.drafts)) return state
+        const { [key]: _removed, ...drafts } = state.drafts
+        return { drafts }
       }),
 
     deleteMessages: (botId, messageIds) =>
@@ -2650,6 +2665,7 @@ export const useBotStore = create<BotHubState>()(
         messages: fresh.messages,
         typing: {},
         activity: {},
+        drafts: {},
         selectedBotId: null,
         roomsOpen: false,
         selectedRoomId: null,
@@ -2694,6 +2710,7 @@ export const useBotStore = create<BotHubState>()(
       messages: state.messages,
       selectedBotId: state.selectedBotId,
       collapsedGroups: state.collapsedGroups,
+      drafts: state.drafts,
       dismissedGrokAgents: state.dismissedGrokAgents,
       harkResumeLastConversation: state.harkResumeLastConversation,
       infoPanelOpen: state.infoPanelOpen,

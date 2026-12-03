@@ -2,6 +2,38 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.6.1] - 2026-12-04
+
+### Fixed
+- **已完成/待我处理头像**: 侧栏“已完成 · 待我处理”条目和 Hark 项目页的“已完成 · 待处理”/项目列表统一复用现有 `BotAvatar`，不再用单独绘制的文件夹图标；工作中项目沿用头像组件的 working 状态.
+
+## [1.6.0] - 2026-12-04
+
+### Added
+- **对话输入草稿缓存**: 主窗口 Composer 按 Bot/会话缓存临时输入；切换 Bot、切换 Hark 项目以及重启后都会恢复，发送后清空。协作空间 RoomView 也按房间缓存草稿.
+- **悬浮任务详情与跳转**: 悬浮任务行使用 Bot 头像展示当前 narration/思考进展；任务名显示为 `[项目] Bot 名`，点击任务会打开主窗口并定位到对应 Bot/项目.
+
+### Changed
+- **悬浮头像尺寸**: 使用小尺寸 Bot 头像，仅保留轻微上下浮动，避免大块头像和闪烁.
+
+### Validation
+- Desktop: 草稿切换/重载、悬浮任务点击定位在隔离进程中实测通过.
+
+## [1.5.0] - 2026-12-04
+
+### Added
+- **Wayland 置顶任务悬浮窗**: 通过 KWin 脚本设置 `keepAbove` 与屏幕右上角位置，展示所有进行中/已完成的 Hark 任务和忙碌 Bot；点击悬浮窗回到工作区.
+- **系统托盘常驻**: 桌面端启动后在 KDE 状态托盘注册 BotArk 任务图标，支持显示/隐藏任务窗、打开工作区与退出.
+- **UR 号池默认接入**: 本地桌面默认使用 `http://127.0.0.1:28540/sub/ur-pool.yaml`，启动时同步可用节点.
+- **代理空闲回收**: 无空闲节点时回收 7 天未对话账号的代理槽位，原账号切回直连.
+
+### Fixed
+- **良心云节点误用**: 硬阻断 `lxyun.xyz` / `7770006.xyz` / `7770008.xyz` / `777078.xyz` 及相关 IP，导入、同步、分配与启动清理均跳过，避免并发连接限制拖垮整网.
+
+### Validation
+- Desktop: `npm run typecheck` 通过；`npm test` 559 passed / 1 pre-existing unrelated failure.
+- Packaged Linux AppImage isolated launch: UR pool `135 / 135`；KWin 窗口状态 `keepAbove=true`、`skipTaskbar=true`、`320x440`；点击悬浮窗可回到主工作区.
+
 ## [1.4.0] - 2026-11-29
 
 ### Added

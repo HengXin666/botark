@@ -26,6 +26,7 @@ import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspac
 import { captureIpcHandlers, startWebGateway, stopWebGateway } from './web/webGateway'
 import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
 import { ensureKdeFloatingWindowOnTop } from './kdeFloatingWindowRule'
+import { FLOATING_TASK_OPEN_CHANNEL, type FloatingTaskTarget } from '../shared/floatingTasks'
 
 app.setName('BotArk')
 const WEB_MODE = process.env['BOTARK_WEB'] === '1' || process.argv.includes('--web')
@@ -44,6 +45,7 @@ let mainWindow: BrowserWindow | null = null
 let floatingWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+let pendingFloatingTask: FloatingTaskTarget | null = null
 
 // Linux compositor/GPU tuning. Electron chooses X11/Wayland before this module
 // runs; use ELECTRON_OZONE_PLATFORM_HINT=x11|wayland to override it.
@@ -164,6 +166,11 @@ function createMainWindow(): BrowserWindow {
   attachMuseSessionManager(win, views)
 
   win.once('ready-to-show', () => win.show())
+  win.webContents.once('did-finish-load', () => {
+    if (!pendingFloatingTask || win.isDestroyed()) return
+    win.webContents.send(FLOATING_TASK_OPEN_CHANNEL, pendingFloatingTask)
+    pendingFloatingTask = null
+  })
 
   // macOS: the red button hides the window instead of destroying it. A
   // re-created window used to start a second Muse session manager while the
@@ -241,6 +248,16 @@ function focusMainWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
+}
+
+/** Bring the workspace forward and ask the renderer to open the task's conversation. */
+function sendFloatingTaskToMain(target: FloatingTaskTarget): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.webContents.isLoadingMainFrame()) {
+    pendingFloatingTask = target
+    return
+  }
+  mainWindow.webContents.send(FLOATING_TASK_OPEN_CHANNEL, target)
 }
 
 /** Small always-on-top task window for the Linux desktop workspace. */
@@ -434,8 +451,9 @@ app.whenReady().then(async () => {
   registerApiKeyIpc()
   registerWorkspaceIpc(() => mainWindow)
   registerWorkspacePortalIpc(() => mainWindow)
-  ipcMain.handle('bothub:floating:focus', () => {
+  ipcMain.handle('bothub:floating:focus', (_event, target?: FloatingTaskTarget) => {
     focusMainWindow()
+    if (target?.botId) sendFloatingTaskToMain(target)
     return true
   })
   mainWindow = WEB_MODE ? createHostWindow() : createMainWindow()

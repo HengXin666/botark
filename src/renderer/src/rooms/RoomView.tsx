@@ -651,12 +651,17 @@ export function RoomView({ id }: { id: string }) {
   const toggleInfoPanel = useBotStore((s) => s.toggleInfoPanel)
   const selectRoom = useBotStore((s) => s.selectRoom)
 
-  const [text, setText] = useState('')
+  const draftKey = `room:${id}`
+  const [text, setText] = useState(() => useBotStore.getState().drafts[draftKey] ?? '')
   const [references, setReferences] = useState<RoomReference[]>([])
   const [multiline, setMultiline] = useState(false)
   const [mentionCursor, setMentionCursor] = useState(0)
+  const setDraft = useBotStore((s) => s.setDraft)
+  const clearDraft = useBotStore((s) => s.clearDraft)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const textRef = useRef(text)
+  textRef.current = text
 
   const resize = useCallback(() => {
     const el = textareaRef.current
@@ -669,6 +674,23 @@ export function RoomView({ id }: { id: string }) {
   useLayoutEffect(() => {
     resize()
   }, [id, text, resize])
+
+  useEffect(() => {
+    const stored = useBotStore.getState().drafts[draftKey] ?? ''
+    setText(stored)
+    setReferences([])
+    setMentionCursor(0)
+    requestAnimationFrame(resize)
+    // Only reload when the room changes; typing updates the draft itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey])
+
+  const updateRoomText = (next: string | ((previous: string) => string)) => {
+    const value = typeof next === 'function' ? next(textRef.current) : next
+    textRef.current = value
+    setText(value)
+    setDraft(draftKey, value)
+  }
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -693,7 +715,7 @@ export function RoomView({ id }: { id: string }) {
   }, [id, resize])
 
   const insertMention = useCallback((memberName: string) => {
-    setText((previous) => {
+    updateRoomText((previous) => {
       const start = trailingMention.exec(previous)?.index
       return start !== undefined
         ? `${previous.slice(0, start)}@${memberName} `
@@ -703,7 +725,7 @@ export function RoomView({ id }: { id: string }) {
     requestAnimationFrame(() => {
       textareaRef.current?.focus()
     })
-  }, [])
+  }, [draftKey, setDraft])
 
   const exportMessage = useCallback((messageId: string) => {
     const current = useRooms.getState().rooms.find((r) => r.id === id)
@@ -735,6 +757,7 @@ export function RoomView({ id }: { id: string }) {
     if (!canSend) return
     void submitBrief(id, text, { references })
     setText('')
+    clearDraft(draftKey)
     setReferences([])
     setMentionCursor(0)
   }
@@ -894,7 +917,7 @@ export function RoomView({ id }: { id: string }) {
                 size="sm"
                 onClick={() => {
                   const lead = room.members[0]?.name
-                  setText(lead ? `@${lead} ${sc.prompt}` : sc.prompt)
+                  updateRoomText(lead ? `@${lead} ${sc.prompt}` : sc.prompt)
                   requestAnimationFrame(() => {
                     textareaRef.current?.focus()
                   })
@@ -1008,7 +1031,7 @@ export function RoomView({ id }: { id: string }) {
               <IconButton
                 label="提及成员 (@)"
                 onClick={() => {
-                  setText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`)
+                  updateRoomText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`)
                   requestAnimationFrame(() => textareaRef.current?.focus())
                 }}
               >
@@ -1034,7 +1057,7 @@ export function RoomView({ id }: { id: string }) {
                 value={text}
                 rows={1}
                 onChange={(e) => {
-                  setText(e.target.value)
+                  updateRoomText(e.target.value)
                   setMentionCursor(0)
                 }}
                 onKeyDown={onKeyDown}

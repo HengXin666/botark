@@ -3,3 +3,5 @@
 - BotArk 的 Bot 列表与聊天头显示 "[项目名] Bot 名", 项目名取该 Bot 当前 Hark 会话的项目标题 (activeSessionTitle), 不是侧栏分组名
 - 禁止使用良心云节点（`*.lxyun.xyz`、`*.7770006.xyz`、`*.7770008.xyz`、`*.777078.xyz` 及 `203.10.97.121`/`62.164.143.251`/`62.164.143.252`），其并发连接限制会影响整网
 - Linux Wayland 悬浮任务窗用 KWin 脚本设置 `keepAbove` 并通过系统托盘常驻，不依赖 X11/wmctrl
+- 每次新增功能或修复发版必须同步提升 `package.json`、`package-lock.json` 和 `CHANGELOG.md` 的版本号
+- 本地 GUI 验证必须在虚拟显示/独立桌面进行，禁止在用户当前桌面打开测试窗口抢焦点

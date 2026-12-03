@@ -9,6 +9,10 @@ describe('collectFloatingTasks', () => {
           id: 'hark-bot',
           name: 'Hark Bot',
           platformId: 'hark',
+          activeAccountId: 'h1',
+          emoji: '🤖',
+          avatarShape: 'blob',
+          avatarColor: 'blue',
           harkProjects: [
             {
               id: 'p-working',
@@ -33,14 +37,32 @@ describe('collectFloatingTasks', () => {
         { id: 'muse-bot', name: 'Muse Bot', platformId: 'muse', activeAccountId: 'm1' }
       ],
       typing: { 'muse-bot': true },
-      activity: { m1: { busy: true, text: '正在整理资料' } }
+      activity: {
+        h1: { busy: true, text: '正在读取接口定义' },
+        m1: { busy: true, text: '正在整理资料' }
+      }
     })
     expect(tasks.map((task) => [task.title, task.state])).toEqual([
       ['修复登录', 'working'],
       ['Muse Bot', 'working'],
       ['发布版本', 'completed']
     ])
-    expect(tasks.find((task) => task.title === 'Muse Bot')?.subtitle).toBe('正在整理资料')
+    expect(tasks[0]).toMatchObject({
+      subtitle: 'Hark Bot',
+      progress: '正在读取接口定义',
+      botId: 'hark-bot',
+      kind: 'hark',
+      projectId: 'p-working',
+      emoji: '🤖',
+      avatarShape: 'blob',
+      avatarColor: 'blue'
+    })
+    expect(tasks.find((task) => task.title === 'Muse Bot')).toMatchObject({
+      subtitle: 'Muse Bot',
+      progress: '正在整理资料',
+      botId: 'muse-bot',
+      kind: 'bot'
+    })
   })
 
   it('does not treat an idle completed-status project as a working task', () => {

@@ -10,6 +10,7 @@ import { formatBytes } from '@/lib/format'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotAccount } from '@/types'
 import { t } from '@/lib/i18n'
+import { composerDraftKey } from '@/lib/composerDrafts'
 
 interface ComposerProps {
   bot: Bot
@@ -198,13 +199,18 @@ function ConnectionNotice({
 }
 
 export function Composer({ bot, account, typing = false, onSend, onCancel, onConnect, onMuseLogin, onGrokLogin, onHarkLogin, onDotLogin, onAntigravityLogin, hideNotice = false, hideAttachments = false }: ComposerProps) {
-  const [text, setText] = useState('')
+  const draftKey = composerDraftKey(bot)
+  const [text, setText] = useState(() => useBotStore.getState().drafts[draftKey] ?? '')
   const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
   const [dragging, setDragging] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const textRef = useRef(text)
+  textRef.current = text
   const fileInputRef = useRef<HTMLInputElement>(null)
   const replyTarget = useBotStore((s) => s.replyingTo[bot.id])
   const setReplyTarget = useBotStore((s) => s.setReplyTarget)
+  const setDraft = useBotStore((s) => s.setDraft)
+  const clearDraft = useBotStore((s) => s.clearDraft)
 
   const connected = account?.status === 'online' || account?.status === 'busy' || account?.status === 'attention'
   const [multiline, setMultiline] = useState(false)
@@ -227,12 +233,29 @@ export function Composer({ bot, account, typing = false, onSend, onCancel, onCon
     setMultiline(el.scrollHeight > 40)
   }
 
+  useEffect(() => {
+    const stored = useBotStore.getState().drafts[draftKey] ?? ''
+    setText(stored)
+    setAttachments([])
+    requestAnimationFrame(resize)
+    // Only reload when the conversation/session changes; typing updates the draft itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey])
+
+  const updateText = (next: string | ((previous: string) => string)) => {
+    const value = typeof next === 'function' ? next(textRef.current) : next
+    textRef.current = value
+    setText(value)
+    setDraft(draftKey, value)
+  }
+
   const submit = () => {
     if (!canSend) return
     const sendable = attachments.filter((a) => a.dataBase64)
     if (!text.trim() && sendable.length === 0) return
     onSend(text, sendable)
     setText('')
+    clearDraft(draftKey)
     setAttachments([])
     requestAnimationFrame(resize)
   }
@@ -390,7 +413,7 @@ export function Composer({ bot, account, typing = false, onSend, onCancel, onCon
                   variant="popover"
                   hermesAccount={bot.platformId === 'hermes' ? bot.activeAccountId : undefined}
                   append={({ label, text: result }) => {
-                    setText((prev) => [prev, `[${label}]\n${result}`].filter(Boolean).join('\n\n'))
+                    updateText((prev) => [prev, `[${label}]\n${result}`].filter(Boolean).join('\n\n'))
                     requestAnimationFrame(() => {
                       resize()
                       textareaRef.current?.focus()
@@ -404,7 +427,7 @@ export function Composer({ bot, account, typing = false, onSend, onCancel, onCon
               value={text}
               rows={1}
               onChange={(event) => {
-                setText(event.target.value)
+                updateText(event.target.value)
                 resize()
               }}
               onKeyDown={onKeyDown}

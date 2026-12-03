@@ -24,6 +24,7 @@ import { restoreAutoGroupedBots, syncHarkPool } from '@/lib/harkPoolSync'
 import { syncRemoteHarkAccounts } from '@/lib/remoteHarkSync'
 import { applySavedWorkspaceMetadata, startWorkspaceMetadataBridge } from '@/services/workspaceMetadataBridge'
 import { collectFloatingTasks, FLOATING_TASKS_KEY } from '@shared/floatingTasks'
+import { harkProjectTitle } from '@shared/harkProjects'
 
 export default function App() {
   const settingsOpen = useBotStore((s) => s.settingsOpen)
@@ -61,6 +62,26 @@ export default function App() {
       unsubscribe()
       window.clearInterval(timer)
     }
+  }, [])
+
+  // A click in the floating task window asks the main renderer to switch to
+  // that exact bot/project, not just raise the window.
+  useEffect(() => {
+    const floating = window.electron?.floating
+    if (!floating?.onOpenTask) return
+    return floating.onOpenTask((target) => {
+      const state = useBotStore.getState()
+      const bot = state.bots.find((candidate) => candidate.id === target.botId)
+      if (!bot) return
+      state.selectBot(bot.id)
+      if (target.kind === 'hark' && target.projectId) {
+        const project = bot.harkProjects?.find((item) => item.id === target.projectId)
+        const title = project ? harkProjectTitle(project) : target.title || 'Hark 项目'
+        void state
+          .openHarkConversation(bot.id, target.projectId, title, 'project')
+          .catch((error) => console.warn('[floating] open task failed', error))
+      }
+    })
   }, [])
 
   useEffect(() => startWorkspaceMetadataBridge(), [])

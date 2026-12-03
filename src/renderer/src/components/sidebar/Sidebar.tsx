@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react'
 import { BarChart3, ChevronDown, Inbox, MessagesSquare, PanelLeft, Plus, QrCode, Search, Settings, Sparkles } from 'lucide-react'
 import { hasSeenOnboarding } from '@/components/onboarding/OnboardingGuide'
 import { GrokBotMark } from '@/components/ui/GrokBotMark'
+import { BotAvatar } from '@/components/ui/Avatar'
 import { IconButton } from '@/components/ui/IconButton'
 import { formatPendingAge, markProjectOpened, shouldShowPendingStrip, usePendingProjects, type PendingProjectItem } from '@/lib/pendingProjects'
 import { t } from '@/lib/i18n'
@@ -37,6 +38,7 @@ async function openPendingProject(item: PendingProjectItem): Promise<void> {
 
 function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
   const items = usePendingProjects()
+  const bots = useBotStore((s) => s.bots)
   const [expanded, setExpanded] = useState(false)
   const toggleSidebarCollapsed = useBotStore((s) => s.toggleSidebarCollapsed)
   if (!shouldShowPendingStrip(items)) return null
@@ -49,7 +51,22 @@ function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
         title={'已完成 · 待我处理 ' + items.length}
         className="press relative grid size-9 place-items-center rounded-xl bg-status-attention/10 text-status-attention-ink hover:bg-status-attention/15"
       >
-        <Inbox className="size-4" aria-hidden />
+        {(() => {
+          const bot = bots.find((candidate) => candidate.id === items[0]?.botId)
+          return bot ? (
+            <BotAvatar
+              emoji={bot.emoji}
+              seed={bot.id}
+              avatar={bot.avatar}
+              avatarShape={bot.avatarShape}
+              avatarColor={bot.avatarColor}
+              platformId={bot.platformId}
+              size="xs"
+            />
+          ) : (
+            <Inbox className="size-4" aria-hidden />
+          )
+        })()}
         <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-status-attention px-1 text-[10px] font-semibold text-white tabular-nums">
           {items.length > 9 ? '9+' : items.length}
         </span>
@@ -70,20 +87,37 @@ function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
       </button>
       {expanded && (
         <div className="mt-0.5 flex flex-col gap-0.5">
-          {items.slice(0, 3).map((item) => (
-            <button
-              key={item.botId + '::' + item.projectId}
-              type="button"
-              onClick={() => void openPendingProject(item)}
-              className="press flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
-            >
-              <span className="flex w-full min-w-0 items-center gap-1.5">
-                <span className="truncate text-[12px] font-medium text-ink">{item.title}</span>
-                <span className="ml-auto shrink-0 text-[10.5px] tabular-nums text-ink-muted">{formatPendingAge(item.activityAt)}</span>
-              </span>
-              <span className="w-full truncate text-[11px] text-ink-muted">{item.botName}</span>
-            </button>
-          ))}
+          {items.slice(0, 3).map((item) => {
+            const bot = bots.find((candidate) => candidate.id === item.botId)
+            return (
+              <button
+                key={item.botId + '::' + item.projectId}
+                type="button"
+                onClick={() => void openPendingProject(item)}
+                className="press flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
+              >
+                {bot && (
+                  <BotAvatar
+                    emoji={bot.emoji}
+                    seed={bot.id}
+                    avatar={bot.avatar}
+                    avatarShape={bot.avatarShape}
+                    avatarColor={bot.avatarColor}
+                    platformId={bot.platformId}
+                    size="xs"
+                    className="mt-0.5"
+                  />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="flex w-full min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[12px] font-medium text-ink">{item.title}</span>
+                    <span className="ml-auto shrink-0 text-[10.5px] tabular-nums text-ink-muted">{formatPendingAge(item.activityAt)}</span>
+                  </span>
+                  <span className="w-full truncate text-[11px] text-ink-muted">{item.botName}</span>
+                </span>
+              </button>
+            )
+          })}
         </div>
       )}
     </div>

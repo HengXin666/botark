@@ -1,6 +1,18 @@
-import { useEffect, useState } from 'react'
-import { FLOATING_TASKS_KEY, type FloatingTask } from '@shared/floatingTasks'
+import { useEffect, useState, type KeyboardEvent } from 'react'
+import { BotAvatar } from '@/components/ui/Avatar'
+import {
+  FLOATING_TASKS_KEY,
+  type FloatingTask,
+  type FloatingTaskTarget
+} from '@shared/floatingTasks'
 import './FloatingTaskWindow.css'
+
+function taskLabel(task: FloatingTask): string {
+  const project = task.title?.trim()
+  const bot = task.subtitle?.trim()
+  if (project && bot && project !== bot) return `[${project}] ${bot}`
+  return project || bot || '未命名任务'
+}
 
 function readTasks(): FloatingTask[] {
   try {
@@ -47,6 +59,21 @@ export default function FloatingTaskWindow(): React.JSX.Element {
   const focusMain = (): void => {
     void window.electron?.floating?.focusMain().catch(() => undefined)
   }
+  const openTask = (task: FloatingTask): void => {
+    const target: FloatingTaskTarget = {
+      botId: task.botId,
+      kind: task.kind,
+      projectId: task.projectId,
+      title: task.title
+    }
+    void window.electron?.floating?.focusMain(target).catch(() => undefined)
+  }
+  const handleTaskKey = (event: KeyboardEvent<HTMLDivElement>, task: FloatingTask): void => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    event.stopPropagation()
+    openTask(task)
+  }
   return (
     <div
       className="floating-task-window"
@@ -74,11 +101,31 @@ export default function FloatingTaskWindow(): React.JSX.Element {
           <section className="floating-task-section">
             <div className="floating-task-section-title">进行中</div>
             {working.map((task) => (
-              <div className="floating-task-item" key={task.id}>
-                <span className="floating-task-dot working" />
+              <div
+                className="floating-task-item working"
+                key={task.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${taskLabel(task)}，${task.progress || '正在工作'}`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  openTask(task)
+                }}
+                onKeyDown={(event) => handleTaskKey(event, task)}
+              >
+                <BotAvatar
+                  emoji={task.emoji}
+                  seed={task.botId || task.id}
+                  avatar={task.avatar}
+                  avatarShape={task.avatarShape}
+                  avatarColor={task.avatarColor}
+                  isWorking
+                  size="sm"
+                  className="floating-task-avatar floating-task-avatar-working"
+                />
                 <div className="floating-task-copy">
-                  <div className="floating-task-name">{task.title}</div>
-                  <div className="floating-task-sub">{task.subtitle}</div>
+                  <div className="floating-task-name">{taskLabel(task)}</div>
+                  <div className="floating-task-progress">{task.progress || '正在工作…'}</div>
                 </div>
               </div>
             ))}
@@ -88,12 +135,32 @@ export default function FloatingTaskWindow(): React.JSX.Element {
           <section className="floating-task-section">
             <div className="floating-task-section-title">已完成</div>
             {completed.map((task) => (
-              <div className="floating-task-item" key={task.id}>
-                <span className="floating-task-dot done">✓</span>
+              <div
+                className="floating-task-item completed"
+                key={task.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${taskLabel(task)}，已完成`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  openTask(task)
+                }}
+                onKeyDown={(event) => handleTaskKey(event, task)}
+              >
+                <BotAvatar
+                  emoji={task.emoji}
+                  seed={task.botId || task.id}
+                  avatar={task.avatar}
+                  avatarShape={task.avatarShape}
+                  avatarColor={task.avatarColor}
+                  size="sm"
+                  className="floating-task-avatar"
+                />
                 <div className="floating-task-copy">
-                  <div className="floating-task-name">{task.title}</div>
-                  <div className="floating-task-sub">{task.subtitle}</div>
+                  <div className="floating-task-name">{taskLabel(task)}</div>
+                  <div className="floating-task-sub">已完成</div>
                 </div>
+                <span className="floating-task-check" aria-hidden="true">✓</span>
               </div>
             ))}
           </section>
