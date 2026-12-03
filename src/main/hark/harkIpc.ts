@@ -431,12 +431,21 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
         }
       }
       case 'downloadArtifact': {
-        const downloaded = await downloadHarkArtifact(req.accountId, {
-          url: req.url,
-          fileId: req.fileId,
-          name: req.name
-        })
-        return { ok: true, data: downloaded }
+        try {
+          const downloaded = await downloadHarkArtifact(req.accountId, {
+            url: req.url,
+            fileId: req.fileId,
+            name: req.name
+          })
+          return { ok: true, data: downloaded }
+        } catch (error) {
+          // Unresolvable key or an expired / missing object: report 404 instead of a generic failure.
+          const message = error instanceof Error ? error.message : String(error)
+          if (/could not be resolved|download failed \((403|404|410)\)/i.test(message)) {
+            return { ok: false, status: 404, code: 'artifact_not_found', message }
+          }
+          throw error
+        }
       }
       case 'browserPreview': {
         const conversationId = typeof req.conversationId === 'string' ? req.conversationId.trim() : ''

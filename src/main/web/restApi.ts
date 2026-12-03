@@ -87,6 +87,117 @@ interface HarkRpcResponse {
   message?: string
 }
 
+// ---- Artifact download (GET /accounts/{id}/artifacts?ref=) ----
+
+const ARTIFACT_REF_MAX = 1024
+const ARTIFACT_BAD_CHARS = /[\u0000-\u001f\u007f\\]/
+const ARTIFACT_INTERNAL = /^(harkatt|harkfile):\/\//i
+const ARTIFACT_SCHEME = /^[a-z][a-z0-9+.-]*:/i
+const ARTIFACT_SELF_PATH = /^\/api\/v1\/accounts\/([^/]+)\/artifacts\/?$/
+const HARK_FILE_ORIGIN = 'https://app.hark.com'
+// Presigned object-storage hosts Hark hands out (AWS S3 in any region / dualstack / accelerate, Cloudflare R2)
+const SIGNED_STORAGE_HOST = /^(?:[a-z0-9.-]+\.)?(?:s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com(?:\.cn)?|r2\.cloudflarestorage\.com)$/i
+
+export type ArtifactTarget = { kind: 'key'; key: string } | { kind: 'url'; url: string }
+
+function invalidRef(message: string): ApiError {
+  return new ApiError(400, 'invalid_ref', message)
+}
+
+function hasDotSegment(path: string): boolean {
+  return path.split('/').some((segment) => segment === '..' || segment === '.')
+}
+
+function isHarkHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  return host === 'hark.com' || host.endsWith('.hark.com')
+}
+
+function isSignedStorageUrl(url: URL): boolean {
+  if (!SIGNED_STORAGE_HOST.test(url.hostname)) return false
+  const q = url.searchParams
+  return q.has('X-Amz-Signature') || (q.has('Signature') && q.has('AWSAccessKeyId'))
+}
+
+/**
+ * Turn an attachment reference from a Hark message into something the Hark
+ * client may fetch. Only Hark's own files are accepted: internal references
+ * (harkatt:// / harkfile://), relative paths / S3 keys, https URLs on hark.com
+ * or a presigned object-storage URL, and this API's own artifacts URL (unwrapped).
+ * Anything else is a 400 so the endpoint never becomes an open URL proxy.
+ */
+export function resolveArtifactRef(rawRef: string | null, accountId: string, depth = 0): ArtifactTarget {
+  const ref = (rawRef ?? '').trim()
+  if (!ref) throw invalidRef('缺少 ref 参数')
+  if (ref.length > ARTIFACT_REF_MAX || ARTIFACT_BAD_CHARS.test(ref) || ref.startsWith('//')) {
+    throw invalidRef('附件引用不合法')
+  }
+  if (ARTIFACT_INTERNAL.test(ref)) {
+    const key = ref.replace(ARTIFACT_INTERNAL, '').trim()
+    if (!key) throw invalidRef('附件引用不合法')
+    // harkatt://https://... carries an absolute URL; it gets the same host rules.
+    if (/^https?:\/\//i.test(key)) return resolveArtifactRef(key, accountId, depth)
+    if (key.startsWith('//') || ARTIFACT_SCHEME.test(key) || hasDotSegment(key)) throw invalidRef('附件引用不合法')
+    return { kind: 'key', key: key.replace(/^\/+/, '') }
+  }
+  if (ARTIFACT_SCHEME.test(ref)) {
+    if (!/^https?:\/\//i.test(ref) || !URL.canParse(ref)) throw invalidRef('只接受 Hark 内部引用, 相对路径或 Hark 的 https 文件地址')
+    const url = new URL(ref)
+    const self = ARTIFACT_SELF_PATH.exec(url.pathname)
+    if (self && url.searchParams.has('ref')) return unwrapSelfRef(url, self[1]!, accountId, depth)
+    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) {
+      throw invalidRef('只接受 Hark 的 https 文件地址')
+    }
+    if (!isHarkHost(url.hostname) && !isSignedStorageUrl(url)) {
+      throw invalidRef('只能下载 Hark 的文件 (hark.com 或预签名的对象存储地址)')
+    }
+    return { kind: 'url', url: url.toString() }
+  }
+  // Relative reference: "/path" lives on app.hark.com, anything else is a Hark file key.
+  const pathOnly = ref.split(/[?#]/, 1)[0] ?? ''
+  if (hasDotSegment(pathOnly)) throw invalidRef('附件引用不合法')
+  if (ref.startsWith('/')) {
+    const url = new URL(ref, HARK_FILE_ORIGIN)
+    const self = ARTIFACT_SELF_PATH.exec(url.pathname)
+    if (self && url.searchParams.has('ref')) return unwrapSelfRef(url, self[1]!, accountId, depth)
+    if (url.origin !== HARK_FILE_ORIGIN) throw invalidRef('附件引用不合法')
+    return { kind: 'url', url: url.toString() }
+  }
+  return { kind: 'key', key: ref }
+}
+
+function unwrapSelfRef(url: URL, pathAccount: string, accountId: string, depth: number): ArtifactTarget {
+  let owner = pathAccount
+  try {
+    owner = decodeURIComponent(pathAccount)
+  } catch {
+    throw invalidRef('附件引用不合法')
+  }
+  if (owner !== accountId) throw invalidRef('附件引用属于别的账号')
+  if (depth >= 2) throw invalidRef('附件引用嵌套过深')
+  return resolveArtifactRef(url.searchParams.get('ref'), accountId, depth + 1)
+}
+
+function contentDisposition(filename: string): string {
+  const clean = filename.replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 200) || 'artifact'
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_')
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`
+}
+
+function sendArtifact(res: ServerResponse, data: Record<string, unknown>): void {
+  const bytes = Buffer.from(stringValue(data['dataBase64']), 'base64')
+  const filename = stringValue(data['filename']) || 'artifact'
+  const mimeType = stringValue(data['mimeType']) || 'application/octet-stream'
+  res.writeHead(200, {
+    'Content-Type': mimeType,
+    'Content-Length': String(bytes.byteLength),
+    'Content-Disposition': contentDisposition(filename),
+    'Cache-Control': 'private, max-age=300',
+    'X-Content-Type-Options': 'nosniff'
+  })
+  res.end(bytes)
+}
+
 function sha256(value: string): Buffer {
   return createHash('sha256').update(value).digest()
 }
@@ -978,6 +1089,37 @@ export class RestApi {
           if (!(err instanceof ApiError && err.status === 404)) throw err
         }
         sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], deleted: true })
+        return true
+      }
+
+      if (parts[2] === 'accounts' && parts[3] && parts[4] === 'artifacts' && parts.length === 5 && method === 'GET') {
+        const accountId = parts[3]
+        const account = this.findAccount(this.snapshot(), accountId)
+        if (accountPlatform(account) !== 'hark') {
+          throw new ApiError(501, 'platform_not_supported', '附件下载先支持 Hark')
+        }
+        const target = resolveArtifactRef(url.searchParams.get('ref'), accountId)
+        let data: Record<string, unknown>
+        try {
+          data = (await this.harkRpc({
+            accountId,
+            op: 'downloadArtifact',
+            ...(target.kind === 'url' ? { url: target.url } : { fileId: target.key })
+          })) as Record<string, unknown>
+        } catch (error) {
+          if (error instanceof ApiError && (error.status === 404 || error.status === 410)) {
+            throw new ApiError(404, 'artifact_not_found', '附件不存在或已过期')
+          }
+          throw error
+        }
+        if (!data || typeof data['dataBase64'] !== 'string') {
+          throw new ApiError(404, 'artifact_not_found', '附件不存在或已过期')
+        }
+        // app.hark.com answers unknown paths with its SPA shell; that is not the file.
+        if (/^text\/html/i.test(stringValue(data['mimeType'])) && !/\.html?$/i.test(stringValue(data['filename']))) {
+          throw new ApiError(404, 'artifact_not_found', '附件不存在或已过期')
+        }
+        sendArtifact(res, data)
         return true
       }
 

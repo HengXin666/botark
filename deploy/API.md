@@ -239,6 +239,37 @@ Response:
 
 Poll the project messages endpoint to read the reply.
 
+### `GET /api/v1/accounts/:accountId/artifacts?ref=...`
+
+Download a file attached to a Hark message (`media` / `artifacts`). Hark
+accounts only (`501 platform_not_supported` otherwise). `ref` is the reference
+exactly as it appears in the message, URL-encoded:
+
+- `harkatt://<s3 key>` / `harkfile://<key>`: Hark internal references, resolved
+  through Hark's presign / `/files/download` endpoints
+- a relative key such as `outputs/report.pdf`, or a path such as `/api/files/...`
+  (resolved against `https://app.hark.com`)
+- an `https` URL on `hark.com` / `*.hark.com`, or a presigned object-storage URL
+  (`*.s3*.amazonaws.com` / `*.r2.cloudflarestorage.com` carrying
+  `X-Amz-Signature`)
+- this API's own `/api/v1/accounts/:accountId/artifacts?ref=...` URL for the
+  same account (unwrapped)
+
+Anything else (other hosts, `http:`, other schemes, `..` segments, control
+characters, more than 1024 characters) is rejected with `400 invalid_ref`
+before any request is made, so the endpoint is not a general URL proxy.
+
+On success the response is `200` with the raw bytes, the file's
+`Content-Type` (for example `image/png`), `Content-Length`,
+`Content-Disposition: inline; filename*=UTF-8''...` and
+`X-Content-Type-Options: nosniff`. A file that cannot be resolved, has expired
+or is not visible to this account returns `404 artifact_not_found`.
+
+```bash
+curl -H "Authorization: Bearer $BOTARK_API_KEY" -o chart.png \
+  "https://your-domain.example.com/api/v1/accounts/acc_hark_xxx/artifacts?ref=harkatt%3A%2F%2Fusers%2Fu1%2Fchart.png"
+```
+
 ### `POST /api/v1/bots/:botId/messages`
 
 Convenience endpoint for a bot. It uses the bot's active account and active
@@ -282,8 +313,9 @@ Common codes:
 
 | HTTP | Code | Meaning |
 |---|---|---|
+| 400 | `invalid_ref` | Artifact reference is missing, malformed or not a Hark file |
 | 401 | `unauthorized` | Missing/invalid bearer token |
-| 404 | `account_not_found` / `bot_not_found` | Resource does not exist |
+| 404 | `account_not_found` / `bot_not_found` / `artifact_not_found` | Resource does not exist (or the artifact expired) |
 | 501 | `platform_not_supported` | Endpoint not implemented for that platform |
 | 503 | `workspace_not_synced` | Open the Web UI once so the workspace snapshot exists |
 | 503 | `api_disabled` | The managed API-key store is unavailable |

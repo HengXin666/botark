@@ -593,6 +593,70 @@
         }
       }
     },
+    "/accounts/{accountId}/artifacts": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/AccountId"
+        },
+        {
+          "name": "ref",
+          "in": "query",
+          "required": true,
+          "description": "Attachment reference exactly as it appears in a Hark message: harkatt:// / harkfile:// reference, a relative key or path, an https URL on hark.com or a presigned object-storage URL (X-Amz-Signature), or this API's own artifacts URL for the same account. Max 1024 characters.",
+          "schema": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "example": "harkatt://users/u1/chart.png"
+        }
+      ],
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "downloadArtifact",
+        "summary": "Download a Hark message attachment",
+        "description": "Hark accounts only. Returns the raw file bytes with the real Content-Type, Content-Length and an inline Content-Disposition filename. References to anything other than Hark's own files are rejected with 400 invalid_ref.",
+        "responses": {
+          "200": {
+            "description": "File bytes",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "inline; filename=\"...\"; filename*=UTF-8''..."
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "501": {
+            "$ref": "#/components/responses/NotImplemented"
+          }
+        }
+      }
+    },
     "/accounts/{accountId}/quota": {
       "parameters": [
         {
