@@ -7,6 +7,7 @@
  * Never logs cookie values or tokens.
  */
 
+import { edgeOf, snapshotHistoryEdge, type HarkHistoryCursor, type HarkHistoryEdge } from './harkHistory'
 import { randomUUID } from 'node:crypto'
 import { session as electronSession, type Session } from 'electron'
 import { applyProxyToPartition } from '../muse/accountProxy'
@@ -360,6 +361,7 @@ export async function fetchConversationSnapshotSummary(
   const managerId = randomUUID()
   const syncState = new HarkConversationSyncState()
   let loaded = false
+  let older: HarkHistoryEdge = { cursor: null, hasMore: false }
   try {
     const pollRes = (await harkFetch(ses, '/sync/poll', {
       method: 'GET',
@@ -376,6 +378,7 @@ export async function fetchConversationSnapshotSummary(
       loaded = true
       for (const frame of pollRes.frames) {
         syncState.applyFrame(frame)
+        older = snapshotHistoryEdge(frame) ?? older
       }
     }
   } catch {
@@ -384,6 +387,7 @@ export async function fetchConversationSnapshotSummary(
   return {
     conversationId,
     loaded,
+    older,
     messages: syncState.orderedMessages(),
     panels: syncState.extractPanels(),
     asks: syncState.extractAsks(),
@@ -392,6 +396,38 @@ export async function fetchConversationSnapshotSummary(
     narration: syncState.narration,
     working: syncState.isWorking()
   }
+}
+
+/**
+ * One page of older messages via `/api/messages/history` (the web app's
+ * "load older" call): `before` is the oldest message the caller already has.
+ */
+export async function fetchConversationHistory(
+  accountId: string,
+  conversationId: string,
+  before: HarkHistoryCursor
+): Promise<{ messages: HarkChatMessage[]; older: HarkHistoryEdge }> {
+  const ses = await preparedSessionForAccount(accountId)
+  const page = await harkFetch(ses, '/messages/history', {
+    method: 'GET',
+    query: { conversationId, v: '2', before: before.id, beforeCreatedAt: before.createdAt }
+  })
+  return historyPage(page)
+}
+
+/** One `/messages/history` response -> ordered messages + the next older edge. */
+export function historyPage(raw: unknown): { messages: HarkChatMessage[]; older: HarkHistoryEdge } {
+  const page = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  let messages: HarkChatMessage[]
+  if (page['shape'] === 'records') {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(JSON.stringify({ type: 'snapshot', shape: 'records', data: { log: page['log'], messages: page['messages'] } }))
+    messages = state.orderedMessages()
+  } else {
+    messages = extractMessages(page)
+  }
+  const older = edgeOf(page['older'], page)
+  return { messages, older: { cursor: older.cursor, hasMore: older.hasMore && older.cursor !== null } }
 }
 
 export async function fetchConversationSnapshotMessages(
@@ -690,6 +726,8 @@ export interface HarkConversationSnapshotSummary {
   conversationId: string
   /** False when the initial sync poll failed (do not treat as an empty chat). */
   loaded: boolean
+  /** Hark's own "older history" edge of the initial snapshot window. */
+  older?: HarkHistoryEdge
   messages: HarkChatMessage[]
   panels: HarkActivityPanel[]
   asks: HarkPendingAsk[]

@@ -6,6 +6,7 @@
  * accounts/projects/messages and quota endpoints without leaking IPC channels
  * to external clients.
  */
+import { decodeHistoryCursor, edgeOf, slicePage } from '../hark/harkHistory'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -1026,10 +1027,18 @@ export class RestApi {
         const snapshot = this.snapshot()
         this.findBot(snapshot, parts[3])
         const limit = parseLimit(url.searchParams.get('limit'))
+        const all = snapshot.messages[parts[3]] ?? []
+        // before=<消息 id>: 本地快照里那条之前的; 找不到就当没有更早的
+        const before = url.searchParams.get('before')
+        const end = before ? Math.max(0, all.findIndex((m) => (m as { id?: unknown }).id === before)) : all.length
+        const start = Math.max(0, end - limit)
+        const first = all[start] as { id?: unknown } | undefined
         sendJson(res, 200, {
           ok: true,
           botId: parts[3],
-          messages: (snapshot.messages[parts[3]] ?? []).slice(-limit)
+          messages: all.slice(start, end),
+          hasMore: start > 0,
+          nextBefore: start > 0 && typeof first?.id === 'string' ? first.id : null
         })
         return true
       }
@@ -1166,10 +1175,25 @@ export class RestApi {
         if (accountPlatform(account) !== 'hark') {
           throw new ApiError(501, 'platform_not_supported', '项目消息接口先支持 Hark')
         }
-        const data = await this.harkRpc({ accountId: parts[3], op: 'conversationMessages', conversationId: parts[5] })
-        const messages = normalizeHarkMessages(data)
-        const limit = parseLimit(url.searchParams.get('limit'))
-        sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], messages: messages.slice(-limit) })
+        const rawBefore = url.searchParams.get('before')
+        const before = decodeHistoryCursor(rawBefore)
+        if (rawBefore && !before) throw new ApiError(400, 'invalid_before', 'before 不是本接口给出的 nextBefore')
+        const data = await this.harkRpc({
+          accountId: parts[3],
+          op: 'conversationMessages',
+          conversationId: parts[5],
+          ...(before?.at ? { before: before.at } : {})
+        })
+        const older = (data as Record<string, unknown> | null)?.['older']
+        const page = slicePage(normalizeHarkMessages(data), edgeOf(older), parseLimit(url.searchParams.get('limit')), before ?? undefined)
+        sendJson(res, 200, {
+          ok: true,
+          accountId: parts[3],
+          projectId: parts[5],
+          messages: page.messages,
+          hasMore: page.hasMore,
+          nextBefore: page.nextBefore
+        })
         return true
       }
 

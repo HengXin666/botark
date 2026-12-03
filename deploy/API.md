@@ -194,7 +194,9 @@ Returns one bot plus its recent local messages.
 
 ### `GET /api/v1/bots/:botId/messages?limit=50`
 
-Recent messages from the synced workspace (default 50, max 200).
+Recent messages from the synced workspace (default 50, max 200). Add
+`before=<messageId>` to read the page older than that message; the response
+carries `hasMore` and `nextBefore` (the id to pass next, or `null`).
 
 ## Hark projects and messages
 
@@ -215,6 +217,16 @@ Create a Hark project.
 
 Reads the live Hark transcript for that project through the main-process Hark
 client. This works without a browser tab being open.
+
+Without `before` it returns the newest `limit` messages. The response also has
+`hasMore` and `nextBefore`: pass `nextBefore` back as `before=<cursor>` to read
+the next older page (Hark's `/messages/history`), until `hasMore` is `false`
+and `nextBefore` is `null`. The cursor is opaque; an invalid one returns 400
+`invalid_before`.
+
+```json
+{"ok":true,"accountId":"acc_1","projectId":"conv_1","messages":[...],"hasMore":true,"nextBefore":"eyJpZCI6..."}
+```
 
 ### `POST /api/v1/accounts/:accountId/projects/:projectId/messages`
 

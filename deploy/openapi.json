@@ -368,6 +368,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/BeforeMessage"
           }
         ],
         "responses": {
@@ -534,6 +537,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/BeforeCursor"
           }
         ],
         "responses": {
@@ -555,6 +561,9 @@
           },
           "501": {
             "$ref": "#/components/responses/NotImplemented"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         }
       },
@@ -1073,6 +1082,26 @@
           "maximum": 200,
           "default": 50
         }
+      },
+      "BeforeCursor": {
+        "name": "before",
+        "in": "query",
+        "required": false,
+        "description": "Opaque cursor from a previous response's nextBefore; returns the page of messages older than it.",
+        "schema": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "BeforeMessage": {
+        "name": "before",
+        "in": "query",
+        "required": false,
+        "description": "Message id; returns messages older than it (use nextBefore from the previous page).",
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "requestBodies": {
@@ -1362,6 +1391,15 @@
             "items": {
               "$ref": "#/components/schemas/Message"
             }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "True when older messages exist before this page."
+          },
+          "nextBefore": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass as before= to load the next older page; null when there is none."
           }
         },
         "additionalProperties": true

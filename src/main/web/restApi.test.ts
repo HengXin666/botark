@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { HARK_CHANNELS } from '@shared/ipc'
 import { RestApi } from './restApi'
+import { decodeHistoryCursor } from '../hark/harkHistory'
 
 const TOKEN = 'test-api-token-1234567890'
 
@@ -75,6 +76,25 @@ const api = new RestApi({
     }
     if (channel === 'bothub:muse:proxy-pool:assign-next') {
       return { assigned: true, view: { mode: 'http', host: '10.0.0.2', port: 8080, hasPassword: true }, probed: 3, removed: 1 }
+    }
+    if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages' && request.conversationId === 'paged') {
+      const before = request.before as { id: string; createdAt: string } | undefined
+      if (!before) {
+        return {
+          ok: true,
+          data: {
+            older: { cursor: { id: 'm3', createdAt: '2026-11-03T00:00:00Z' }, hasMore: true },
+            messages: ['m3', 'm4', 'm5'].map((id, i) => ({ id, role: 'assistant', content: id, createdAt: `2026-11-0${3 + i}T00:00:00Z` }))
+          }
+        }
+      }
+      return {
+        ok: true,
+        data: {
+          older: { cursor: null, hasMore: false },
+          messages: ['m1', 'm2'].map((id, i) => ({ id, role: 'user', content: `${id}<${before.id}`, createdAt: `2026-11-0${1 + i}T00:00:00Z` }))
+        }
+      }
     }
     if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages') {
       return { ok: true, data: { messages: [{ id: 'm1', role: 'user', content: 'hello', createdAt: '2026-11-28T00:00:00.000Z' }] } }
@@ -256,6 +276,29 @@ describe('rest api v1', () => {
     expect(projects.body.projects.find((p: { id: string }) => p.id === 'p1')).toMatchObject({ id: 'p1', title: 'Alpha' })
     const messages = await json('/api/v1/accounts/h1/projects/p1/messages', auth())
     expect(messages.body.messages[0]).toMatchObject({ id: 'm1', role: 'user', text: 'hello' })
+  })
+
+  it('pages older Hark messages with before / nextBefore', async () => {
+    const latest = await json('/api/v1/accounts/h1/projects/paged/messages?limit=2', auth())
+    expect(latest.body.messages.map((m: { id: string }) => m.id)).toEqual(['m4', 'm5'])
+    expect(latest.body.hasMore).toBe(true)
+    expect(decodeHistoryCursor(latest.body.nextBefore)).toEqual({ at: null, skip: 2 })
+    const rest = await json('/api/v1/accounts/h1/projects/paged/messages?limit=2&before=' + latest.body.nextBefore, auth())
+    expect(rest.body.messages.map((m: { id: string }) => m.id)).toEqual(['m3'])
+    expect(decodeHistoryCursor(rest.body.nextBefore)).toEqual({ at: { id: 'm3', createdAt: '2026-11-03T00:00:00Z' }, skip: 0 })
+
+    const older = await json('/api/v1/accounts/h1/projects/paged/messages?before=' + rest.body.nextBefore, auth())
+    expect(older.body.messages.map((m: { text: string }) => m.text)).toEqual(['m1<m3', 'm2<m3'])
+    expect(older.body).toMatchObject({ hasMore: false, nextBefore: null })
+    const bad = await json('/api/v1/accounts/h1/projects/paged/messages?before=not*valid', auth())
+    expect(bad.status).toBe(400)
+  })
+
+  it('pages local bot messages with before=<message id>', async () => {
+    snapshot.messages.bot1 = ['a', 'b', 'c'].map((id) => ({ id, role: 'user', text: id })) as never
+    const page = await json('/api/v1/bots/bot1/messages?limit=1&before=c', auth())
+    expect(page.body).toMatchObject({ messages: [{ id: 'b' }], hasMore: true, nextBefore: 'b' })
+    snapshot.messages.bot1 = []
   })
 
   it('sends a Hark message through the captured IPC handler', async () => {

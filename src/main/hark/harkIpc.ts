@@ -21,6 +21,7 @@ import {
   conversationIdFromPayload,
   downloadHarkArtifact,
   extractMessages,
+  fetchConversationHistory,
   fetchConversationSnapshotSummary,
   getAuthSession,
   getConversationStatuses,
@@ -54,6 +55,14 @@ import {
   watchHarkStatuses
 } from './harkStatusMonitor'
 import { unwatchHarkActivity, watchHarkActivity } from './harkActivityMonitor'
+
+function withHarkMedia(m: HarkChatMessage): HarkChatMessage & { media?: MuseMediaPartView[]; richWidgets?: MuseRichWidgetView[] } {
+  return {
+    ...m,
+    media: !/^user$/i.test(m.role) ? mapHarkMedia(m) : undefined,
+    richWidgets: !/^user$/i.test(m.role) ? mapHarkRichWidgets(m) : undefined
+  }
+}
 
 function mapHarkTools(msg: HarkChatMessage): MuseToolCallView[] | undefined {
   if (!msg.toolCalls || msg.toolCalls.length === 0) return undefined
@@ -206,6 +215,14 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
         if (typeof req.conversationId !== 'string' || !req.conversationId) {
           return { ok: false, status: 400, message: 'conversationId required' }
         }
+        // before: 往前翻一页 (Hark 的 /messages/history), 只回消息与更早的边界
+        if (req.before) {
+          const page = await fetchConversationHistory(req.accountId, req.conversationId, req.before)
+          return {
+            ok: true,
+            data: { conversationId: req.conversationId, loaded: true, messages: page.messages.map(withHarkMedia), older: page.older }
+          }
+        }
         const snap = await fetchConversationSnapshotSummary(req.accountId, req.conversationId)
         const messages = snap.messages.map((m) => ({
           ...m,
@@ -217,6 +234,7 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
           data: {
             conversationId: req.conversationId,
             loaded: snap.loaded,
+            older: snap.older ?? { cursor: null, hasMore: false },
             messages,
             panels: snap.panels,
             asks: snap.asks,
