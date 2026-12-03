@@ -79,6 +79,29 @@ to five minutes of events after a reconnect. A `: ping` comment is sent every
 `message_delta.text` is incremental text; append it to the current message and
 reload the settled message after the matching `message` event.
 
+Hark projects add two live event kinds (relayed straight from Hark's sync stream,
+not only folded into the coalesced snapshot):
+
+- `activity`: what the agent is doing right now in one project, e.g. thinking,
+  searching or calling a tool. `busy:false` (no `text`) means the turn ended and
+  the status line should be cleared. Repeats are dropped.
+
+  ```json
+  {"type":"activity","accountId":"acc_...","projectId":"5dc4...","conversationId":"5dc4...","busy":true,"text":"Searching the web","at":1790000000000}
+  ```
+
+- `message_delta` with `projectId` and `full:true`: the streaming reply of a
+  Hark project. Here `text` is the **full text so far** (replace, do not append);
+  `tools` lists tool calls (`running` / `completed` / `errored`); `done:true` is
+  the last delta of that reply.
+
+  ```json
+  {"type":"message_delta","accountId":"acc_...","projectId":"5dc4...","messageId":"hark_...","text":"Hello wor","full":true,"done":false,"tools":[{"id":"t1","name":"web_search","status":"running"}],"seq":42}
+  ```
+
+Activity is emitted for a project while a reply sent through this API is being
+watched, and for the project named in `POST /api/v1/accounts/:accountId/watch`.
+
 ```bash
 curl -N -H "Authorization: Bearer $BOTARK_API_KEY" \
   https://your-domain.example.com/api/v1/events
@@ -211,6 +234,17 @@ Create a Hark project.
 
 ```json
 {"title":"Release planning"}
+```
+
+### `POST /api/v1/accounts/:accountId/watch`
+
+Follow one Hark project's live activity (thinking / tool calls) on the event
+stream. Body: `{"projectId":"..."}`; without `projectId` the project currently
+working is watched. One project per account is watched at a time; a new call
+replaces the previous one. Activity arrives as `activity` events.
+
+```json
+{"ok":true,"accountId":"acc_...","projectId":"5dc4...","watching":true}
 ```
 
 ### `GET /api/v1/accounts/:accountId/projects/:projectId/messages?limit=50`

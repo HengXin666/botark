@@ -377,4 +377,67 @@ describe('rest api v1', () => {
       await new Promise<void>((resolve) => sseServer.close(() => resolve()))
     }
   })
+
+  it('relays Hark activity and streaming reply text onto the SSE stream', async () => {
+    const relayApi = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => snapshot,
+      invokeIpc: async () => ({ ok: false, status: 500 }),
+      apiToken: TOKEN
+    })
+    const relayServer = createServer((req, res) => {
+      void relayApi.handle(req, res, new URL(req.url || '/', 'http://localhost'))
+    })
+    await new Promise<void>((resolve) => relayServer.listen(0, '127.0.0.1', resolve))
+    const address = relayServer.address()
+    if (!address || typeof address === 'string') throw new Error('no address')
+    const controller = new AbortController()
+    try {
+      const response = await fetch('http://127.0.0.1:' + address.port + '/api/v1/events', {
+        headers: { Authorization: 'Bearer ' + TOKEN },
+        signal: controller.signal
+      })
+      const reader = response.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      const next = async (type: string): Promise<Record<string, unknown>> => {
+        for (;;) {
+          const at = buffer.indexOf('event: ' + type + '\n')
+          if (at >= 0) {
+            const end = buffer.indexOf('\n\n', at)
+            if (end > at) {
+              const block = buffer.slice(at, end)
+              buffer = buffer.slice(end + 2)
+              return JSON.parse(block.split('data: ')[1]!) as Record<string, unknown>
+            }
+          }
+          const chunk = await reader.read()
+          if (chunk.done) throw new Error('stream ended')
+          buffer += decoder.decode(chunk.value, { stream: true })
+        }
+      }
+      await next('snapshot')
+      // idle for an account never seen busy is dropped; repeats are dropped
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: false })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Searching the web' })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Searching the web' })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Running browser' })
+      expect(await next('activity')).toMatchObject({ accountId: 'h1', projectId: 'p1', busy: true, text: 'Searching the web' })
+      expect(await next('activity')).toMatchObject({ projectId: 'p1', busy: true, text: 'Running browser' })
+      relayApi.relayHarkEvent({ type: 'stream', accountId: 'h1', sessionId: 'p1', messageId: 'hark_m1', text: 'Hel', done: false })
+      relayApi.relayHarkEvent({ type: 'stream', accountId: 'h1', sessionId: 'p1', messageId: 'hark_m1', text: 'Hel', done: false })
+      relayApi.relayHarkEvent({ type: 'stream', accountId: 'h1', sessionId: 'p1', messageId: 'hark_m1', text: 'Hello', done: true })
+      expect(await next('message_delta')).toMatchObject({ projectId: 'p1', messageId: 'hark_m1', text: 'Hel', full: true, done: false })
+      const last = await next('message_delta')
+      expect(last).toMatchObject({ text: 'Hello', done: true })
+      expect(typeof last['seq']).toBe('number')
+      // the settled reply clears the status line
+      expect(await next('activity')).toMatchObject({ projectId: 'p1', busy: false })
+      expect(buffer).not.toContain('event: ')
+    } finally {
+      controller.abort()
+      relayApi.dispose()
+      await new Promise<void>((resolve) => relayServer.close(() => resolve()))
+    }
+  })
 })

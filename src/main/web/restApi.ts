@@ -423,6 +423,9 @@ export class RestApi {
   private pendingSnapshot: MobileWorkspaceSnapshot | null = null
   private snapshotTimer: ReturnType<typeof setTimeout> | null = null
   private readonly unsubscribeEvents?: () => void
+  // Last relayed Hark activity per account|project and text per streaming message, so repeats are dropped
+  private readonly relayActivity = new Map<string, string>()
+  private readonly relayDelta = new Map<string, string>()
 
   dispose(): void {
     this.unsubscribeEvents?.()
@@ -473,6 +476,75 @@ export class RestApi {
     }
     this.tokenHash = token ? sha256(token) : null
     this.unsubscribeEvents = options.subscribeEvents?.((event) => this.broadcastSse(event))
+  }
+
+  /**
+   * Relay Hark's own live events (main-process `bothub:hark:event`) onto the REST stream.
+   * The renderer only folds them into the coalesced snapshot, so REST clients never saw the
+   * per-step activity (thinking / tool calls) or the streaming reply text of a project.
+   * - `activity` -> `activity` {accountId, projectId, busy, text}
+   * - `stream`   -> `message_delta` {accountId, projectId, messageId, text (full text so far), tools, done}
+   */
+  relayHarkEvent(raw: unknown): void {
+    if (!raw || typeof raw !== 'object') return
+    const event = raw as Record<string, unknown>
+    const accountId = stringValue(event['accountId'])
+    if (!accountId) return
+    if (event['type'] === 'activity') {
+      const projectId = stringValue(event['conversationId'])
+      const busy = event['busy'] === true
+      const text = busy ? stringValue(event['activityText']).slice(0, 200) : ''
+      this.relayActivityState(accountId, projectId, busy, text)
+      return
+    }
+    if (event['type'] !== 'stream') return
+    const projectId = stringValue(event['sessionId'])
+    const messageId = stringValue(event['messageId'])
+    if (!projectId || !messageId || messageId === 'hark_timeout') return
+    const done = event['done'] === true
+    const text = typeof event['text'] === 'string' ? event['text'] : ''
+    const tools = Array.isArray(event['tools']) ? event['tools'] : undefined
+    const key = accountId + '|' + messageId
+    const fingerprint = JSON.stringify([text, tools ?? null, done])
+    if (this.relayDelta.get(key) === fingerprint) return
+    this.relayDelta.set(key, fingerprint)
+    if (this.relayDelta.size > 200) this.relayDelta.delete(this.relayDelta.keys().next().value!)
+    if (text || tools?.length || done) {
+      const botId = stringValue(event['conversationId'])
+      this.writeSse({
+        type: 'message_delta',
+        accountId,
+        projectId,
+        ...(botId ? { botId } : {}),
+        messageId,
+        text,
+        full: true,
+        done,
+        ...(tools?.length ? { tools } : {})
+      })
+    }
+    if (done) {
+      this.relayDelta.delete(key)
+      this.relayActivityState(accountId, projectId, false, '')
+    }
+  }
+
+  private relayActivityState(accountId: string, projectId: string, busy: boolean, text: string): void {
+    const key = accountId + '|' + projectId
+    const state = (busy ? '1' : '0') + text
+    if (this.relayActivity.get(key) === state) return
+    // An idle report for an account we never saw busy carries nothing new
+    if (!busy && !this.relayActivity.has(key)) return
+    if (busy) this.relayActivity.set(key, state)
+    else this.relayActivity.delete(key)
+    this.writeSse({
+      type: 'activity',
+      accountId,
+      ...(projectId ? { projectId, conversationId: projectId } : {}),
+      busy,
+      ...(text ? { text } : {}),
+      at: Date.now()
+    })
   }
 
   private ssePayload(event: unknown): string {

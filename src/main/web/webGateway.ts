@@ -25,6 +25,7 @@ import {
   sessionIdFromRequest,
   WebAuth
 } from './webAuth'
+import { HARK_CHANNELS } from '../../shared/ipc'
 import { RestApi } from './restApi'
 import { WebhookStore } from './webhookStore'
 import { WebhookService } from './webhookService'
@@ -143,6 +144,7 @@ function patchHostWindowSend(window: BrowserWindow): void {
       /* the hidden window may be closing */
     }
     broadcastEvent(channel, args)
+    if (channel === HARK_CHANNELS.event) restApi?.relayHarkEvent(args[0])
   }
   try {
     contents.send = patched

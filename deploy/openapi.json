@@ -107,7 +107,7 @@
         ],
         "operationId": "streamEvents",
         "summary": "Server-Sent Events stream",
-        "description": "Starts with a snapshot event, then message_delta, message, typing, status and approvals events. Every event has an id; send Last-Event-ID to replay up to five minutes. A ping comment is sent every 20 seconds. Revoking the key closes the stream immediately. Browser clients can connect with a short-lived ticket instead of an Authorization header.",
+        "description": "Starts with a snapshot event, then message_delta, message, typing, status, activity and approvals events. Hark projects get activity events ({accountId, projectId, busy, text}: the live thinking / tool-call status, busy:false clears it) and message_delta events with projectId and full:true whose text is the full reply so far (replace, do not append; done:true on the last one). Every event has an id; send Last-Event-ID to replay up to five minutes. A ping comment is sent every 20 seconds. Revoking the key closes the stream immediately. Browser clients can connect with a short-lived ticket instead of an Authorization header.",
         "responses": {
           "200": {
             "description": "SSE stream",
@@ -515,6 +515,73 @@
           },
           "501": {
             "$ref": "#/components/responses/NotImplemented"
+          }
+        }
+      }
+    },
+    "/accounts/{accountId}/watch": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "watchProject",
+        "summary": "Follow a Hark project's live activity",
+        "description": "Watch one Hark project's live activity (thinking / tool calls); results arrive as activity events on GET /events. Without projectId the working project is watched. One watch per account; a new call replaces it.",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Watching state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "accountId": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "string"
+                    },
+                    "watching": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "501": {
+            "description": "Platform does not support live activity"
           }
         }
       }
