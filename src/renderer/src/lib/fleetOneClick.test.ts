@@ -318,8 +318,7 @@ describe('one-click expansion', () => {
     const imported = traces.find((line) => line.includes('本地工作区导入')) ?? ''
     expect(imported).toContain('新增 2')
     expect(imported).toContain('重注入 2')
-    expect(imported).toContain('迁移 0')
-    expect(imported).toContain('保留 0')
+    expect(imported).toContain('已存在 0')
   })
 
   it('keeps going after a failed local import but never claims a clean finish', async () => {
