@@ -976,6 +976,18 @@ export type HarkMainEvent =
       busy: boolean
     }
   | {
+      /** Incremental transcript/tool patch for the conversation currently open. */
+      type: 'conversationPatch'
+      accountId: string
+      conversationId: string
+      sessionId: string
+      messageId: string
+      text: string
+      tools?: MuseToolCallView[]
+      media?: MuseMediaPartView[]
+      richWidgets?: MuseRichWidgetView[]
+    }
+  | {
       type: 'projectHistory'
       accountId: string
       conversationId: string

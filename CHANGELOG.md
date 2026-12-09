@@ -2,6 +2,18 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.6.2] - 2026-12-09
+
+### Fixed
+- **子 Agent 进度显示**: Hark 的 `narration_update` 现在按 `messageId` 绑定到对应消息的 `run_subagent` 工具条，每条工具条显示自己的进度文本；消息结束后保留最后一行，不再把最新进度统一堆在聊天底部.
+- **实时消息推送**: 打开的 Hark 会话通过 `conversationPatch` 增量推送消息和工具状态；主窗口关闭后台节流，Web Gateway 从后台恢复时主动重连，不再需要切换窗口才刷新.
+- **已完成置顶清理**: 点击侧栏 Bot 条目时同步标记该 Bot 的待处理 Hark 项目为已读，直接点侧栏也能清掉“已完成 · 待我处理”置顶.
+
+### Validation
+- Desktop: `npm run typecheck`、`npm run build` 通过；Hark 同步状态单测 11 项、narration 解析单测 5 项通过.
+- Isolated Xvfb GUI: 工具条显示 `ux-entity-card: Now the Android component` 进度；离线待处理项目显示“已完成 · 待我处理 1”，点击侧栏 Bot 后置顶消失.
+- `npm test`: 566 passed / 1 pre-existing unrelated `fleetOneClick` failure.
+
 ## [1.6.1] - 2026-12-04
 
 ### Fixed

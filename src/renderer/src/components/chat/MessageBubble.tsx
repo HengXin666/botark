@@ -83,34 +83,33 @@ function ToolChips({ tools }: { tools: ChatToolCall[] }) {
       {tools.map((tool) => (
         <li
           key={tool.id}
-          className="flex items-center gap-2 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-secondary shadow-soft"
+          className="flex flex-col gap-0.5 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-secondary shadow-soft"
         >
-          {tool.status === 'running' ? (
-            <Loader2 className="size-3.5 shrink-0 animate-spin text-accent-600" aria-hidden />
-          ) : (
-            <Wrench className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+          <div className="flex min-w-0 items-center gap-2">
+            {tool.status === 'running' ? (
+              <Loader2 className="size-3.5 shrink-0 animate-spin text-accent-600" aria-hidden />
+            ) : (
+              <Wrench className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+            )}
+            <span className="min-w-0 flex-1 truncate font-medium text-ink">{tool.name}</span>
+            {tool.toolType && tool.toolType !== tool.name && (
+              <span className="shrink-0 text-ink-muted">{tool.toolType}</span>
+            )}
+            <span className="shrink-0 tabular-nums text-ink-muted">
+              {tool.status === 'running'
+                ? t('Running')
+                : tool.status === 'errored'
+                  ? t('Failed')
+                  : t('Done')}
+            </span>
+          </div>
+          {tool.summary && (
+            <p className="truncate pl-[22px] text-[11px] leading-4 text-ink-muted" title={tool.summary}>
+              {tool.summary}
+            </p>
           )}
-          <span className="min-w-0 flex-1 truncate font-medium text-ink">{tool.name}</span>
-          {tool.toolType && tool.toolType !== tool.name && (
-            <span className="shrink-0 text-ink-muted">{tool.toolType}</span>
-          )}
-          <span className="shrink-0 tabular-nums text-ink-muted">
-            {tool.status === 'running'
-              ? t('Running')
-              : tool.status === 'errored'
-                ? t('Failed')
-                : t('Done')}
-          </span>
         </li>
       ))}
-      {tools.some((t) => t.summary) && (
-        <li className="px-1 text-[11px] text-ink-muted">
-          {tools
-            .filter((t) => t.summary)
-            .map((tool) => tool.summary)
-            .join(' · ')}
-        </li>
-      )}
     </ul>
   )
 }

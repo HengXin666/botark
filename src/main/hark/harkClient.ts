@@ -636,6 +636,8 @@ export type HarkChatMessage = {
   error?: string
   thought?: string
   narration?: string
+  /** Last narration line kept after the message settles, so each subagent chip keeps its progress. */
+  lastNarration?: string
   createdAt?: string | number | null
   toolCalls?: Array<{
     dispatchId: string
@@ -646,6 +648,12 @@ export type HarkChatMessage = {
     screenshotUrl?: string
     command?: string
     result?: string
+    /** Live progress text for this specific tool call (subagent narration). */
+    detail?: string
+    /** Subagent handle when Hark marks this as child-agent work. */
+    handle?: string
+    parentDispatchId?: string
+    isChildAgent?: boolean
   }>
   actions?: Array<{
     kind: string
@@ -709,6 +717,37 @@ export interface HarkConversationSnapshotSummary {
 
 const TERMINAL_WORK_STATE = /^(completed|failed|cancelled|done|interrupted|expired)$/i
 
+/** Pull the live progress line Hark attaches to one tool dispatch. */
+function readHarkToolDetail(raw: Record<string, unknown>): string | undefined {
+  const progress = (raw['progress'] ?? {}) as Record<string, unknown>
+  const metadata = (progress['metadata'] ?? {}) as Record<string, unknown>
+  const candidates = [
+    progress['text'],
+    progress['message'],
+    progress['label'],
+    progress['title'],
+    metadata['text'],
+    metadata['message'],
+    metadata['label'],
+    metadata['title'],
+    raw['streamingText'],
+    raw['detail']
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim().slice(0, 300)
+  }
+  return undefined
+}
+
+function readHarkToolHandle(raw: Record<string, unknown>): string | undefined {
+  const input = (raw['input'] ?? {}) as Record<string, unknown>
+  const candidates = [raw['handle'], input['handle'], input['name'], input['description']]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim().slice(0, 160)
+  }
+  return undefined
+}
+
 function countActiveHarkWork(value: unknown): number {
   if (!Array.isArray(value)) return 0
   return value.filter((item) => {
@@ -730,8 +769,16 @@ export class HarkConversationSyncState {
   readonly order: string[] = []
   activeActivity: string | null = null
   narration: string | null = null
+  /** Assistant message the latest narration belongs to. */
+  narrationMessageId: string | null = null
   /** Hark's own "still working" flag on the narration object. */
   narrationWorking: boolean | null = null
+  /** Bumped on every accepted patch so live watchers can publish message changes. */
+  revision = 0
+  /** Message touched by the latest patch, used for incremental transcript updates. */
+  touchedMessageId: string | null = null
+  /** All messages changed by one frame (Hark can batch several patches). */
+  readonly changedMessageIds = new Set<string>()
   /** Number of tool work items in the snapshot / active_work_set patch. */
   activeWorkCount = 0
   /** Last request state reported by request_update (open/completed/...). */
@@ -772,6 +819,7 @@ export class HarkConversationSyncState {
   }
 
   applyFrame(rawFrame: string): boolean {
+    this.changedMessageIds.clear()
     let parsed: Record<string, unknown>
     try {
       parsed = JSON.parse(rawFrame) as Record<string, unknown>
@@ -790,9 +838,11 @@ export class HarkConversationSyncState {
       this.activeActivity = parseHarkActiveActivity(data['activeActivity'])
       const snapshotNarration = readHarkNarrationState(data['narration'])
       this.narration = snapshotNarration?.text ?? null
+      this.narrationMessageId = snapshotNarration?.messageId ?? null
       this.narrationWorking = snapshotNarration?.working ?? null
       this.activeWorkCount = countActiveHarkWork(data['activeWork'])
       this.requestState = null
+      this.touchedMessageId = null
 
       if (data['windows'] && typeof data['windows'] === 'object') {
         for (const [wid, wval] of Object.entries(data['windows'] as Record<string, unknown>)) {
@@ -834,6 +884,30 @@ export class HarkConversationSyncState {
           this.order.push(m.id)
         }
       }
+      if (snapshotNarration?.messageId && snapshotNarration.text) {
+        const msg = this.messages.get(snapshotNarration.messageId)
+        if (msg) {
+          const tools = msg.toolCalls ? [...msg.toolCalls] : undefined
+          if (tools?.length) {
+            const running = tools
+              .map((tc, i) => ({ tc, i }))
+              .filter(({ tc }) => /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status))
+            const index = tools.length === 1 ? 0 : running.length > 0 ? running[running.length - 1]!.i : -1
+            if (index >= 0) tools[index] = { ...tools[index]!, detail: snapshotNarration.text }
+          }
+          this.messages.set(snapshotNarration.messageId, {
+            ...msg,
+            narration: snapshotNarration.text,
+            lastNarration: snapshotNarration.text,
+            ...(tools ? { toolCalls: tools } : {})
+          })
+        }
+      }
+      // A snapshot replaces the transcript (initial watch or reconnect). Send
+      // every message to the live watcher so the open chat catches up even if
+      // SSE dropped frames.
+      for (const id of this.order) this.changedMessageIds.add(id)
+      this.revision += 1
       return true
     }
 
@@ -859,6 +933,8 @@ export class HarkConversationSyncState {
         }
         this.messages.set(id, normalizeSyncMessage(id, val))
         if (!this.order.includes(id)) this.order.push(id)
+        this.touchedMessageId = id
+        this.changedMessageIds.add(id)
         changed = true
       } else if (op === 'window_update') {
         const id = String(p['id'] ?? '')
@@ -891,6 +967,55 @@ export class HarkConversationSyncState {
           }
           this.windows.set(id, { ...w, panels })
           changed = true
+        } else {
+          // Newer Hark snapshots hang the agent activity window directly off
+          // the assistant message (message.agentActivityWindow). Apply the same
+          // panel patches there so per-subagent rows update in place.
+          const msg = this.messages.get(id)
+          if (msg) {
+            const tools = [...(msg.toolCalls ?? [])]
+            if (op === 'panel_add' && p['value'] && typeof p['value'] === 'object') {
+              const value = p['value'] as Record<string, unknown>
+              const dispatchId =
+                String(value['dispatchId'] ?? value['id'] ?? '') || 'panel_' + id + '_' + tools.length
+              const screenshot = (value['screenshot'] ?? {}) as Record<string, unknown>
+              if (!tools.some((tc) => tc.dispatchId === dispatchId)) {
+                tools.push({
+                  dispatchId,
+                  name: String(value['kind'] ?? value['type'] ?? 'activity'),
+                  status: String(value['status'] ?? 'running'),
+                  url: String(value['url'] ?? value['liveViewUrl'] ?? '') || undefined,
+                  screenshotKey: String(screenshot['key'] ?? value['screenshotKey'] ?? '') || undefined,
+                  screenshotUrl:
+                    String(screenshot['downloadUrl'] ?? value['screenshotUrl'] ?? '') || undefined,
+                  command: String(value['command'] ?? '') || undefined,
+                  detail: String(value['title'] ?? value['label'] ?? '') || undefined
+                })
+              }
+            } else if (op === 'panel_update') {
+              const dispatchId = String(p['dispatchId'] ?? '')
+              const fields = (p['fields'] ?? {}) as Record<string, unknown>
+              const screenshot = (fields['screenshot'] ?? {}) as Record<string, unknown>
+              const idx = tools.findIndex((tc) => tc.dispatchId === dispatchId)
+              if (idx >= 0) {
+                tools[idx] = {
+                  ...tools[idx]!,
+                  ...(typeof fields['status'] === 'string' ? { status: fields['status'] } : {}),
+                  ...(typeof fields['title'] === 'string' ? { detail: fields['title'] } : {}),
+                  ...(typeof fields['url'] === 'string' ? { url: fields['url'] } : {}),
+                  ...(typeof fields['command'] === 'string' ? { command: fields['command'] } : {}),
+                  ...(typeof screenshot['key'] === 'string' ? { screenshotKey: screenshot['key'] } : {}),
+                  ...(typeof screenshot['downloadUrl'] === 'string'
+                    ? { screenshotUrl: screenshot['downloadUrl'] }
+                    : {})
+                }
+              }
+            }
+            this.messages.set(id, { ...msg, toolCalls: tools })
+            this.touchedMessageId = id
+            this.changedMessageIds.add(id)
+            changed = true
+          }
         }
       } else if (op === 'message_update') {
         const id = String(p['id'] ?? p['messageId'] ?? '')
@@ -921,7 +1046,9 @@ export class HarkConversationSyncState {
             ...(typeof fields['jobStatus'] === 'string' ? { jobStatus: fields['jobStatus'] } : {}),
             ...(typeof fields['error'] === 'string' ? { error: fields['error'] } : {}),
             ...(typeof fields['thought'] === 'string' ? { thought: fields['thought'] } : {}),
-            ...(narrationState?.text ? { narration: narrationState.text } : {}),
+            ...(narrationState?.text
+              ? { narration: narrationState.text, lastNarration: narrationState.text }
+              : {}),
             ...(patched.actions?.length ? { actions: patched.actions } : {}),
             ...(patched.artifacts?.length
               ? {
@@ -941,10 +1068,14 @@ export class HarkConversationSyncState {
             delete updated.narration
           }
           this.messages.set(id, updated)
+          this.touchedMessageId = id
+          this.changedMessageIds.add(id)
           changed = true
         } else if (id) {
           this.messages.set(id, normalizeSyncMessage(id, fields))
           if (!this.order.includes(id)) this.order.push(id)
+          this.touchedMessageId = id
+          this.changedMessageIds.add(id)
           changed = true
         }
       } else if (op === 'tool_add') {
@@ -973,10 +1104,18 @@ export class HarkConversationSyncState {
                   url: String(input['url'] ?? progressMeta['url'] ?? '') || undefined,
                   screenshotKey: String(val['screenshotKey'] ?? progressMeta['screenshot_key'] ?? '') || undefined,
                   screenshotUrl: String(val['screenshotUrl'] ?? progressMeta['screenshot_url'] ?? '') || undefined,
-                  command: String(input['command'] ?? progressMeta['command'] ?? '') || undefined
+                  command: String(input['command'] ?? progressMeta['command'] ?? '') || undefined,
+                  detail: readHarkToolDetail(val),
+                  handle: readHarkToolHandle(val),
+                  ...(typeof val['parentDispatchId'] === 'string'
+                    ? { parentDispatchId: val['parentDispatchId'] }
+                    : {}),
+                  ...(val['isChildAgent'] === true ? { isChildAgent: true } : {})
                 }
               ]
             })
+            this.touchedMessageId = id
+            this.changedMessageIds.add(id)
             changed = true
           } else if (nextArts && nextArts !== existing.artifacts) {
             this.messages.set(id, { ...existing, artifacts: nextArts })
@@ -1004,26 +1143,87 @@ export class HarkConversationSyncState {
                             ...tc,
                             status: String(fields['status'] ?? tc.status),
                             screenshotKey: String(fields['screenshotKey'] ?? tc.screenshotKey ?? '') || undefined,
-                            screenshotUrl: String(fields['screenshotUrl'] ?? tc.screenshotUrl ?? '') || undefined
+                            screenshotUrl: String(fields['screenshotUrl'] ?? tc.screenshotUrl ?? '') || undefined,
+                            ...(readHarkToolDetail(fields) ? { detail: readHarkToolDetail(fields) } : {})
                           }
                         : tc
                     )
                   }
                 : {})
             })
+            this.touchedMessageId = id
+            this.changedMessageIds.add(id)
             changed = true
           }
         }
       } else if (op === 'narration_update') {
         const narration = readHarkNarrationState(p['value'])
         if (narration) {
+          const messageId = narration.messageId
           if (!narration.visible) {
             this.narration = null
             this.narrationWorking = narration.working ?? false
+            if (messageId) {
+              const msg = this.messages.get(messageId)
+              if (msg?.narration) {
+                const next = { ...msg }
+                delete next.narration
+                this.messages.set(messageId, next)
+                this.touchedMessageId = messageId
+                this.changedMessageIds.add(messageId)
+              }
+            }
           } else {
             // Status-only patches (working/live without a line) must not erase
             // the last line the user is still reading.
-            if (narration.text) this.narration = narration.text
+            if (narration.text) {
+              this.narration = narration.text
+              this.narrationMessageId = messageId ?? this.narrationMessageId
+              // Hark tags every narration with the assistant message that owns
+              // the running subagent. Persist it there so each run_subagent chip
+              // keeps its own progress instead of one shared bottom line.
+              if (messageId) {
+                const msg = this.messages.get(messageId)
+                if (msg) {
+                  let next: HarkChatMessage = {
+                    ...msg,
+                    narration: narration.text,
+                    lastNarration: narration.text
+                  }
+                  const text = narration.text
+                  if (msg.toolCalls?.length) {
+                    const lower = text.toLowerCase()
+                    let index = msg.toolCalls.findIndex((tc) => {
+                      const handle = tc.handle?.trim()
+                      return Boolean(handle && lower.startsWith(handle.toLowerCase() + ':'))
+                    })
+                    if (index < 0) {
+                      index = msg.toolCalls.findIndex((tc) => {
+                        const handle = tc.handle?.trim()
+                        return Boolean(handle && lower.includes(handle.toLowerCase() + ':'))
+                      })
+                    }
+                    if (index < 0 && msg.toolCalls.length === 1) index = 0
+                    if (index < 0) {
+                      const running = msg.toolCalls
+                        .map((tc, i) => ({ tc, i }))
+                        .filter(({ tc }) => /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status))
+                      if (running.length > 0) index = running[running.length - 1]!.i
+                    }
+                    if (index >= 0) {
+                      const tools = [...msg.toolCalls]
+                      tools[index] = { ...tools[index]!, detail: text }
+                      next = { ...next, toolCalls: tools }
+                    }
+                  }
+                  this.messages.set(messageId, next)
+                  this.touchedMessageId = messageId
+                  this.changedMessageIds.add(messageId)
+                }
+              }
+            } else if (messageId) {
+              this.narrationMessageId = messageId
+            }
             if (narration.working !== null) {
               this.narrationWorking = narration.working
               if (narration.working) this.requestState = null
@@ -1051,11 +1251,24 @@ export class HarkConversationSyncState {
         }
       }
     }
+    if (changed) this.revision += 1
     return changed
   }
 
   orderedMessages(): HarkChatMessage[] {
     return this.order.map((id) => this.messages.get(id)!).filter(Boolean)
+  }
+
+  /** Message changed by the latest frame; used for incremental live patches. */
+  touchedMessage(): HarkChatMessage | null {
+    return this.touchedMessageId ? this.messages.get(this.touchedMessageId) ?? null : null
+  }
+
+  /** Every message changed by the latest frame. */
+  touchedMessages(): HarkChatMessage[] {
+    return [...this.changedMessageIds]
+      .map((id) => this.messages.get(id))
+      .filter((message): message is HarkChatMessage => Boolean(message))
   }
 
   extractPanels(): HarkActivityPanel[] {
@@ -1429,7 +1642,11 @@ function normalizeSyncMessage(id: string, raw: Record<string, unknown>): HarkCha
       screenshotKey: String(tc['screenshotKey'] ?? progressMeta['screenshot_key'] ?? '') || undefined,
       screenshotUrl: String(tc['screenshotUrl'] ?? progressMeta['screenshot_url'] ?? '') || undefined,
       command: String(input['command'] ?? progressMeta['command'] ?? '') || undefined,
-      result: typeof tc['result'] === 'string' ? tc['result'].slice(0, 500) : undefined
+      result: typeof tc['result'] === 'string' ? tc['result'].slice(0, 500) : undefined,
+      detail: readHarkToolDetail(tc),
+      handle: readHarkToolHandle(tc),
+      ...(typeof tc['parentDispatchId'] === 'string' ? { parentDispatchId: tc['parentDispatchId'] } : {}),
+      ...(tc['isChildAgent'] === true ? { isChildAgent: true } : {})
     })
 
     artifacts = mergeHarkArtifacts(artifacts, extractHarkArtifactsFromRaw(tc)) ?? artifacts
@@ -1465,6 +1682,9 @@ function normalizeSyncMessage(id: string, raw: Record<string, unknown>): HarkCha
     ...(errorText ? { error: errorText } : {}),
     thought: typeof raw['thought'] === 'string' ? raw['thought'] : undefined,
     narration: parseHarkNarration(raw['narration'])?.text,
+    ...(typeof raw['lastNarration'] === 'string'
+      ? { lastNarration: parseHarkNarration(raw['lastNarration'])?.text }
+      : {}),
     createdAt: (raw['timestamp'] ?? raw['createdAt'] ?? raw['created_at'] ?? raw['createdAtMs'] ?? null) as
       | string
       | number

@@ -123,7 +123,10 @@ function createHostWindow(): BrowserWindow {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // The hidden host keeps IPC and platform views alive while the user is
+      // in another window; throttling it stalls pushed sync frames.
+      backgroundThrottling: false
     }
   })
 
@@ -157,7 +160,10 @@ function createMainWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // Hark pushes live transcript frames over IPC for the open project. Do
+      // not let Chromium freeze the renderer when the window loses focus.
+      backgroundThrottling: false
     }
   })
 

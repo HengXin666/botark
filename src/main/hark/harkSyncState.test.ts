@@ -106,4 +106,173 @@ describe('HarkConversationSyncState working status', () => {
     expect(state.narration).toBe('检查服务连接状态。')
     expect(state.isWorking()).toBe(true)
   })
+
+  it('binds narration_update to the assistant message that owns the subagent', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        data: { messages: [{ id: 'msg_sub', role: 'assistant' }] }
+      })
+    )
+    state.applyFrame(
+      JSON.stringify({
+        type: 'patches',
+        data: [
+          {
+            op: 'narration_update',
+            value: {
+              messageId: 'msg_sub',
+              line: 'ux-entity-card: Now the Android component',
+              working: true,
+              visible: true
+            }
+          }
+        ]
+      })
+    )
+    expect(state.narrationMessageId).toBe('msg_sub')
+    expect(state.messages.get('msg_sub')?.narration).toBe('ux-entity-card: Now the Android component')
+    expect(state.messages.get('msg_sub')?.lastNarration).toBe('ux-entity-card: Now the Android component')
+    expect(state.touchedMessage()?.id).toBe('msg_sub')
+  })
+
+  it('keeps the last narration when a message settles', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        data: { messages: [{ id: 'msg_sub', role: 'assistant' }] }
+      })
+    )
+    state.applyFrame(
+      JSON.stringify({
+        type: 'patches',
+        data: [
+          { op: 'narration_update', value: { messageId: 'msg_sub', line: '检查组件样式', working: true } },
+          { op: 'message_update', id: 'msg_sub', fields: { isStreaming: false } }
+        ]
+      })
+    )
+    expect(state.messages.get('msg_sub')?.narration).toBeUndefined()
+    expect(state.messages.get('msg_sub')?.lastNarration).toBe('检查组件样式')
+  })
+
+  it('binds snapshot narration to the running subagent message', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        shape: 'records',
+        data: {
+          narration: { messageId: 'msg_sub', line: 'Now the Android component', working: true },
+          messages: {
+            msg_sub: {
+              id: 'msg_sub',
+              role: 'assistant',
+              content: '',
+              toolCalls: [{ dispatchId: 'dispatch_sub', toolName: 'run_subagent', status: 'running' }]
+            }
+          }
+        }
+      })
+    )
+    const msg = state.messages.get('msg_sub')
+    expect(msg?.narration).toBe('Now the Android component')
+    expect(msg?.toolCalls?.[0]?.detail).toBe('Now the Android component')
+  })
+
+  it('tracks all messages changed by one batch', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        data: {
+          messages: [
+            { id: 'm1', role: 'assistant', toolCalls: [{ dispatchId: 'd1', toolName: 'run_subagent', status: 'running' }] },
+            { id: 'm2', role: 'assistant', toolCalls: [{ dispatchId: 'd2', toolName: 'run_subagent', status: 'running' }] }
+          ]
+        }
+      })
+    )
+    state.applyFrame(
+      JSON.stringify({
+        type: 'patches',
+        data: [
+          { op: 'narration_update', value: { messageId: 'm1', line: '子任务一进行中', working: true } },
+          { op: 'tool_update', id: 'm2', dispatchId: 'd2', fields: { status: 'completed' } }
+        ]
+      })
+    )
+    expect(state.touchedMessages().map((m) => m.id).sort()).toEqual(['m1', 'm2'])
+  })
+
+  it('tracks per-tool progress from tool_add', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        data: { messages: [{ id: 'msg_sub', role: 'assistant' }] }
+      })
+    )
+    state.applyFrame(
+      JSON.stringify({
+        type: 'patches',
+        data: [
+          {
+            op: 'tool_add',
+            id: 'msg_sub',
+            value: {
+              dispatchId: 'dispatch_sub',
+              toolName: 'run_subagent',
+              status: 'running',
+              handle: 'ux-entity-card',
+              progress: { text: 'Now the Android component' }
+            }
+          }
+        ]
+      })
+    )
+    const tool = state.messages.get('msg_sub')?.toolCalls?.[0]
+    expect(tool?.detail).toBe('Now the Android component')
+    expect(tool?.handle).toBe('ux-entity-card')
+    expect(state.touchedMessageId).toBe('msg_sub')
+  })
+
+  it('applies message-scoped agent activity panel patches', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        data: { messages: [{ id: 'msg_sub', role: 'assistant' }] }
+      })
+    )
+    state.applyFrame(
+      JSON.stringify({
+        type: 'patches',
+        data: [
+          {
+            op: 'panel_add',
+            id: 'msg_sub',
+            value: {
+              dispatchId: 'dispatch_child',
+              kind: 'browser',
+              status: 'running',
+              title: '打开编辑器'
+            }
+          },
+          {
+            op: 'panel_update',
+            dispatchId: 'dispatch_child',
+            id: 'msg_sub',
+            fields: { status: 'completed', title: '编辑器已打开' }
+          }
+        ]
+      })
+    )
+    const tool = state.messages.get('msg_sub')?.toolCalls?.[0]
+    expect(tool?.dispatchId).toBe('dispatch_child')
+    expect(tool?.status).toBe('completed')
+    expect(tool?.detail).toBe('编辑器已打开')
+  })
 })

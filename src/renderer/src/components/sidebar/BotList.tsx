@@ -4,6 +4,7 @@ import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
 import { getBotStatus } from '@/lib/selectors'
+import { collectPendingProjects, markProjectOpened } from '@/lib/pendingProjects'
 import { useBotStore } from '@/store/botStore'
 import type { BotGroup } from '@/types'
 import { BotListItem } from './BotListItem'
@@ -132,6 +133,18 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
   const pinnedBots = bots.filter((b) => b.pinned)
   const [configureOpen, setConfigureOpen] = useState(false)
 
+  // Selecting a row is also a read of that bot's pending Hark work: clear the
+  // pinned "已完成 · 待我处理" entries even when the user bypasses the strip.
+  const handleSelectBot = (botId: string): void => {
+    const bot = bots.find((item) => item.id === botId)
+    if (bot?.platformId === 'hark') {
+      for (const item of collectPendingProjects([bot])) {
+        markProjectOpened(bot.id, item.projectId)
+      }
+    }
+    selectBot(botId)
+  }
+
   // Always-on Grok-like section chrome — include empty sections so New section is visible.
   const sections = groups.map((group) => ({
     group,
@@ -151,7 +164,7 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
               status={getBotStatus(bot, accounts)}
               activity={activity[bot.activeAccountId]}
               selected={bot.id === selectedBotId}
-              onSelect={selectBot}
+              onSelect={handleSelectBot}
             />
           ))}
           {pinnedBots.length > 0 && sections.some((s) => s.bots.length > 0) && (
@@ -172,7 +185,7 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
                     status={getBotStatus(bot, accounts)}
                     activity={activity[bot.activeAccountId]}
                     selected={bot.id === selectedBotId}
-                    onSelect={selectBot}
+                    onSelect={handleSelectBot}
                   />
                 ))}
               </div>
@@ -211,7 +224,7 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
                     status={getBotStatus(bot, accounts)}
                     activity={activity[bot.activeAccountId]}
                     selected={bot.id === selectedBotId}
-                    onSelect={selectBot}
+                    onSelect={handleSelectBot}
                   />
                 ))}
               </div>
@@ -280,7 +293,7 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
                           status={getBotStatus(bot, accounts)}
                           activity={activity[bot.activeAccountId]}
                           selected={bot.id === selectedBotId}
-                          onSelect={selectBot}
+                          onSelect={handleSelectBot}
                         />
                       </li>
                     ))}

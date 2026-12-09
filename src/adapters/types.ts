@@ -275,7 +275,7 @@ export interface AgentActivity {
 
 export type AdapterEvent =
   | { type: 'message'; message: IncomingMessage & { widgets?: MuseOptionWidget[]; richWidgets?: MuseRichWidget[]; tools?: MuseToolCall[]; media?: MuseMediaPart[] } }
-  | { type: 'message_delta'; messageId: string; conversationId: string; accountId: string; text: string; sessionId?: string; widgets?: MuseOptionWidget[]; richWidgets?: MuseRichWidget[]; tools?: MuseToolCall[]; media?: MuseMediaPart[] }
+  | { type: 'message_delta'; messageId: string; conversationId: string; accountId: string; text: string; sessionId?: string; widgets?: MuseOptionWidget[]; richWidgets?: MuseRichWidget[]; tools?: MuseToolCall[]; media?: MuseMediaPart[]; /** Apply the patch without driving the typing indicator. */ silent?: boolean }
   | { type: 'typing'; conversationId: string; accountId: string; isTyping: boolean }
   | { type: 'harkCompleted'; accountId: string; conversationId: string }
   | { type: 'harkStatus'; accountId: string; statuses: Record<string, string> }

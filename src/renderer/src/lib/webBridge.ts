@@ -328,6 +328,24 @@ export function installWebBridge(): void {
 
   window.electron = bridge
   connect()
+
+  // A background tab can have its WebSocket frozen/closed by Chromium. On return,
+  // probe the session and reconnect immediately instead of waiting for the
+  // throttled retry timer, so queued Hark frames are delivered without a
+  // second window switch.
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return
+      probeSession()
+      if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer)
+          reconnectTimer = null
+        }
+        connect()
+      }
+    })
+  }
   window.addEventListener('beforeunload', () => {
     socket?.close()
     socket = null

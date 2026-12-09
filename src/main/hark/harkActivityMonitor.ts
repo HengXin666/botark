@@ -14,13 +14,18 @@ import {
   HARK_API_BASE,
   HarkConversationSyncState,
   harkClientHeaders,
-  preparedSessionForAccount
+  preparedSessionForAccount,
+  type HarkChatMessage
 } from './harkClient'
 
 export interface HarkActivityUpdate {
   conversationId: string
   text: string | null
   busy: boolean
+  /** Messages touched by this frame, when the patch changed the transcript. */
+  messageId?: string | null
+  message?: HarkChatMessage | null
+  messages?: HarkChatMessage[]
 }
 
 type ActivityListener = (update: HarkActivityUpdate) => void
@@ -32,6 +37,7 @@ interface ActivityWatch {
   stopped: boolean
   lastText: string | null
   lastBusy: boolean | null
+  lastRevision: number
 }
 
 const watches = new Map<string, ActivityWatch>()
@@ -57,10 +63,19 @@ function publish(state: HarkConversationSyncState, watch: ActivityWatch, listene
   const text = state.activityText()
   // Text alone is not liveness: a finished turn can still carry its last line.
   const busy = state.isWorking()
-  if (text === watch.lastText && busy === watch.lastBusy) return
+  const messages = state.touchedMessages()
+  if (text === watch.lastText && busy === watch.lastBusy && state.revision === watch.lastRevision) return
   watch.lastText = text
   watch.lastBusy = busy
-  listener({ conversationId: watch.conversationId, text, busy })
+  watch.lastRevision = state.revision
+  listener({
+    conversationId: watch.conversationId,
+    text,
+    busy,
+    messageId: messages[0]?.id ?? null,
+    message: messages[0] ?? null,
+    messages
+  })
 }
 
 /** Start (or replace) the live activity watch for one account. */
@@ -79,7 +94,8 @@ export function watchHarkActivity(
     controller: new AbortController(),
     stopped: false,
     lastText: null,
-    lastBusy: null
+    lastBusy: null,
+    lastRevision: -1
   }
   watches.set(id, watch)
   void run(watch, listener)

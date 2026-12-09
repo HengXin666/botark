@@ -124,6 +124,23 @@ export class HarkAdapter implements PlatformAdapter {
       }
       return
     }
+    if (event.type === 'conversationPatch') {
+      // The live conversation watcher is already following this transcript;
+      // forward incremental tool/narration changes without touching typing.
+      this.emit({
+        type: 'message_delta',
+        messageId: event.messageId,
+        conversationId: event.conversationId,
+        accountId: event.accountId,
+        sessionId: event.sessionId,
+        text: event.text,
+        tools: event.tools,
+        media: event.media,
+        richWidgets: event.richWidgets,
+        silent: true
+      })
+      return
+    }
     if (event.type === 'stream') {
       const convId = event.conversationId ?? event.accountId
       const sessionId = event.sessionId

@@ -51,23 +51,27 @@ export interface HarkNarrationState {
   text: string | null
   visible: boolean
   working: boolean | null
+  /** Assistant message this narration belongs to (Hark's per-message progress). */
+  messageId: string | null
 }
 
 /** Read every field of a narration value, including status-only patches. */
 export function readHarkNarrationState(value: unknown): HarkNarrationState | null {
   if (typeof value === 'string') {
     const text = value.trim()
-    return text ? { text, visible: true, working: null } : null
+    return text ? { text, visible: true, working: null, messageId: null } : null
   }
   const record = asRecord(value)
   if (!record) return null
+  const rawMessageId = record['messageId'] ?? record['message_id']
+  const messageId = typeof rawMessageId === 'string' && rawMessageId.trim() ? rawMessageId.trim() : null
   const working =
     typeof record['working'] === 'boolean'
       ? record['working']
       : typeof record['live'] === 'boolean'
         ? record['live']
         : null
-  if (record['visible'] === false) return { text: null, visible: false, working }
+  if (record['visible'] === false) return { text: null, visible: false, working, messageId }
   const line = firstString(record, [
     'line',
     'narration',
@@ -81,7 +85,8 @@ export function readHarkNarrationState(value: unknown): HarkNarrationState | nul
   return {
     text: line ? appendLineArgs(line, record['lineArgs']) : null,
     visible: true,
-    working
+    working,
+    messageId
   }
 }
 

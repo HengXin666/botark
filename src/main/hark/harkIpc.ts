@@ -57,6 +57,8 @@ import { unwatchHarkActivity, watchHarkActivity } from './harkActivityMonitor'
 
 function mapHarkTools(msg: HarkChatMessage): MuseToolCallView[] | undefined {
   if (!msg.toolCalls || msg.toolCalls.length === 0) return undefined
+  const messageNarration = msg.narration?.trim() || msg.lastNarration?.trim()
+  const singleTool = msg.toolCalls.length === 1
   return msg.toolCalls.map((tc) => ({
     id: tc.dispatchId,
     name: tc.name,
@@ -66,7 +68,18 @@ function mapHarkTools(msg: HarkChatMessage): MuseToolCallView[] | undefined {
         : /^(failed|errored|error)$/i.test(tc.status)
           ? 'errored'
           : 'completed',
-    summary: tc.url || tc.command || tc.result
+    // Hark tags narration with the assistant message that owns the running
+    // subagent; a single-tool message can safely bind it to that chip.
+    summary:
+      tc.detail ||
+      (tc.handle && messageNarration?.toLowerCase().startsWith(tc.handle.toLowerCase() + ':')
+        ? messageNarration
+        : singleTool
+          ? messageNarration
+          : undefined) ||
+      tc.url ||
+      tc.command ||
+      tc.result
   }))
 }
 
@@ -279,6 +292,24 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
             activityText: update.text ?? undefined,
             busy: update.busy
           })
+          const messages = update.messages ?? (update.message ? [update.message] : [])
+          for (const message of messages) {
+            if (message.role === 'user') continue
+            const tools = mapHarkTools(message)
+            const media = mapHarkMedia(message)
+            const richWidgets = mapHarkRichWidgets(message)
+            broadcast({
+              type: 'conversationPatch',
+              accountId: req.accountId,
+              conversationId: update.conversationId,
+              sessionId: update.conversationId,
+              messageId: `hark_${message.id}`,
+              text: message.content.trim(),
+              ...(tools ? { tools } : {}),
+              ...(media ? { media } : {}),
+              ...(richWidgets ? { richWidgets } : {})
+            })
+          }
         })
         return { ok: true, data: { watching: true, conversationId: req.conversationId } }
       }

@@ -77,7 +77,7 @@ function handleEvent(event: AdapterEvent): void {
       store.setAccountStatus(event.accountId, event.status, event.detail)
       break
     case "message_delta":
-      store.setTyping(botIdFor(event.conversationId), true)
+      if (!event.silent) store.setTyping(botIdFor(event.conversationId), true)
       if (
         event.text ||
         event.widgets?.length ||

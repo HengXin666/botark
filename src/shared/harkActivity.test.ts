@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseHarkActiveActivity, parseHarkNarration } from './harkActivity'
+import { parseHarkActiveActivity, parseHarkNarration, readHarkNarrationState } from './harkActivity'
 
 describe('Hark activity normalization', () => {
   it('reads the object narration emitted by a live Hark snapshot', () => {
@@ -26,6 +26,22 @@ describe('Hark activity normalization', () => {
       text: '检查服务连接状态。',
       visible: true,
       working: null
+    })
+  })
+
+  it('keeps the owning message id for per-subagent progress', () => {
+    expect(
+      readHarkNarrationState({
+        messageId: 'msg_sub',
+        line: 'ux-entity-card: Now the Android component',
+        working: true,
+        visible: true
+      })
+    ).toEqual({
+      text: 'ux-entity-card: Now the Android component',
+      visible: true,
+      working: true,
+      messageId: 'msg_sub'
     })
   })
 

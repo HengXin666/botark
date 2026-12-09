@@ -408,8 +408,17 @@ type HarkSnapshotRow = {
   content?: string | null
   thought?: string | null
   narration?: string | null
+  lastNarration?: string | null
   createdAt?: string | number | null
-  toolCalls?: Array<{ dispatchId: string; name: string; status: string; url?: string; result?: string }>
+  toolCalls?: Array<{
+    dispatchId: string
+    name: string
+    status: string
+    url?: string
+    result?: string
+    detail?: string
+    handle?: string
+  }>
   actions?: Array<{ kind: string; connector?: string; label: string }>
   media?: ChatMessage['media']
   richWidgets?: ChatMessage['richWidgets']
@@ -452,6 +461,8 @@ function harkRowsToMessages(
         })
       }
       const richWidgets = combinedRich.length > 0 ? combinedRich : undefined
+      const messageNarration = m.narration?.trim() || m.lastNarration?.trim()
+      const singleTool = (m.toolCalls?.length ?? 0) === 1
       const tools: ChatMessage['tools'] =
         m.toolCalls && m.toolCalls.length > 0
           ? m.toolCalls.map((tc) => ({
@@ -462,15 +473,27 @@ function harkRowsToMessages(
                 : /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status)
                   ? ('running' as const)
                   : ('completed' as const),
-              summary: tc.url || tc.result || m.narration || undefined
+              // Bind narration to the chip that owns it; a multi-tool message
+              // keeps its narration only when each tool has its own detail.
+              summary:
+                tc.detail ||
+                (tc.handle &&
+                messageNarration?.toLowerCase().startsWith(tc.handle.toLowerCase() + ':')
+                  ? messageNarration
+                  : singleTool
+                    ? messageNarration
+                    : undefined) ||
+                tc.url ||
+                tc.result ||
+                undefined
             }))
-          : m.narration || m.thought
+          : messageNarration || m.thought
             ? [
                 {
                   id: `hark_thought_${m.id}`,
-                  name: m.narration ? 'Agent Activity' : 'Thinking',
+                  name: messageNarration ? 'Agent Activity' : 'Thinking',
                   status: 'completed' as const,
-                  summary: (m.narration || m.thought || '').slice(0, 140)
+                  summary: (messageNarration || m.thought || '').slice(0, 140)
                 }
               ]
             : undefined
