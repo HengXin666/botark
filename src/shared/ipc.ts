@@ -1075,7 +1075,7 @@ export type HarkRpcRequest =
   | { accountId: string; op: 'listConversations' }
   | { accountId: string; op: 'mainConversation'; timezone?: string }
   | { accountId: string; op: 'conversationStatus' }
-  | { accountId: string; op: 'conversationMessages'; conversationId: string }
+  | { accountId: string; op: 'conversationMessages'; conversationId: string; before?: { id: string; createdAt: string } }
   | { accountId: string; op: 'createProject'; title?: string; timezone?: string }
   | { accountId: string; op: 'cancelReply'; conversationId: string }
   | { accountId: string; op: 'watchStatus'; intervalMs?: number; refreshTitles?: boolean; allowDowngrade?: boolean; hot?: boolean }

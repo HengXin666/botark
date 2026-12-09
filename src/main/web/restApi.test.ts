@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { HARK_CHANNELS } from '@shared/ipc'
 import { RestApi } from './restApi'
+import { decodeHistoryCursor } from '../hark/harkHistory'
 
 const TOKEN = 'test-api-token-1234567890'
 
@@ -67,6 +68,11 @@ const api = new RestApi({
     if (channel === 'bothub:hark:rpc' && request.op === 'call' && request.method === 'DELETE') {
       return String(request.path).endsWith('/gone') ? { ok: false, status: 404, message: 'not found' } : { ok: true, data: {} }
     }
+    if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages' && request.conversationId === 'withMedia') {
+      // Hark snapshot shape: harkIpc already maps artifacts to media (kind/path/name/mimeType)
+      const media = [{ kind: 'image', path: '/api/files/s1/artifact?key=sessions%2Fs1%2Fuploads%2Fa.jpg', name: 'a.jpg', mimeType: 'image/jpeg' }]
+      return { ok: true, data: { messages: [{ id: 'm9', role: 'assistant', content: '', createdAt: '2026-12-01T00:00:00Z', media }, { id: 'm10', role: 'user', content: 'hi', media: 'bad' }] } }
+    }
     if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages' && request.conversationId === 'blocked') {
       return { ok: false, status: 403, message: 'Hark API error 403' }
     }
@@ -75,6 +81,25 @@ const api = new RestApi({
     }
     if (channel === 'bothub:muse:proxy-pool:assign-next') {
       return { assigned: true, view: { mode: 'http', host: '10.0.0.2', port: 8080, hasPassword: true }, probed: 3, removed: 1 }
+    }
+    if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages' && request.conversationId === 'paged') {
+      const before = request.before as { id: string; createdAt: string } | undefined
+      if (!before) {
+        return {
+          ok: true,
+          data: {
+            older: { cursor: { id: 'm3', createdAt: '2026-11-03T00:00:00Z' }, hasMore: true },
+            messages: ['m3', 'm4', 'm5'].map((id, i) => ({ id, role: 'assistant', content: id, createdAt: `2026-11-0${3 + i}T00:00:00Z` }))
+          }
+        }
+      }
+      return {
+        ok: true,
+        data: {
+          older: { cursor: null, hasMore: false },
+          messages: ['m1', 'm2'].map((id, i) => ({ id, role: 'user', content: `${id}<${before.id}`, createdAt: `2026-11-0${1 + i}T00:00:00Z` }))
+        }
+      }
     }
     if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages') {
       return { ok: true, data: { messages: [{ id: 'm1', role: 'user', content: 'hello', createdAt: '2026-11-28T00:00:00.000Z' }] } }
@@ -258,6 +283,41 @@ describe('rest api v1', () => {
     expect(messages.body.messages[0]).toMatchObject({ id: 'm1', role: 'user', text: 'hello' })
   })
 
+  it('keeps Hark message attachments on project messages', async () => {
+    const res = await json('/api/v1/accounts/h1/projects/withMedia/messages', auth())
+    expect(res.status).toBe(200)
+    expect(res.body.messages[0]).toMatchObject({
+      id: 'm9',
+      role: 'assistant',
+      text: '',
+      media: [{ kind: 'image', path: '/api/files/s1/artifact?key=sessions%2Fs1%2Fuploads%2Fa.jpg', name: 'a.jpg', mimeType: 'image/jpeg' }]
+    })
+    expect(res.body.messages[1].media).toBeUndefined()
+  })
+
+  it('pages older Hark messages with before / nextBefore', async () => {
+    const latest = await json('/api/v1/accounts/h1/projects/paged/messages?limit=2', auth())
+    expect(latest.body.messages.map((m: { id: string }) => m.id)).toEqual(['m4', 'm5'])
+    expect(latest.body.hasMore).toBe(true)
+    expect(decodeHistoryCursor(latest.body.nextBefore)).toEqual({ at: null, skip: 2 })
+    const rest = await json('/api/v1/accounts/h1/projects/paged/messages?limit=2&before=' + latest.body.nextBefore, auth())
+    expect(rest.body.messages.map((m: { id: string }) => m.id)).toEqual(['m3'])
+    expect(decodeHistoryCursor(rest.body.nextBefore)).toEqual({ at: { id: 'm3', createdAt: '2026-11-03T00:00:00Z' }, skip: 0 })
+
+    const older = await json('/api/v1/accounts/h1/projects/paged/messages?before=' + rest.body.nextBefore, auth())
+    expect(older.body.messages.map((m: { text: string }) => m.text)).toEqual(['m1<m3', 'm2<m3'])
+    expect(older.body).toMatchObject({ hasMore: false, nextBefore: null })
+    const bad = await json('/api/v1/accounts/h1/projects/paged/messages?before=not*valid', auth())
+    expect(bad.status).toBe(400)
+  })
+
+  it('pages local bot messages with before=<message id>', async () => {
+    snapshot.messages.bot1 = ['a', 'b', 'c'].map((id) => ({ id, role: 'user', text: id })) as never
+    const page = await json('/api/v1/bots/bot1/messages?limit=1&before=c', auth())
+    expect(page.body).toMatchObject({ messages: [{ id: 'b' }], hasMore: true, nextBefore: 'b' })
+    snapshot.messages.bot1 = []
+  })
+
   it('sends a Hark message through the captured IPC handler', async () => {
     const result = await json('/api/v1/bots/bot1/messages', auth({
       method: 'POST',
@@ -332,6 +392,74 @@ describe('rest api v1', () => {
     } finally {
       controller.abort()
       await new Promise<void>((resolve) => sseServer.close(() => resolve()))
+    }
+  })
+
+  it('relays Hark activity and streaming reply text onto the SSE stream', async () => {
+    const relayApi = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => snapshot,
+      invokeIpc: async () => ({ ok: false, status: 500 }),
+      apiToken: TOKEN
+    })
+    const relayServer = createServer((req, res) => {
+      void relayApi.handle(req, res, new URL(req.url || '/', 'http://localhost'))
+    })
+    await new Promise<void>((resolve) => relayServer.listen(0, '127.0.0.1', resolve))
+    const address = relayServer.address()
+    if (!address || typeof address === 'string') throw new Error('no address')
+    const controller = new AbortController()
+    try {
+      const response = await fetch('http://127.0.0.1:' + address.port + '/api/v1/events', {
+        headers: { Authorization: 'Bearer ' + TOKEN },
+        signal: controller.signal
+      })
+      const reader = response.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      const next = async (type: string): Promise<Record<string, unknown>> => {
+        for (;;) {
+          const at = buffer.indexOf('event: ' + type + '\n')
+          if (at >= 0) {
+            const end = buffer.indexOf('\n\n', at)
+            if (end > at) {
+              const block = buffer.slice(at, end)
+              buffer = buffer.slice(end + 2)
+              return JSON.parse(block.split('data: ')[1]!) as Record<string, unknown>
+            }
+          }
+          const chunk = await reader.read()
+          if (chunk.done) throw new Error('stream ended')
+          buffer += decoder.decode(chunk.value, { stream: true })
+        }
+      }
+      await next('snapshot')
+      // idle for an account never seen busy is dropped; repeats are dropped
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: false })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Searching the web' })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Searching the web' })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Running browser' })
+      expect(await next('activity')).toMatchObject({ accountId: 'h1', projectId: 'p1', busy: true, text: 'Searching the web' })
+      expect(await next('activity')).toMatchObject({ projectId: 'p1', busy: true, text: 'Running browser' })
+      relayApi.relayHarkEvent({ type: 'stream', accountId: 'h1', sessionId: 'p1', messageId: 'hark_m1', text: 'Hel', done: false })
+      relayApi.relayHarkEvent({ type: 'stream', accountId: 'h1', sessionId: 'p1', messageId: 'hark_m1', text: 'Hel', done: false })
+      relayApi.relayHarkEvent({ type: 'stream', accountId: 'h1', sessionId: 'p1', messageId: 'hark_m1', text: 'Hello', done: true })
+      expect(await next('message_delta')).toMatchObject({ projectId: 'p1', messageId: 'hark_m1', text: 'Hel', full: true, done: false })
+      const last = await next('message_delta')
+      expect(last).toMatchObject({ text: 'Hello', done: true })
+      expect(typeof last['seq']).toBe('number')
+      // the settled reply clears the status line
+      expect(await next('activity')).toMatchObject({ projectId: 'p1', busy: false })
+      // Hark can re-report the last line as busy after the turn ended: dropped until something new happens
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Running browser' })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true })
+      relayApi.relayHarkEvent({ type: 'activity', accountId: 'h1', conversationId: 'p1', busy: true, activityText: 'Thinking' })
+      expect(await next('activity')).toMatchObject({ projectId: 'p1', busy: true, text: 'Thinking' })
+      expect(buffer).not.toContain('event: ')
+    } finally {
+      controller.abort()
+      relayApi.dispose()
+      await new Promise<void>((resolve) => relayServer.close(() => resolve()))
     }
   })
 })

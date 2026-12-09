@@ -38,6 +38,8 @@ interface ActivityWatch {
   lastText: string | null
   lastBusy: boolean | null
   lastRevision: number
+  /** Last failure logged, so a flapping stream does not flood the log. */
+  lastError: string | null
 }
 
 const watches = new Map<string, ActivityWatch>()
@@ -57,6 +59,14 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     }
     signal.addEventListener('abort', finish, { once: true })
   })
+}
+
+/** Log a failure once per distinct message; failures used to be swallowed silently. */
+function logFailure(watch: ActivityWatch, stage: string, error: unknown): void {
+  const message = `${stage}: ${error instanceof Error ? error.message : String(error)}`
+  if (message === watch.lastError) return
+  watch.lastError = message
+  console.warn('[hark-activity]', watch.conversationId.slice(0, 8), message)
 }
 
 function publish(state: HarkConversationSyncState, watch: ActivityWatch, listener: ActivityListener): void {
@@ -95,7 +105,8 @@ export function watchHarkActivity(
     stopped: false,
     lastText: null,
     lastBusy: null,
-    lastRevision: -1
+    lastRevision: -1,
+    lastError: null
   }
   watches.set(id, watch)
   void run(watch, listener)
@@ -123,6 +134,7 @@ async function run(watch: ActivityWatch, listener: ActivityListener): Promise<vo
   const manager = randomUUID()
   let dial = 'initial'
   while (!watch.stopped) {
+    let connected = false
     try {
       const session = await preparedSessionForAccount(watch.accountId)
       const url = new URL(`${HARK_API_BASE}/sync/conversation`)
@@ -142,9 +154,15 @@ async function run(watch: ActivityWatch, listener: ActivityListener): Promise<vo
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
         throw new Error(`Hark sync stream unavailable (${response.status})`)
       }
+      if (watch.lastError) console.info('[hark-activity]', watch.conversationId.slice(0, 8), 'sync stream connected')
+      watch.lastError = null
+      connected = true
       await readStream(response.body, state, watch, listener)
-    } catch {
+    } catch (error) {
       if (watch.stopped) return
+      // The read cap recycles a healthy stream every few minutes: just redial.
+      if (connected && error instanceof Error && error.name === 'TimeoutError') continue
+      logFailure(watch, 'sync stream', error)
       await pollFallback(watch, state, listener)
       if (watch.stopped) return
       await sleep(RETRY_MS, watch.controller.signal)
@@ -203,7 +221,8 @@ async function pollFallback(
   let session: Session
   try {
     session = await preparedSessionForAccount(watch.accountId)
-  } catch {
+  } catch (error) {
+    logFailure(watch, 'poll session', error)
     return
   }
   const manager = randomUUID()
@@ -237,9 +256,11 @@ async function pollFallback(
             if (state.applyFrame(frame)) publish(state, watch, listener)
           }
         }
+      } else {
+        logFailure(watch, 'sync poll', new Error(`HTTP ${response.status}`))
       }
-    } catch {
-      /* retry until this fallback window ends */
+    } catch (error) {
+      if (!watch.stopped) logFailure(watch, 'sync poll', error)
     }
     await sleep(POLL_INTERVAL_MS, watch.controller.signal)
   }

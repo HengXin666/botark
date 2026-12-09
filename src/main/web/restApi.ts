@@ -6,6 +6,7 @@
  * accounts/projects/messages and quota endpoints without leaking IPC channels
  * to external clients.
  */
+import { decodeHistoryCursor, edgeOf, slicePage } from '../hark/harkHistory'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -85,6 +86,117 @@ interface HarkRpcResponse {
   status?: number
   code?: string
   message?: string
+}
+
+// ---- Artifact download (GET /accounts/{id}/artifacts?ref=) ----
+
+const ARTIFACT_REF_MAX = 1024
+const ARTIFACT_BAD_CHARS = /[\u0000-\u001f\u007f\\]/
+const ARTIFACT_INTERNAL = /^(harkatt|harkfile):\/\//i
+const ARTIFACT_SCHEME = /^[a-z][a-z0-9+.-]*:/i
+const ARTIFACT_SELF_PATH = /^\/api\/v1\/accounts\/([^/]+)\/artifacts\/?$/
+const HARK_FILE_ORIGIN = 'https://app.hark.com'
+// Presigned object-storage hosts Hark hands out (AWS S3 in any region / dualstack / accelerate, Cloudflare R2)
+const SIGNED_STORAGE_HOST = /^(?:[a-z0-9.-]+\.)?(?:s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com(?:\.cn)?|r2\.cloudflarestorage\.com)$/i
+
+export type ArtifactTarget = { kind: 'key'; key: string } | { kind: 'url'; url: string }
+
+function invalidRef(message: string): ApiError {
+  return new ApiError(400, 'invalid_ref', message)
+}
+
+function hasDotSegment(path: string): boolean {
+  return path.split('/').some((segment) => segment === '..' || segment === '.')
+}
+
+function isHarkHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  return host === 'hark.com' || host.endsWith('.hark.com')
+}
+
+function isSignedStorageUrl(url: URL): boolean {
+  if (!SIGNED_STORAGE_HOST.test(url.hostname)) return false
+  const q = url.searchParams
+  return q.has('X-Amz-Signature') || (q.has('Signature') && q.has('AWSAccessKeyId'))
+}
+
+/**
+ * Turn an attachment reference from a Hark message into something the Hark
+ * client may fetch. Only Hark's own files are accepted: internal references
+ * (harkatt:// / harkfile://), relative paths / S3 keys, https URLs on hark.com
+ * or a presigned object-storage URL, and this API's own artifacts URL (unwrapped).
+ * Anything else is a 400 so the endpoint never becomes an open URL proxy.
+ */
+export function resolveArtifactRef(rawRef: string | null, accountId: string, depth = 0): ArtifactTarget {
+  const ref = (rawRef ?? '').trim()
+  if (!ref) throw invalidRef('缺少 ref 参数')
+  if (ref.length > ARTIFACT_REF_MAX || ARTIFACT_BAD_CHARS.test(ref) || ref.startsWith('//')) {
+    throw invalidRef('附件引用不合法')
+  }
+  if (ARTIFACT_INTERNAL.test(ref)) {
+    const key = ref.replace(ARTIFACT_INTERNAL, '').trim()
+    if (!key) throw invalidRef('附件引用不合法')
+    // harkatt://https://... carries an absolute URL; it gets the same host rules.
+    if (/^https?:\/\//i.test(key)) return resolveArtifactRef(key, accountId, depth)
+    if (key.startsWith('//') || ARTIFACT_SCHEME.test(key) || hasDotSegment(key)) throw invalidRef('附件引用不合法')
+    return { kind: 'key', key: key.replace(/^\/+/, '') }
+  }
+  if (ARTIFACT_SCHEME.test(ref)) {
+    if (!/^https?:\/\//i.test(ref) || !URL.canParse(ref)) throw invalidRef('只接受 Hark 内部引用, 相对路径或 Hark 的 https 文件地址')
+    const url = new URL(ref)
+    const self = ARTIFACT_SELF_PATH.exec(url.pathname)
+    if (self && url.searchParams.has('ref')) return unwrapSelfRef(url, self[1]!, accountId, depth)
+    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) {
+      throw invalidRef('只接受 Hark 的 https 文件地址')
+    }
+    if (!isHarkHost(url.hostname) && !isSignedStorageUrl(url)) {
+      throw invalidRef('只能下载 Hark 的文件 (hark.com 或预签名的对象存储地址)')
+    }
+    return { kind: 'url', url: url.toString() }
+  }
+  // Relative reference: "/path" lives on app.hark.com, anything else is a Hark file key.
+  const pathOnly = ref.split(/[?#]/, 1)[0] ?? ''
+  if (hasDotSegment(pathOnly)) throw invalidRef('附件引用不合法')
+  if (ref.startsWith('/')) {
+    const url = new URL(ref, HARK_FILE_ORIGIN)
+    const self = ARTIFACT_SELF_PATH.exec(url.pathname)
+    if (self && url.searchParams.has('ref')) return unwrapSelfRef(url, self[1]!, accountId, depth)
+    if (url.origin !== HARK_FILE_ORIGIN) throw invalidRef('附件引用不合法')
+    return { kind: 'url', url: url.toString() }
+  }
+  return { kind: 'key', key: ref }
+}
+
+function unwrapSelfRef(url: URL, pathAccount: string, accountId: string, depth: number): ArtifactTarget {
+  let owner = pathAccount
+  try {
+    owner = decodeURIComponent(pathAccount)
+  } catch {
+    throw invalidRef('附件引用不合法')
+  }
+  if (owner !== accountId) throw invalidRef('附件引用属于别的账号')
+  if (depth >= 2) throw invalidRef('附件引用嵌套过深')
+  return resolveArtifactRef(url.searchParams.get('ref'), accountId, depth + 1)
+}
+
+function contentDisposition(filename: string): string {
+  const clean = filename.replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 200) || 'artifact'
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_')
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`
+}
+
+function sendArtifact(res: ServerResponse, data: Record<string, unknown>): void {
+  const bytes = Buffer.from(stringValue(data['dataBase64']), 'base64')
+  const filename = stringValue(data['filename']) || 'artifact'
+  const mimeType = stringValue(data['mimeType']) || 'application/octet-stream'
+  res.writeHead(200, {
+    'Content-Type': mimeType,
+    'Content-Length': String(bytes.byteLength),
+    'Content-Disposition': contentDisposition(filename),
+    'Cache-Control': 'private, max-age=300',
+    'X-Content-Type-Options': 'nosniff'
+  })
+  res.end(bytes)
 }
 
 function sha256(value: string): Buffer {
@@ -206,6 +318,21 @@ function proxyView(view: Record<string, unknown> | null): Record<string, unknown
   return { mode, host: stringValue(view['host']), port: numberValue(view['port']) ?? null }
 }
 
+// Attachments harkIpc mapped from Hark artifacts ({kind, path, name, mimeType}); clients fetch them via /artifacts?ref=<path>
+function mediaOf(message: Record<string, unknown>): { media?: Array<Record<string, string>> } {
+  const rows = Array.isArray(message['media']) ? message['media'] : []
+  const media = rows.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const m = item as Record<string, unknown>
+    const path = stringValue(m['path'])
+    if (!path) return []
+    const name = stringValue(m['name'])
+    const mimeType = stringValue(m['mimeType'])
+    return [{ kind: stringValue(m['kind']) === 'image' ? 'image' : 'file', path, ...(name ? { name } : {}), ...(mimeType ? { mimeType } : {}) }]
+  })
+  return media.length ? { media } : {}
+}
+
 function normalizeHarkMessages(raw: unknown): Array<Record<string, unknown>> {
   const root = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const rows = Array.isArray(root['messages']) ? root['messages'] : []
@@ -221,6 +348,7 @@ function normalizeHarkMessages(raw: unknown): Array<Record<string, unknown>> {
       text: stringValue(message['content']) || stringValue(message['text']),
       createdAt: parseTime(message['createdAt']),
       ...(Array.isArray(message['toolCalls']) ? { toolCalls: message['toolCalls'] } : {}),
+      ...mediaOf(message),
       ...(message['jobStatus'] ? { jobStatus: stringValue(message['jobStatus']) } : {}),
       ...(message['error'] ? { error: stringValue(message['error']) } : {})
     }]
@@ -311,6 +439,12 @@ export class RestApi {
   private pendingSnapshot: MobileWorkspaceSnapshot | null = null
   private snapshotTimer: ReturnType<typeof setTimeout> | null = null
   private readonly unsubscribeEvents?: () => void
+  // Last relayed Hark activity per account|project and text per streaming message, so repeats are dropped
+  private readonly relayActivity = new Map<string, string>()
+  private readonly relayDelta = new Map<string, string>()
+  // account|project -> status text shown when its reply settled. Hark's sync stream can keep
+  // reporting that line as busy after the turn ended; drop it until something new happens.
+  private readonly relaySettled = new Map<string, string>()
 
   dispose(): void {
     this.unsubscribeEvents?.()
@@ -361,6 +495,85 @@ export class RestApi {
     }
     this.tokenHash = token ? sha256(token) : null
     this.unsubscribeEvents = options.subscribeEvents?.((event) => this.broadcastSse(event))
+  }
+
+  /**
+   * Relay Hark's own live events (main-process `bothub:hark:event`) onto the REST stream.
+   * The renderer only folds them into the coalesced snapshot, so REST clients never saw the
+   * per-step activity (thinking / tool calls) or the streaming reply text of a project.
+   * - `activity` -> `activity` {accountId, projectId, busy, text}
+   * - `stream`   -> `message_delta` {accountId, projectId, messageId, text (full text so far), tools, done}
+   */
+  relayHarkEvent(raw: unknown): void {
+    if (!raw || typeof raw !== 'object') return
+    const event = raw as Record<string, unknown>
+    const accountId = stringValue(event['accountId'])
+    if (!accountId) return
+    if (event['type'] === 'activity') {
+      const projectId = stringValue(event['conversationId'])
+      const busy = event['busy'] === true
+      const text = busy ? stringValue(event['activityText']).slice(0, 200) : ''
+      const settledKey = accountId + '|' + projectId
+      const stale = this.relaySettled.get(settledKey)
+      if (busy && stale !== undefined && (text === '' || text === stale)) return
+      this.relaySettled.delete(settledKey)
+      this.relayActivityState(accountId, projectId, busy, text)
+      return
+    }
+    if (event['type'] !== 'stream') return
+    const projectId = stringValue(event['sessionId'])
+    const messageId = stringValue(event['messageId'])
+    if (!projectId || !messageId || messageId === 'hark_timeout') return
+    const done = event['done'] === true
+    const text = typeof event['text'] === 'string' ? event['text'] : ''
+    const tools = Array.isArray(event['tools']) ? event['tools'] : undefined
+    const key = accountId + '|' + messageId
+    const fingerprint = JSON.stringify([text, tools ?? null, done])
+    if (this.relayDelta.get(key) === fingerprint) return
+    this.relayDelta.set(key, fingerprint)
+    if (this.relayDelta.size > 200) this.relayDelta.delete(this.relayDelta.keys().next().value!)
+    if (text || tools?.length || done) {
+      const botId = stringValue(event['conversationId'])
+      this.writeSse({
+        type: 'message_delta',
+        accountId,
+        projectId,
+        ...(botId ? { botId } : {}),
+        messageId,
+        text,
+        full: true,
+        done,
+        ...(tools?.length ? { tools } : {})
+      })
+    }
+    const settledKey = accountId + '|' + projectId
+    if (done) {
+      this.relayDelta.delete(key)
+      const shown = this.relayActivity.get(settledKey)
+      this.relaySettled.set(settledKey, shown ? shown.slice(1) : '')
+      if (this.relaySettled.size > 200) this.relaySettled.delete(this.relaySettled.keys().next().value!)
+      this.relayActivityState(accountId, projectId, false, '')
+    } else {
+      this.relaySettled.delete(settledKey)
+    }
+  }
+
+  private relayActivityState(accountId: string, projectId: string, busy: boolean, text: string): void {
+    const key = accountId + '|' + projectId
+    const state = (busy ? '1' : '0') + text
+    if (this.relayActivity.get(key) === state) return
+    // An idle report for an account we never saw busy carries nothing new
+    if (!busy && !this.relayActivity.has(key)) return
+    if (busy) this.relayActivity.set(key, state)
+    else this.relayActivity.delete(key)
+    this.writeSse({
+      type: 'activity',
+      accountId,
+      ...(projectId ? { projectId, conversationId: projectId } : {}),
+      busy,
+      ...(text ? { text } : {}),
+      at: Date.now()
+    })
   }
 
   private ssePayload(event: unknown): string {
@@ -678,8 +891,9 @@ export class RestApi {
           return
         }
         // Older pollReply results carry no done flag: treat any text as settled (previous behavior)
-        const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && text)
-        if (!done || !reply || !text) continue
+        const media = reply ? mediaOf(reply) : {}
+        const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && (text || media.media))
+        if (!done || !reply || !(text || media.media)) continue
         this.broadcastSse({
           type: 'message',
           botId: botId ?? projectId,
@@ -689,6 +903,7 @@ export class RestApi {
             accountId,
             role: 'bot',
             text,
+            ...media,
             createdAt: Date.now()
           }
         })
@@ -915,10 +1130,18 @@ export class RestApi {
         const snapshot = this.snapshot()
         this.findBot(snapshot, parts[3])
         const limit = parseLimit(url.searchParams.get('limit'))
+        const all = snapshot.messages[parts[3]] ?? []
+        // before=<消息 id>: 本地快照里那条之前的; 找不到就当没有更早的
+        const before = url.searchParams.get('before')
+        const end = before ? Math.max(0, all.findIndex((m) => (m as { id?: unknown }).id === before)) : all.length
+        const start = Math.max(0, end - limit)
+        const first = all[start] as { id?: unknown } | undefined
         sendJson(res, 200, {
           ok: true,
           botId: parts[3],
-          messages: (snapshot.messages[parts[3]] ?? []).slice(-limit)
+          messages: all.slice(start, end),
+          hasMore: start > 0,
+          nextBefore: start > 0 && typeof first?.id === 'string' ? first.id : null
         })
         return true
       }
@@ -981,6 +1204,37 @@ export class RestApi {
         return true
       }
 
+      if (parts[2] === 'accounts' && parts[3] && parts[4] === 'artifacts' && parts.length === 5 && method === 'GET') {
+        const accountId = parts[3]
+        const account = this.findAccount(this.snapshot(), accountId)
+        if (accountPlatform(account) !== 'hark') {
+          throw new ApiError(501, 'platform_not_supported', '附件下载先支持 Hark')
+        }
+        const target = resolveArtifactRef(url.searchParams.get('ref'), accountId)
+        let data: Record<string, unknown>
+        try {
+          data = (await this.harkRpc({
+            accountId,
+            op: 'downloadArtifact',
+            ...(target.kind === 'url' ? { url: target.url } : { fileId: target.key })
+          })) as Record<string, unknown>
+        } catch (error) {
+          if (error instanceof ApiError && (error.status === 404 || error.status === 410)) {
+            throw new ApiError(404, 'artifact_not_found', '附件不存在或已过期')
+          }
+          throw error
+        }
+        if (!data || typeof data['dataBase64'] !== 'string') {
+          throw new ApiError(404, 'artifact_not_found', '附件不存在或已过期')
+        }
+        // app.hark.com answers unknown paths with its SPA shell; that is not the file.
+        if (/^text\/html/i.test(stringValue(data['mimeType'])) && !/\.html?$/i.test(stringValue(data['filename']))) {
+          throw new ApiError(404, 'artifact_not_found', '附件不存在或已过期')
+        }
+        sendArtifact(res, data)
+        return true
+      }
+
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'watch' && parts.length === 5 && method === 'POST') {
         // 盯一个会话的实时动态 (思考 / 调用工具等 narration), 结果走 SSE snapshot 的 activityText;
         // 不给 projectId 时盯正在工作的那个会话
@@ -1024,10 +1278,25 @@ export class RestApi {
         if (accountPlatform(account) !== 'hark') {
           throw new ApiError(501, 'platform_not_supported', '项目消息接口先支持 Hark')
         }
-        const data = await this.harkRpc({ accountId: parts[3], op: 'conversationMessages', conversationId: parts[5] })
-        const messages = normalizeHarkMessages(data)
-        const limit = parseLimit(url.searchParams.get('limit'))
-        sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], messages: messages.slice(-limit) })
+        const rawBefore = url.searchParams.get('before')
+        const before = decodeHistoryCursor(rawBefore)
+        if (rawBefore && !before) throw new ApiError(400, 'invalid_before', 'before 不是本接口给出的 nextBefore')
+        const data = await this.harkRpc({
+          accountId: parts[3],
+          op: 'conversationMessages',
+          conversationId: parts[5],
+          ...(before?.at ? { before: before.at } : {})
+        })
+        const older = (data as Record<string, unknown> | null)?.['older']
+        const page = slicePage(normalizeHarkMessages(data), edgeOf(older), parseLimit(url.searchParams.get('limit')), before ?? undefined)
+        sendJson(res, 200, {
+          ok: true,
+          accountId: parts[3],
+          projectId: parts[5],
+          messages: page.messages,
+          hasMore: page.hasMore,
+          nextBefore: page.nextBefore
+        })
         return true
       }
 

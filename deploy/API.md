@@ -79,6 +79,29 @@ to five minutes of events after a reconnect. A `: ping` comment is sent every
 `message_delta.text` is incremental text; append it to the current message and
 reload the settled message after the matching `message` event.
 
+Hark projects add two live event kinds (relayed straight from Hark's sync stream,
+not only folded into the coalesced snapshot):
+
+- `activity`: what the agent is doing right now in one project, e.g. thinking,
+  searching or calling a tool. `busy:false` (no `text`) means the turn ended and
+  the status line should be cleared. Repeats are dropped.
+
+  ```json
+  {"type":"activity","accountId":"acc_...","projectId":"5dc4...","conversationId":"5dc4...","busy":true,"text":"Searching the web","at":1790000000000}
+  ```
+
+- `message_delta` with `projectId` and `full:true`: the streaming reply of a
+  Hark project. Here `text` is the **full text so far** (replace, do not append);
+  `tools` lists tool calls (`running` / `completed` / `errored`); `done:true` is
+  the last delta of that reply.
+
+  ```json
+  {"type":"message_delta","accountId":"acc_...","projectId":"5dc4...","messageId":"hark_...","text":"Hello wor","full":true,"done":false,"tools":[{"id":"t1","name":"web_search","status":"running"}],"seq":42}
+  ```
+
+Activity is emitted for a project while a reply sent through this API is being
+watched, and for the project named in `POST /api/v1/accounts/:accountId/watch`.
+
 ```bash
 curl -N -H "Authorization: Bearer $BOTARK_API_KEY" \
   https://your-domain.example.com/api/v1/events
@@ -194,7 +217,9 @@ Returns one bot plus its recent local messages.
 
 ### `GET /api/v1/bots/:botId/messages?limit=50`
 
-Recent messages from the synced workspace (default 50, max 200).
+Recent messages from the synced workspace (default 50, max 200). Add
+`before=<messageId>` to read the page older than that message; the response
+carries `hasMore` and `nextBefore` (the id to pass next, or `null`).
 
 ## Hark projects and messages
 
@@ -211,10 +236,31 @@ Create a Hark project.
 {"title":"Release planning"}
 ```
 
+### `POST /api/v1/accounts/:accountId/watch`
+
+Follow one Hark project's live activity (thinking / tool calls) on the event
+stream. Body: `{"projectId":"..."}`; without `projectId` the project currently
+working is watched. One project per account is watched at a time; a new call
+replaces the previous one. Activity arrives as `activity` events.
+
+```json
+{"ok":true,"accountId":"acc_...","projectId":"5dc4...","watching":true}
+```
+
 ### `GET /api/v1/accounts/:accountId/projects/:projectId/messages?limit=50`
 
 Reads the live Hark transcript for that project through the main-process Hark
 client. This works without a browser tab being open.
+
+Without `before` it returns the newest `limit` messages. The response also has
+`hasMore` and `nextBefore`: pass `nextBefore` back as `before=<cursor>` to read
+the next older page (Hark's `/messages/history`), until `hasMore` is `false`
+and `nextBefore` is `null`. The cursor is opaque; an invalid one returns 400
+`invalid_before`.
+
+```json
+{"ok":true,"accountId":"acc_1","projectId":"conv_1","messages":[...],"hasMore":true,"nextBefore":"eyJpZCI6..."}
+```
 
 ### `POST /api/v1/accounts/:accountId/projects/:projectId/messages`
 
@@ -238,6 +284,37 @@ Response:
 ```
 
 Poll the project messages endpoint to read the reply.
+
+### `GET /api/v1/accounts/:accountId/artifacts?ref=...`
+
+Download a file attached to a Hark message (`media` / `artifacts`). Hark
+accounts only (`501 platform_not_supported` otherwise). `ref` is the reference
+exactly as it appears in the message, URL-encoded:
+
+- `harkatt://<s3 key>` / `harkfile://<key>`: Hark internal references, resolved
+  through Hark's presign / `/files/download` endpoints
+- a relative key such as `outputs/report.pdf`, or a path such as `/api/files/...`
+  (resolved against `https://app.hark.com`)
+- an `https` URL on `hark.com` / `*.hark.com`, or a presigned object-storage URL
+  (`*.s3*.amazonaws.com` / `*.r2.cloudflarestorage.com` carrying
+  `X-Amz-Signature`)
+- this API's own `/api/v1/accounts/:accountId/artifacts?ref=...` URL for the
+  same account (unwrapped)
+
+Anything else (other hosts, `http:`, other schemes, `..` segments, control
+characters, more than 1024 characters) is rejected with `400 invalid_ref`
+before any request is made, so the endpoint is not a general URL proxy.
+
+On success the response is `200` with the raw bytes, the file's
+`Content-Type` (for example `image/png`), `Content-Length`,
+`Content-Disposition: inline; filename*=UTF-8''...` and
+`X-Content-Type-Options: nosniff`. A file that cannot be resolved, has expired
+or is not visible to this account returns `404 artifact_not_found`.
+
+```bash
+curl -H "Authorization: Bearer $BOTARK_API_KEY" -o chart.png \
+  "https://your-domain.example.com/api/v1/accounts/acc_hark_xxx/artifacts?ref=harkatt%3A%2F%2Fusers%2Fu1%2Fchart.png"
+```
 
 ### `POST /api/v1/bots/:botId/messages`
 
@@ -282,8 +359,9 @@ Common codes:
 
 | HTTP | Code | Meaning |
 |---|---|---|
+| 400 | `invalid_ref` | Artifact reference is missing, malformed or not a Hark file |
 | 401 | `unauthorized` | Missing/invalid bearer token |
-| 404 | `account_not_found` / `bot_not_found` | Resource does not exist |
+| 404 | `account_not_found` / `bot_not_found` / `artifact_not_found` | Resource does not exist (or the artifact expired) |
 | 501 | `platform_not_supported` | Endpoint not implemented for that platform |
 | 503 | `workspace_not_synced` | Open the Web UI once so the workspace snapshot exists |
 | 503 | `api_disabled` | The managed API-key store is unavailable |
