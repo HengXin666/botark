@@ -55,6 +55,7 @@ import {
   watchHarkStatuses
 } from './harkStatusMonitor'
 import { unwatchHarkActivity, watchHarkActivity } from './harkActivityMonitor'
+import { ensureHarkAutoProxy } from './harkProxyAuto'
 import { formatHarkWorkSummary, shortHarkDispatch } from '@shared/harkActivity'
 
 function withHarkMedia(m: HarkChatMessage): HarkChatMessage & { media?: MuseMediaPartView[]; richWidgets?: MuseRichWidgetView[] } {
@@ -158,6 +159,10 @@ async function statusFor(accountId: string): Promise<HarkAuthStatus> {
     if (!probe.unavailable) {
       unwatchHarkStatuses(accountId)
       unwatchHarkActivity(accountId)
+    } else if (hasProxy) {
+      // A dead/blocked Hark exit should self-heal even before the user can
+      // open the account or a status watcher has been established.
+      ensureHarkAutoProxy(accountId, true)
     }
     return { accountId, signedIn: false, hasProxy, ...(probe.error ? { error: probe.error } : {}) }
   }

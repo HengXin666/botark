@@ -17,6 +17,11 @@ import {
   preparedSessionForAccount,
   type HarkChatMessage
 } from './harkClient'
+import {
+  ensureHarkAutoProxy,
+  noteHarkNetworkFailure,
+  noteHarkNetworkSuccess
+} from './harkProxyAuto'
 
 export interface HarkActivityUpdate {
   conversationId: string
@@ -63,6 +68,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /** Log a failure once per distinct message; failures used to be swallowed silently. */
 function logFailure(watch: ActivityWatch, stage: string, error: unknown): void {
+  noteHarkNetworkFailure(watch.accountId, stage)
   const message = `${stage}: ${error instanceof Error ? error.message : String(error)}`
   if (message === watch.lastError) return
   watch.lastError = message
@@ -109,6 +115,7 @@ export function watchHarkActivity(
     lastError: null
   }
   watches.set(id, watch)
+  ensureHarkAutoProxy(id)
   void run(watch, listener)
 }
 
@@ -156,6 +163,7 @@ async function run(watch: ActivityWatch, listener: ActivityListener): Promise<vo
       }
       if (watch.lastError) console.info('[hark-activity]', watch.conversationId.slice(0, 8), 'sync stream connected')
       watch.lastError = null
+      noteHarkNetworkSuccess(watch.accountId)
       connected = true
       await readStream(response.body, state, watch, listener)
     } catch (error) {
@@ -247,6 +255,7 @@ async function pollFallback(
         signal: AbortSignal.any([watch.controller.signal, AbortSignal.timeout(20_000)])
       })
       if (response.ok) {
+        noteHarkNetworkSuccess(watch.accountId)
         const payload = (await response.json()) as { frames?: string[]; cursor?: string; floor?: string }
         if (Array.isArray(payload.frames)) {
           first = false

@@ -246,6 +246,11 @@ export function ProxySection({ accountId }: { accountId: string }) {
         <ShieldCheck className="size-3 shrink-0 text-status-online-ink" aria-hidden />
         <span>钥匙串加密存储 · 不可读时自动阻断直连</span>
       </p>
+      {platformId === 'hark' && (
+        <p className="mb-2 text-[11px] text-ink-muted">
+          Hark 账号会自动探活：当前出口失效或被 Cloudflare 拦截时，会从代理池自动换一个可用的 Hark 出口。
+        </p>
+      )}
       <div className="flex flex-col gap-2">
         {poolItems.length > 0 && (
           <label className="flex flex-col gap-1 text-[12px]">

@@ -2,6 +2,17 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.6.5] - 2026-12-10
+
+### Fixed
+- **Hark 出口断线自愈**: Hark 账号的代理出口现在每 90 秒自动探活；连续 2 次 Hark 同步/状态请求失败也会立即触发检查。当前节点失效或被 Cloudflare 拦截时，自动从代理池换一个真正能访问 `app.hark.com` 的空闲节点，正在进行的任务随后用新出口继续拉流，不再永久钉在死节点上.
+- **自动分配边界**: 换节点会跳过被占用、连不通或被 Hark 拦截的候选；没有可用节点时保留原出口，绝不静默改成直连.
+- **可见提示**: 账号代理面板提示 Hark 已启用自动探活与自动换出口.
+
+### Validation
+- `npm run typecheck`、`npm run build` 通过；`npm test -- --run` 78 个测试文件 / 602 项通过.
+- 隔离 Electron + Xvfb + 真实 Hark 账号：先把账号代理改成死地址 `127.0.0.1:9`，约 25 秒内自动切换到新的 Hark 池节点（`https://...by-us-fmt-5-edge-7.bringyour.com:7149`），Hark 仍显示在线；未触碰用户正在运行的客户端.
+
 ## [1.6.4] - 2026-12-10
 
 ### Fixed

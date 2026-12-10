@@ -14,6 +14,7 @@ import { applyProxyToPartition } from '../muse/accountProxy'
 import { guessMediaMimeFromName, inferMediaMime } from '../mediaMime'
 import { partitionForAccount } from '../webContentsViewManager'
 import { HarkWatchRegistry } from './watchRegistry'
+import { ensureHarkAutoProxy, noteHarkNetworkFailure, noteHarkNetworkSuccess } from './harkProxyAuto'
 import {
   parseHarkActiveActivity,
   parseHarkNarration,
@@ -1825,6 +1826,7 @@ export async function watchHarkConversationSync(
   } = {}
 ): Promise<{ reply: HarkChatMessage | null; messages: HarkChatMessage[] }> {
   const ses = await preparedSessionForAccount(accountId)
+  ensureHarkAutoProxy(accountId)
   const managerId = randomUUID()
   const timeoutMs = opts.timeoutMs ?? 90_000
   const deadline = Date.now() + timeoutMs
@@ -1917,6 +1919,7 @@ export async function watchHarkConversationSync(
           signal: ac.signal
         })) as { frames?: string[]; cursor?: string; floor?: string } | null
         if (pollRes && Array.isArray(pollRes.frames)) {
+          noteHarkNetworkSuccess(accountId)
           first = false
           if (pollRes.cursor) cursor = pollRes.cursor
           if (pollRes.floor) floor = pollRes.floor
@@ -1927,7 +1930,7 @@ export async function watchHarkConversationSync(
           }
         }
       } catch {
-        /* ignore transient poll error */
+        if (!ac.signal.aborted && !finished) noteHarkNetworkFailure(accountId, 'send poll')
       }
       if (finished || ac.signal.aborted) return
       await new Promise((r) => setTimeout(r, 1200))
@@ -1958,6 +1961,7 @@ export async function watchHarkConversationSync(
         })
 
         if (res.ok && res.body && res.headers.get('content-type')?.includes('text/event-stream')) {
+          noteHarkNetworkSuccess(accountId)
           const reader = res.body.getReader()
           const decoder = new TextDecoder()
           let buf = ''
@@ -2000,7 +2004,7 @@ export async function watchHarkConversationSync(
           }
         }
       } catch {
-        /* aborted or transient disconnect — retry below if still active */
+        if (!ac.signal.aborted && !finished) noteHarkNetworkFailure(accountId, 'send stream')
       }
       if (finished || ac.signal.aborted) return
       await new Promise((r) => setTimeout(r, 1200))

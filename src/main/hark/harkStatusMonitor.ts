@@ -10,6 +10,12 @@
 
 import { BrowserWindow, Notification } from 'electron'
 import { getConversationStatuses, listConversations } from './harkClient'
+import {
+  ensureHarkAutoProxy,
+  noteHarkNetworkFailure,
+  noteHarkNetworkSuccess,
+  stopHarkAutoProxy
+} from './harkProxyAuto'
 
 export interface HarkConversationStatusEvent {
   type: 'conversationStatus'
@@ -192,6 +198,7 @@ function setWatchInterval(accountId: string, watch: AccountWatch, intervalMs: nu
 function promoteWatch(accountId: string, touch = true): void {
   const watch = watches.get(accountId)
   if (!watch || watch.stopped) return
+  ensureHarkAutoProxy(accountId)
   if (touch) watch.lastTouchedAt = Date.now()
   watch.hot = true
   if (watch.intervalMs !== LIVE_POLL_INTERVAL_MS) {
@@ -243,6 +250,7 @@ async function pollAccount(accountId: string): Promise<void> {
       console.warn('[hark] status', 'invalid status response', accountId)
       return
     }
+    noteHarkNetworkSuccess(accountId)
     if (watch.stopped || watches.get(accountId) !== watch) return
     const previous = watch.statuses
     const wasWorking = watch.working
@@ -288,6 +296,7 @@ async function pollAccount(accountId: string): Promise<void> {
       enforceLiveLimit()
     }
   } catch (error) {
+    noteHarkNetworkFailure(accountId, 'status poll')
     console.warn('[hark] status', accountId, 'poll failed:', errorMessage(error))
   } finally {
     watch.inFlight = false
@@ -342,6 +351,7 @@ export function watchHarkStatuses(
   watches.set(id, watch)
   setWatchInterval(id, watch, watch.intervalMs)
   if (wantsLive) {
+    ensureHarkAutoProxy(id)
     void pollAccount(id)
   } else {
     // Stagger background start-up probes so dozens of accounts do not hit
@@ -373,6 +383,7 @@ export function unwatchHarkStatuses(accountId: string): void {
   watch.stopped = true
   if (watch.timer) clearInterval(watch.timer)
   watches.delete(id)
+  stopHarkAutoProxy(id)
 }
 
 /** Last observed status map, for IPC queries. */
