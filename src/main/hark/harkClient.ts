@@ -14,7 +14,13 @@ import { applyProxyToPartition } from '../muse/accountProxy'
 import { guessMediaMimeFromName, inferMediaMime } from '../mediaMime'
 import { partitionForAccount } from '../webContentsViewManager'
 import { HarkWatchRegistry } from './watchRegistry'
-import { parseHarkActiveActivity, parseHarkNarration, readHarkNarrationState } from '@shared/harkActivity'
+import {
+  parseHarkActiveActivity,
+  parseHarkNarration,
+  readHarkActiveWork,
+  readHarkNarrationState,
+  type HarkActiveWork
+} from '@shared/harkActivity'
 
 export const HARK_ORIGIN = 'https://app.hark.com'
 export const HARK_API_BASE = `${HARK_ORIGIN}/api`
@@ -690,6 +696,8 @@ export type HarkChatMessage = {
     handle?: string
     parentDispatchId?: string
     isChildAgent?: boolean
+    /** Hark's active_work entry for this dispatch, when the task is in flight. */
+    work?: HarkActiveWork
   }>
   actions?: Array<{
     kind: string
@@ -786,15 +794,6 @@ function readHarkToolHandle(raw: Record<string, unknown>): string | undefined {
   return undefined
 }
 
-function countActiveHarkWork(value: unknown): number {
-  if (!Array.isArray(value)) return 0
-  return value.filter((item) => {
-    if (!item || typeof item !== 'object') return true
-    const state = String((item as Record<string, unknown>)['state'] ?? '')
-    return !state || !TERMINAL_WORK_STATE.test(state)
-  }).length
-}
-
 /**
  * Real-time conversation state reducer (`worker-Ce4znvdx.js`).
  * Consumes `snapshot` and `patches` (`entry_add` / `message_add`, `message_update`,
@@ -819,8 +818,42 @@ export class HarkConversationSyncState {
   readonly changedMessageIds = new Set<string>()
   /** Number of tool work items in the snapshot / active_work_set patch. */
   activeWorkCount = 0
+  /** Whole Hark active_work list, keyed later onto matching tool chips. */
+  activeWork: HarkActiveWork[] = []
   /** Last request state reported by request_update (open/completed/...). */
   requestState: string | null = null
+
+  /** Attach Hark's active_work state to the tool chip that owns each dispatch. */
+  private applyActiveWorkToTools(): boolean {
+    const byDispatch = new Map(this.activeWork.map((work) => [work.dispatchId, work]))
+    let changed = false
+    for (const [id, message] of this.messages) {
+      if (!message.toolCalls?.length) continue
+      let messageChanged = false
+      const tools = message.toolCalls.map((tool) => {
+        const work = byDispatch.get(tool.dispatchId)
+        if (work) {
+          if (JSON.stringify(tool.work) !== JSON.stringify(work)) {
+            messageChanged = true
+            return { ...tool, work }
+          }
+          return tool
+        }
+        if (tool.work) {
+          messageChanged = true
+          const { work: _removed, ...rest } = tool
+          return rest
+        }
+        return tool
+      })
+      if (messageChanged) {
+        this.messages.set(id, { ...message, toolCalls: tools })
+        this.changedMessageIds.add(id)
+        changed = true
+      }
+    }
+    return changed
+  }
 
   /** Current displayable activity, preferring root narration over tool labels. */
   activityText(): string | null {
@@ -878,7 +911,10 @@ export class HarkConversationSyncState {
       this.narration = snapshotNarration?.text ?? null
       this.narrationMessageId = snapshotNarration?.messageId ?? null
       this.narrationWorking = snapshotNarration?.working ?? null
-      this.activeWorkCount = countActiveHarkWork(data['activeWork'])
+      this.activeWork = readHarkActiveWork(data['activeWork']).filter(
+        (work) => !work.state || !TERMINAL_WORK_STATE.test(work.state)
+      )
+      this.activeWorkCount = this.activeWork.length
       this.requestState = null
       this.touchedMessageId = null
 
@@ -941,6 +977,7 @@ export class HarkConversationSyncState {
           })
         }
       }
+      this.applyActiveWorkToTools()
       // A snapshot replaces the transcript (initial watch or reconnect). Send
       // every message to the live watcher so the open chat catches up even if
       // SSE dropped frames.
@@ -1154,6 +1191,7 @@ export class HarkConversationSyncState {
             })
             this.touchedMessageId = id
             this.changedMessageIds.add(id)
+            this.applyActiveWorkToTools()
             changed = true
           } else if (nextArts && nextArts !== existing.artifacts) {
             this.messages.set(id, { ...existing, artifacts: nextArts })
@@ -1191,6 +1229,7 @@ export class HarkConversationSyncState {
             })
             this.touchedMessageId = id
             this.changedMessageIds.add(id)
+            this.applyActiveWorkToTools()
             changed = true
           }
         }
@@ -1273,8 +1312,12 @@ export class HarkConversationSyncState {
         this.activeActivity = parseHarkActiveActivity(p['value'])
         changed = true
       } else if (op === 'active_work_set') {
-        this.activeWorkCount = countActiveHarkWork(p['value'])
+        this.activeWork = readHarkActiveWork(p['value']).filter(
+          (work) => !work.state || !TERMINAL_WORK_STATE.test(work.state)
+        )
+        this.activeWorkCount = this.activeWork.length
         if (this.activeWorkCount > 0) this.requestState = null
+        this.applyActiveWorkToTools()
         changed = true
       } else if (op === 'request_update') {
         const value = (p['value'] ?? {}) as Record<string, unknown>
@@ -1283,7 +1326,9 @@ export class HarkConversationSyncState {
           this.requestState = state
           if (TERMINAL_WORK_STATE.test(state)) {
             this.narrationWorking = false
+            this.activeWork = []
             this.activeWorkCount = 0
+            this.applyActiveWorkToTools()
           }
           changed = true
         }

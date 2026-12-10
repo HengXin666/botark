@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { parseHarkActiveActivity, parseHarkNarration, readHarkNarrationState } from './harkActivity'
+import {
+  formatHarkWorkSummary,
+  parseHarkActiveActivity,
+  parseHarkNarration,
+  readHarkActiveWork,
+  readHarkNarrationState
+} from './harkActivity'
 
 describe('Hark activity normalization', () => {
   it('reads the object narration emitted by a live Hark snapshot', () => {
@@ -49,5 +55,29 @@ describe('Hark activity normalization', () => {
     expect(parseHarkActiveActivity([])).toBeNull()
     expect(parseHarkActiveActivity([{ label: '检查服务连接状态。' }])).toBe('检查服务连接状态。')
     expect(parseHarkActiveActivity({ type: 'shell' })).toBe('shell')
+  })
+
+  it('reads one active_work entry per running dispatch', () => {
+    expect(
+      readHarkActiveWork([
+        { dispatchId: 'd1', messageId: 'm1', domain: 'helpers', state: 'working', lastEventAt: 1796909058554 },
+        { dispatch_id: 'd2', message_id: 'm2', state: 'waiting', last_event_at_ms: 1796909118554 }
+      ])
+    ).toEqual([
+      { dispatchId: 'd1', messageId: 'm1', domain: 'helpers', state: 'working', lastEventAt: 1796909058554 },
+      { dispatchId: 'd2', messageId: 'm2', state: 'waiting', lastEventAt: 1796909118554 }
+    ])
+  })
+
+  it('formats a distinct work line without repeating the chip title', () => {
+    const line = formatHarkWorkSummary({
+      dispatchId: 'd1',
+      domain: 'helpers',
+      state: 'working',
+      lastEventAt: 1796909058554
+    })
+    expect(line).toContain('最近活动')
+    expect(line).not.toContain('运行中')
+    expect(formatHarkWorkSummary({ dispatchId: 'd2', state: 'waiting' })).toBe('等待你处理')
   })
 })

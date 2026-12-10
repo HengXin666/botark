@@ -46,6 +46,95 @@ function appendLineArgs(text: string, rawArgs: unknown): string {
   return parts.length > 0 ? (text + ' ' + parts.join(', ')).slice(0, 200) : text
 }
 
+/** One in-flight task from Hark's active_work list. Hark sends no step text per task. */
+export interface HarkActiveWork {
+  dispatchId: string
+  messageId?: string
+  domain?: string
+  state?: string
+  lastEventAt?: number
+  expiresAt?: number
+  answersPerson?: boolean
+}
+
+function readNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value)
+  return undefined
+}
+
+/** Read a whole active_work list (Hark replaces the list on every change). */
+export function readHarkActiveWork(value: unknown): HarkActiveWork[] {
+  if (!Array.isArray(value)) return []
+  const out: HarkActiveWork[] = []
+  for (const raw of value) {
+    const record = asRecord(raw)
+    if (!record) continue
+    const dispatchId = firstString(record, ['dispatchId', 'dispatch_id'])
+    if (!dispatchId) continue
+    const messageId = firstString(record, ['messageId', 'message_id'])
+    const domain = firstString(record, ['domain'])
+    const state = firstString(record, ['state'])
+    const lastEventAt = readNumber(
+      record['lastEventAt'] ?? record['last_event_at'] ?? record['lastEventAtMs'] ?? record['last_event_at_ms']
+    )
+    const expiresAt = readNumber(
+      record['expiresAt'] ?? record['expires_at'] ?? record['expiresAtMs'] ?? record['expires_at_ms']
+    )
+    out.push({
+      dispatchId,
+      ...(messageId ? { messageId } : {}),
+      ...(domain ? { domain } : {}),
+      ...(state ? { state } : {}),
+      ...(lastEventAt !== undefined ? { lastEventAt } : {}),
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+      ...(record['answersPerson'] === true ? { answersPerson: true } : {})
+    })
+  }
+  return out
+}
+
+const HARK_DOMAIN_LABELS: Record<string, string> = {
+  helpers: '子 Agent',
+  shell: '命令',
+  web: '网页',
+  files: '文件',
+  calendar: '日历',
+  email: '邮件',
+  messages: '消息',
+  memory: '记忆',
+  scheduled_tasks: '定时任务',
+  apps: '应用'
+}
+
+/** Stable short suffix used to tell sibling subagent chips apart. */
+export function shortHarkDispatch(dispatchId: string): string {
+  const bare = dispatchId.replace(/^tu_/i, '')
+  return bare.slice(-6) || dispatchId.slice(-6) || dispatchId
+}
+
+/** Human-readable per-task status line. active_work has no step detail by design. */
+export function formatHarkWorkSummary(work: HarkActiveWork): string {
+  const state =
+    work.state === 'waiting'
+      ? '等待你处理'
+      : work.state === 'started'
+        ? '已派发'
+        : work.state === 'completed' || work.state === 'done'
+          ? '已完成'
+          : ''
+  const time =
+    typeof work.lastEventAt === 'number' && Number.isFinite(work.lastEventAt)
+      ? new Date(work.lastEventAt).toLocaleTimeString('zh-CN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        })
+      : ''
+  const domain = work.domain && work.domain !== 'helpers' ? HARK_DOMAIN_LABELS[work.domain] ?? work.domain : ''
+  return [domain, state, time ? '最近活动 ' + time : ''].filter(Boolean).join(' · ') || '运行中'
+}
+
 export interface HarkNarrationState {
   /** null means this patch is status-only and carries no new line. */
   text: string | null

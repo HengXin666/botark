@@ -2,6 +2,17 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.6.4] - 2026-12-10
+
+### Fixed
+- **每个子 Agent 工具条独立显示**: Hark 的 `active_work` 现在按 `dispatchId` 映射到对应的 `run_subagent` 工具条。同一条消息里的多个子 Agent 不再共用底部一条进度：每个芯片都有自己的 `子 Agent <短 ID>`、独立状态/最近活动时间，或者该任务最后一条 narration.
+- **空白芯片**: 多工具消息里原本没有 narration 的芯片不再留空；`active_work` 只提供任务级状态时显示该任务自己的最近活动时间，能和其他并行任务区分开.
+- **状态清理**: `active_work` 移除某个 dispatch 或会话进入终态时，同步清掉对应芯片的进行中状态.
+
+### Validation
+- `npm run typecheck`、`npm run build` 通过；`npm test -- --run` 77 个测试文件 / 597 项通过.
+- 隔离 Electron + Xvfb（真实 Hark 账号 oa1 会话）: 同一条消息的 3 个运行中 `run_subagent` 芯片分别显示 `子 Agent UUOCJX · 最近活动 21:32`、`子 Agent VMGXWA · 最近活动 21:34`、`子 Agent PLVZBW · Reading project guidelines`，不再有空白芯片.
+
 ## [1.6.3] - 2026-12-10
 
 ### Fixed

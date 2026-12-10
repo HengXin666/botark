@@ -7,6 +7,7 @@ import { createId } from '@shared/id'
 import { createSeed } from '@/data/seed'
 import type { AccountDraft, Bot, BotAccount, BotGroup, ChatMessage, ChatReplyTarget, NewBotInput } from '@/types'
 import { parseHarkConversations, parseHarkStatuses, type HarkProjectSummary } from '@shared/harkProjects'
+import { formatHarkWorkSummary, shortHarkDispatch, type HarkActiveWork } from '@shared/harkActivity'
 import { clearNoReplyFlag, createSafeStorage, sanitizePersisted, SEND_HARD_TIMEOUT_MS, SendTimeoutError, toPersistedMessages, withTimeout, deliveryAfterError, createInFlightSet, hasLostAttachments, ATTACHMENTS_LOST_TEXT } from './delivery'
 
 let warnedStorage = false
@@ -418,6 +419,8 @@ type HarkSnapshotRow = {
     result?: string
     detail?: string
     handle?: string
+    isChildAgent?: boolean
+    work?: HarkActiveWork
   }>
   actions?: Array<{ kind: string; connector?: string; label: string }>
   media?: ChatMessage['media']
@@ -465,28 +468,33 @@ function harkRowsToMessages(
       const singleTool = (m.toolCalls?.length ?? 0) === 1
       const tools: ChatMessage['tools'] =
         m.toolCalls && m.toolCalls.length > 0
-          ? m.toolCalls.map((tc) => ({
-              id: tc.dispatchId,
-              name: tc.name,
-              status: /^(failed|errored|error)$/i.test(tc.status)
-                ? ('errored' as const)
-                : /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status)
-                  ? ('running' as const)
-                  : ('completed' as const),
-              // Bind narration to the chip that owns it; a multi-tool message
-              // keeps its narration only when each tool has its own detail.
-              summary:
-                tc.detail ||
-                (tc.handle &&
-                messageNarration?.toLowerCase().startsWith(tc.handle.toLowerCase() + ':')
-                  ? messageNarration
-                  : singleTool
+          ? m.toolCalls.map((tc) => {
+              const subagent = /^run_subagent$/i.test(tc.name) || tc.isChildAgent === true
+              return {
+                id: tc.dispatchId,
+                name: tc.name,
+                ...(subagent ? { toolType: '子 Agent ' + shortHarkDispatch(tc.dispatchId) } : {}),
+                status: /^(failed|errored|error)$/i.test(tc.status)
+                  ? ('errored' as const)
+                  : /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status)
+                    ? ('running' as const)
+                    : ('completed' as const),
+                // Bind narration to the chip that owns it; a multi-tool message
+                // keeps its narration only when each tool has its own detail.
+                summary:
+                  tc.detail ||
+                  (tc.handle &&
+                  messageNarration?.toLowerCase().startsWith(tc.handle.toLowerCase() + ':')
                     ? messageNarration
-                    : undefined) ||
-                tc.url ||
-                tc.result ||
-                undefined
-            }))
+                    : singleTool
+                      ? messageNarration
+                      : undefined) ||
+                  (tc.work ? formatHarkWorkSummary(tc.work) : undefined) ||
+                  tc.url ||
+                  tc.result ||
+                  undefined
+              }
+            })
           : messageNarration || m.thought
             ? [
                 {

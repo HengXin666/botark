@@ -207,6 +207,55 @@ describe('HarkConversationSyncState working status', () => {
     expect(state.touchedMessages().map((m) => m.id).sort()).toEqual(['m1', 'm2'])
   })
 
+  it('attaches active_work entries to the matching tool chips', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        shape: 'records',
+        data: {
+          messages: {
+            m1: {
+              id: 'm1',
+              role: 'assistant',
+              toolCalls: [
+                { dispatchId: 'd1', toolName: 'run_subagent', status: 'running' },
+                { dispatchId: 'd2', toolName: 'run_subagent', status: 'running' }
+              ]
+            }
+          },
+          activeWork: [
+            { dispatchId: 'd1', messageId: 'm1', domain: 'helpers', state: 'working', lastEventAt: 1796909058554 },
+            { dispatchId: 'd2', messageId: 'm1', domain: 'helpers', state: 'waiting', lastEventAt: 1796909118554 }
+          ]
+        }
+      })
+    )
+    const tools = state.messages.get('m1')?.toolCalls ?? []
+    expect(state.activeWork).toHaveLength(2)
+    expect(tools[0]?.work).toMatchObject({ dispatchId: 'd1', state: 'working', domain: 'helpers' })
+    expect(tools[1]?.work).toMatchObject({ dispatchId: 'd2', state: 'waiting' })
+    expect(state.changedMessageIds.has('m1')).toBe(true)
+  })
+
+  it('clears work chips when active_work drops a dispatch', () => {
+    const state = new HarkConversationSyncState()
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        shape: 'records',
+        data: {
+          messages: { m1: { id: 'm1', role: 'assistant', toolCalls: [{ dispatchId: 'd1', toolName: 'run_subagent', status: 'running' }] } },
+          activeWork: [{ dispatchId: 'd1', messageId: 'm1', domain: 'helpers', state: 'working' }]
+        }
+      })
+    )
+    expect(state.messages.get('m1')?.toolCalls?.[0]?.work).toBeTruthy()
+    state.applyFrame(JSON.stringify({ type: 'patches', data: [{ op: 'active_work_set', value: [] }] }))
+    expect(state.activeWork).toEqual([])
+    expect(state.messages.get('m1')?.toolCalls?.[0]?.work).toBeUndefined()
+  })
+
   it('tracks per-tool progress from tool_add', () => {
     const state = new HarkConversationSyncState()
     state.applyFrame(

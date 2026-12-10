@@ -55,6 +55,7 @@ import {
   watchHarkStatuses
 } from './harkStatusMonitor'
 import { unwatchHarkActivity, watchHarkActivity } from './harkActivityMonitor'
+import { formatHarkWorkSummary, shortHarkDispatch } from '@shared/harkActivity'
 
 function withHarkMedia(m: HarkChatMessage): HarkChatMessage & { media?: MuseMediaPartView[]; richWidgets?: MuseRichWidgetView[] } {
   return {
@@ -68,28 +69,33 @@ function mapHarkTools(msg: HarkChatMessage): MuseToolCallView[] | undefined {
   if (!msg.toolCalls || msg.toolCalls.length === 0) return undefined
   const messageNarration = msg.narration?.trim() || msg.lastNarration?.trim()
   const singleTool = msg.toolCalls.length === 1
-  return msg.toolCalls.map((tc) => ({
-    id: tc.dispatchId,
-    name: tc.name,
-    status:
-      /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status)
-        ? 'running'
-        : /^(failed|errored|error)$/i.test(tc.status)
-          ? 'errored'
-          : 'completed',
-    // Hark tags narration with the assistant message that owns the running
-    // subagent; a single-tool message can safely bind it to that chip.
-    summary:
-      tc.detail ||
-      (tc.handle && messageNarration?.toLowerCase().startsWith(tc.handle.toLowerCase() + ':')
-        ? messageNarration
-        : singleTool
+  return msg.toolCalls.map((tc) => {
+    const subagent = /^run_subagent$/i.test(tc.name) || tc.isChildAgent === true
+    return {
+      id: tc.dispatchId,
+      name: tc.name,
+      ...(subagent ? { toolType: '子 Agent ' + shortHarkDispatch(tc.dispatchId) } : {}),
+      status:
+        /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status)
+          ? 'running'
+          : /^(failed|errored|error)$/i.test(tc.status)
+            ? 'errored'
+            : 'completed',
+      // Hark tags narration with the assistant message that owns the running
+      // subagent; a single-tool message can safely bind it to that chip.
+      summary:
+        tc.detail ||
+        (tc.handle && messageNarration?.toLowerCase().startsWith(tc.handle.toLowerCase() + ':')
           ? messageNarration
-          : undefined) ||
-      tc.url ||
-      tc.command ||
-      tc.result
-  }))
+          : singleTool
+            ? messageNarration
+            : undefined) ||
+        (tc.work ? formatHarkWorkSummary(tc.work) : undefined) ||
+        tc.url ||
+        tc.command ||
+        tc.result
+    }
+  })
 }
 
 function mapHarkMedia(msg: HarkChatMessage): MuseMediaPartView[] | undefined {
