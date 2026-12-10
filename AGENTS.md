@@ -3,5 +3,5 @@
 - BotArk 的 Bot 列表与聊天头显示 "[项目名] Bot 名", 项目名取该 Bot 当前 Hark 会话的项目标题 (activeSessionTitle), 不是侧栏分组名
 - 禁止使用良心云节点（`*.lxyun.xyz`、`*.7770006.xyz`、`*.7770008.xyz`、`*.777078.xyz` 及 `203.10.97.121`/`62.164.143.251`/`62.164.143.252`），其并发连接限制会影响整网
 - Linux Wayland 悬浮任务窗用 KWin 脚本设置 `keepAbove` 并通过系统托盘常驻，不依赖 X11/wmctrl
-- 每次新增功能或修复发版必须同步提升 `package.json`、`package-lock.json` 和 `CHANGELOG.md` 的版本号
+- 修复/功能通过验证后自动走完发版闭环：同步提升 `package.json`、`package-lock.json`、`CHANGELOG.md` 版本号，commit 并 push，创建并推送 `v<version>` 标签并发布 GitHub Release，无需等待用户提醒
 - 本地 GUI 验证必须用 `xvfb-run` 隔离显示, 并显式清空 `WAYLAND_DISPLAY`、设 `XDG_SESSION_TYPE=x11`、`ELECTRON_OZONE_PLATFORM_HINT=x11`, 确保测试窗口只存在于虚拟显示, 禁止在用户当前桌面弹出任何窗口
