@@ -21,6 +21,7 @@ const CHECK_INTERVAL_MS = 90_000
 const FAILURE_WINDOW_MS = 60_000
 const FAILURE_THRESHOLD = 2
 const RETRY_COOLDOWN_MS = 60_000
+const MAX_CONCURRENT_ROTATIONS = 2
 
 interface AutoState {
   timer?: ReturnType<typeof setInterval>
@@ -31,6 +32,7 @@ interface AutoState {
 }
 
 const states = new Map<string, AutoState>()
+let rotatingCount = 0
 
 function log(message: string, error?: unknown): void {
   if (error === undefined) console.info('[hark-proxy]', message)
@@ -73,7 +75,8 @@ export function stopAllHarkAutoProxy(): void {
 export function noteHarkNetworkFailure(accountId: string, stage: string): void {
   const id = accountId.trim()
   if (!id) return
-  ensureHarkAutoProxy(id)
+  // Only accounts with a live watcher (or an active send) self-heal. A global
+  // Hark outage must not fan out into one pool scan per signed-in account.
   const state = states.get(id)
   if (!state) return
   const now = Date.now()
@@ -115,9 +118,11 @@ async function checkHarkProxy(accountId: string, reason: string): Promise<void> 
 async function rotateHarkProxy(accountId: string, reason: string): Promise<void> {
   const state = states.get(accountId)
   if (!state || state.rotating) return
+  if (rotatingCount >= MAX_CONCURRENT_ROTATIONS) return
   const now = Date.now()
   if (now - state.lastAttemptAt < RETRY_COOLDOWN_MS) return
   state.rotating = true
+  rotatingCount += 1
   state.lastAttemptAt = now
   try {
     const proxy = await harkProxyDeps()
@@ -140,6 +145,7 @@ async function rotateHarkProxy(accountId: string, reason: string): Promise<void>
     log('rotate failed for ' + accountId.slice(0, 14), error)
   } finally {
     state.rotating = false
+    rotatingCount = Math.max(0, rotatingCount - 1)
   }
 }
 

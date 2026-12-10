@@ -44,6 +44,7 @@ afterEach(() => {
 
 describe('Hark proxy self-healing', () => {
   it('swaps after two consecutive network failures', async () => {
+    ensureHarkAutoProxy('acc-hark')
     noteHarkNetworkFailure('acc-hark', 'send stream')
     noteHarkNetworkFailure('acc-hark', 'send stream')
     await flush()
@@ -67,6 +68,7 @@ describe('Hark proxy self-healing', () => {
 
   it('keeps the old proxy when no free Hark node exists', async () => {
     hoisted.assignOneUnusedProxy.mockResolvedValue({ assigned: false, probed: 2, removed: 0, blocked: 2 })
+    ensureHarkAutoProxy('acc-blocked')
     noteHarkNetworkFailure('acc-blocked', 'status poll')
     noteHarkNetworkFailure('acc-blocked', 'status poll')
     await flush()
@@ -75,6 +77,7 @@ describe('Hark proxy self-healing', () => {
   })
 
   it('resets the failure counter after a success', async () => {
+    ensureHarkAutoProxy('acc-reset')
     noteHarkNetworkFailure('acc-reset', 'stream')
     noteHarkNetworkSuccess('acc-reset')
     noteHarkNetworkFailure('acc-reset', 'stream')
