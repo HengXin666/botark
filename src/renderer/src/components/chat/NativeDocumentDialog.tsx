@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/Button'
 import { MarkdownText } from './MarkdownText'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
+import { useZoomPan } from '@/hooks/useZoomPan'
+import { ZoomPanStage } from '@/components/ui/ZoomPanStage'
 import { t } from '@/lib/i18n'
 
 export interface NativeDocumentTarget {
@@ -286,44 +288,50 @@ function useBase64BlobUrl(rawBase64: string | undefined, mime: string, enabled: 
   return url
 }
 
-function ZoomableImagePreview({ src, alt, maxHeightClass }: { src: string; alt: string; maxHeightClass: string }) {
-  const [zoom, setZoom] = useState<number>(1)
+function ZoomableImagePreview({ src, alt, heightClass }: { src: string; alt: string; heightClass: string }) {
+  const controller = useZoomPan({ src, wheel: 'modifier', minScale: 1, maxScale: 8, doubleClickScale: 2.5 })
   return (
-    <div className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4 shadow-soft">
-      <div className="flex items-center justify-end gap-1 text-[11px] text-ink-secondary">
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-          className="inline-flex items-center gap-0.5 rounded-md bg-hover px-2 py-1 hover:bg-active hover:text-ink"
-          title="缩小"
-        >
-          <ZoomOut className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoom(1)}
-          className="rounded-md bg-hover px-2 py-1 tabular-nums hover:bg-active hover:text-ink"
-          title="重置缩放"
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
-          className="inline-flex items-center gap-0.5 rounded-md bg-hover px-2 py-1 hover:bg-active hover:text-ink"
-          title="放大"
-        >
-          <ZoomIn className="size-3.5" />
-        </button>
+    <div className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-3 shadow-soft">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-ink-secondary">
+        <span className="min-w-0 truncate text-ink-muted" title={alt}>
+          {alt}
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => controller.zoomOut()}
+            disabled={!controller.canZoomOut}
+            className="inline-flex items-center gap-0.5 rounded-md bg-hover px-2 py-1 hover:bg-active hover:text-ink disabled:opacity-35"
+            title="缩小"
+          >
+            <ZoomOut className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => controller.reset()}
+            className="rounded-md bg-hover px-2 py-1 tabular-nums hover:bg-active hover:text-ink"
+            title="重置缩放"
+          >
+            {controller.percent}%
+          </button>
+          <button
+            type="button"
+            onClick={() => controller.zoomIn()}
+            disabled={!controller.canZoomIn}
+            className="inline-flex items-center gap-0.5 rounded-md bg-hover px-2 py-1 hover:bg-active hover:text-ink disabled:opacity-35"
+            title="放大"
+          >
+            <ZoomIn className="size-3.5" />
+          </button>
+        </div>
       </div>
-      <div className="flex justify-center overflow-auto rounded-xl bg-sunken/50 p-3">
-        <img
-          src={src}
-          alt={alt}
-          style={zoom !== 1 ? { transform: `scale(${zoom})`, transformOrigin: 'top center' } : undefined}
-          className={cn(maxHeightClass, 'max-w-full rounded-lg object-contain transition-transform duration-150')}
-        />
-      </div>
+      <ZoomPanStage
+        src={src}
+        alt={alt}
+        controller={controller}
+        className={cn(heightClass, 'rounded-xl bg-sunken/50')}
+      />
+      <p className="text-[11px] text-ink-muted">Ctrl/⌘ + 滚轮缩放 · 拖拽移动 · 双击放大/还原</p>
     </div>
   )
 }
@@ -470,7 +478,7 @@ export function DocumentCanvasPane({
           <ZoomableImagePreview
             src={`data:${mime.startsWith('image/') ? mime : 'image/png'};base64,${rawBase64}`}
             alt={target.title}
-            maxHeightClass="max-h-[70vh]"
+            heightClass="h-[min(70vh,640px)]"
           />
         ) : isVideo && binaryBlobUrl ? (
           <div className="flex justify-center rounded-2xl border border-line bg-surface p-4 shadow-soft">
@@ -645,7 +653,7 @@ export function NativeDocumentDialog({
         <ZoomableImagePreview
           src={`data:${mime.startsWith('image/') ? mime : 'image/png'};base64,${rawBase64}`}
           alt={target.title}
-          maxHeightClass="max-h-[58vh]"
+          heightClass="h-[min(58vh,560px)]"
         />
       ) : isVideo && binaryBlobUrl ? (
         <div className="flex justify-center rounded-xl bg-sunken p-4">

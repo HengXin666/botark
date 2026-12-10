@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, Clock3, Copy, CornerDownRight, Download, ExternalLink, FileText, Film, Image as ImageIcon, KeyRound, Loader2, Maximize2, Music, RotateCw, Wrench, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AlertCircle, Check, Clock3, Copy, CornerDownRight, Download, ExternalLink, FileText, Film, Image as ImageIcon, KeyRound, Loader2, Maximize2, Music, RotateCw, Wrench, ZoomIn } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { formatBytes, formatClock } from '@/lib/format'
 import { useBotStore } from '@/store/botStore'
@@ -8,6 +8,7 @@ import { getBridge } from '@/lib/bridge'
 import { ConnectorIcon } from '@/components/ui/ConnectorIcon'
 import { MarkdownText } from './MarkdownText'
 import { NativeDocumentDialog, type NativeDocumentTarget } from './NativeDocumentDialog'
+import { ImageZoomViewer } from '@/components/ui/ImageZoomViewer'
 import { t } from '@/lib/i18n'
 
 interface MessageBubbleProps {
@@ -374,19 +375,7 @@ function ImageLightbox({
   filename: string
   onClose: () => void
 }) {
-  const [zoom, setZoom] = useState(1)
   const [copiedImg, setCopiedImg] = useState(false)
-
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-      if (e.key === '+' || e.key === '=') setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))
-      if (e.key === '-') setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))
-      if (e.key === '0') setZoom(1)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
 
   const copyImageToClipboard = async () => {
     try {
@@ -418,43 +407,13 @@ function ImageLightbox({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/82 p-6 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label={alt}
-      onClick={onClose}
-    >
-      <div
-        className="mb-3 flex w-full max-w-4xl items-center justify-between gap-3 text-white"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="truncate text-[13px] font-medium text-white/90">{filename}</span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-            title="缩小 (-)"
-            className="grid size-8 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25"
-          >
-            <ZoomOut className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom(1)}
-            title="重置缩放 (0)"
-            className="rounded-full bg-white/15 px-2.5 py-1 text-[11.5px] font-medium tabular-nums text-white hover:bg-white/25"
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
-            title="放大 (+)"
-            className="grid size-8 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25"
-          >
-            <ZoomIn className="size-3.5" />
-          </button>
+    <ImageZoomViewer
+      src={src}
+      alt={alt}
+      filename={filename}
+      onClose={onClose}
+      actions={
+        <>
           <button
             type="button"
             onClick={() => void copyImageToClipboard()}
@@ -470,25 +429,9 @@ function ImageLightbox({
           >
             <Download className="size-3.5" /> 保存图片
           </button>
-          <button
-            type="button"
-            aria-label="关闭预览"
-            onClick={onClose}
-            className="grid size-8 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-      </div>
-      <div className="flex max-h-[82vh] max-w-[92vw] items-center justify-center overflow-auto" onClick={(e) => e.stopPropagation()}>
-        <img
-          src={src}
-          alt={alt}
-          style={zoom !== 1 ? { transform: `scale(${zoom})`, transformOrigin: 'center center' } : undefined}
-          className="max-h-[80vh] max-w-[88vw] rounded-xl object-contain shadow-2xl transition-transform duration-150"
-        />
-      </div>
-    </div>
+        </>
+      }
+    />
   )
 }
 

@@ -1,7 +1,8 @@
 import { type ReactNode, memo, useEffect, useRef, useState } from 'react'
-import { Check, Copy, Download, Image as ImageIcon, X, ZoomIn } from 'lucide-react'
+import { Check, Copy, Download, Image as ImageIcon, ZoomIn } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { t } from '@/lib/i18n'
+import { ImageZoomViewer } from '@/components/ui/ImageZoomViewer'
 
 /**
  * Full-featured native Markdown renderer for Muse / Grok Bot replies & reports:
@@ -130,43 +131,22 @@ function InlineMarkdownImage({ src, alt }: { src: string; alt: string }) {
           </button>
         </span>
       </span>
-      {zoomed && (
-        <span
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-6 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setZoomed(false)}
-        >
-          <span
-            className="mb-3 flex w-full max-w-4xl items-center justify-between gap-3 text-white"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span className="truncate text-[13px] font-medium text-white/90">{filename}</span>
-            <span className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={saveImage}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-white/25"
-              >
-                <Download className="size-3.5" /> 保存图片
-              </button>
-              <button
-                type="button"
-                aria-label="关闭预览"
-                onClick={() => setZoomed(false)}
-                className="grid size-8 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25"
-              >
-                <X className="size-4" />
-              </button>
-            </span>
-          </span>
-          {displaySrc && <img
-            src={displaySrc}
-            alt={alt}
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[82vh] max-w-[90vw] rounded-xl object-contain shadow-2xl"
-          />}
-        </span>
+      {zoomed && displaySrc && (
+        <ImageZoomViewer
+          src={displaySrc}
+          alt={alt}
+          filename={filename}
+          onClose={() => setZoomed(false)}
+          actions={
+            <button
+              type="button"
+              onClick={saveImage}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-white/25"
+            >
+              <Download className="size-3.5" /> 保存图片
+            </button>
+          }
+        />
       )}
     </>
   )

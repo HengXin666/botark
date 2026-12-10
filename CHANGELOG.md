@@ -2,6 +2,20 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.6.3] - 2026-12-10
+
+### Fixed
+- **图片放大后无法拖拽、看不到边界**: 重写图片查看器的缩放/平移模型. 放大后按住图片即可拖拽, 平移范围按舞台与图片实际尺寸钳制, 四边和四角都能拖到; 不再依赖 `transform: scale()` 的居中裁切和不可控滚动区域.
+- **缩放锚点**: 滚轮以鼠标位置为锚点缩放; 双击在 250% 与适应窗口之间切换; 缩放范围 100%–800%, 按钮、`+`/`-`/`0`、方向键与触控双指均可操作.
+
+### Changed
+- **图片预览统一**: 聊天图片灯箱、Markdown 内联图片、文档侧栏图片预览共用新的 `useZoomPan` + `ZoomPanStage` + `ImageZoomViewer`, 不再各自维护一套有缺陷的缩放逻辑.
+
+### Validation
+- `npm run typecheck` 通过; `npm test` 77 个测试文件 / 593 项通过.
+- Playwright 真实浏览器: 244% 下从中心拖到右下/左上, 图片边缘与舞台边缘逐像素对齐; 滚轮、双击、键盘、重置、Esc 均实测通过, 截图核对四角文字.
+- 隔离 Electron + Xvfb: 独立 `BOTARK_DATA_DIR`, 244% 下拖拽到右下边界 `EDGE_MATCH true`, 未触碰用户运行中的 1.6.2 AppImage 实例.
+
 ## [1.6.2] - 2026-12-09
 
 ### Fixed
