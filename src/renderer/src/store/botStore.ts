@@ -1017,7 +1017,7 @@ export const useBotStore = create<BotHubState>()(
         const { museIds, harkIds } = poolAccountIds(accounts)
         void bridge.muse.assignProxyPool(museIds, harkIds).catch(() => undefined)
       }
-      for (const id of ids) if (accounts[id]?.status === 'offline') void get().connectAccount(id)
+      if (!input.skipConnect) for (const id of ids) if (accounts[id]?.status === 'offline') void get().connectAccount(id)
       return bot.id
     },
 

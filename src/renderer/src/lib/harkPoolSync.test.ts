@@ -71,7 +71,9 @@ describe('syncHarkPool', () => {
 
   it('imports new accounts into Workspace and never moves an existing bot', async () => {
     const result = await syncHarkPool()
-    expect(result).toMatchObject({ added: 1, moved: 0, kept: 0, existing: 1, refreshed: 1, failed: 0 })
+    expect(result).toMatchObject({ added: 1, moved: 0, kept: 0, existing: 1, refreshed: 0, failed: 0 })
+    expect(importMock).toHaveBeenCalledTimes(1)
+    expect(importMock).toHaveBeenCalledWith({ accountId: 'acc_hark_new_example_com', rawInput: 't2', skipProbe: true })
     const state = useBotStore.getState()
     expect(state.bots.find((bot) => bot.id === 'bot_existing')?.groupId).toBe('grp_pro2')
     const added = state.bots.find((bot) => bot.id !== 'bot_existing')
@@ -86,6 +88,6 @@ describe('syncHarkPool', () => {
 
   it('surfaces a gateway failure instead of pretending success', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) } as Response)))
-    await expect(syncHarkPool()).rejects.toThrow('Hark 网关返回 503 / 503')
+    await expect(syncHarkPool()).rejects.toThrow('Hark 网关返回 503')
   })
 })

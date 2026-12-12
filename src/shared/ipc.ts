@@ -1006,6 +1006,7 @@ export interface HarkOpenLoginRequest {
 export interface HarkImportCredentialsRequest {
   accountId: string
   rawInput: string
+  skipProbe?: boolean
 }
 
 export interface HarkRemoteImportRequest {

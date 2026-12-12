@@ -15,7 +15,7 @@ export function HarkPoolImport() {
     try {
       const result = await syncHarkPool((text) => setDone(text))
       setDone(
-        `同步完成: 新增 ${result.added}, 重注入 ${result.refreshed}, 已存在 ${result.existing}, 失败 ${result.failed}`
+        `同步完成: 新增 ${result.added}, 已存在 ${result.existing}, 失败 ${result.failed}`
       )
       if (result.failed > 0) setError(`${result.failed} 个账号同步失败, 看网关日志`)
     } catch (cause) {

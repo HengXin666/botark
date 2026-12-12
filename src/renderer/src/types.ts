@@ -288,4 +288,5 @@ export interface NewBotInput {
   accounts: AccountDraft[]
   /** Batch import: add without selecting the bot or closing the add-bot dialog. */
   background?: boolean
+  skipConnect?: boolean
 }

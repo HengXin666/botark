@@ -2,6 +2,17 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.7.1] - 2026-12-12
+
+### Fixed
+- **Hark 号池同步慢**: 同步只导入本地不存在的账号，不再为已有的四百多个号逐个重写 cookie 并做在线会话探测；同时移除同步路径里没有使用的 /api/quota 全量请求，新号按小批量并行导入.
+- **注册完成不自动导入**: BotArk 打开时会读取网关的注册作业状态，作业结束后只同步本次新增账号；同一作业只处理一次，应用晚于作业打开时也能补同步.
+- **批量导入触发连接探测**: 批量导入不再为每个新号触发连接和状态探测，写完 cookie 后直接标记为可用，首次实际使用再走正常会话校验.
+
+### Validation
+- npm run typecheck、npm run build、npm test 通过；82 个测试文件 / 615 项测试通过.
+- 隔离 Electron + Xvfb + 独立 BOTARK_DATA_DIR: 空工作区导入 452 个 Hark 账号，约 15 秒内生成 452 个账号分区，未触碰正在运行的 BotArk 实例.
+
 ## [1.7.0] - 2026-12-12
 
 ### Added

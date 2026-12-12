@@ -27,6 +27,9 @@ import { applySavedWorkspaceMetadata, startWorkspaceMetadataBridge } from '@/ser
 import { collectFloatingTasks, FLOATING_TASKS_KEY } from '@shared/floatingTasks'
 import { harkProjectTitle } from '@shared/harkProjects'
 
+const HARK_REGISTER_STATUS = 'http://localhost:8920/api/register/status'
+const HARK_POOL_LAST_JOB = 'botark:hark-pool-last-job'
+
 export default function App() {
   const settingsOpen = useBotStore((s) => s.settingsOpen)
   const quotaStatsOpen = useBotStore((s) => s.quotaStatsOpen)
@@ -126,6 +129,53 @@ export default function App() {
         .catch((error) => console.warn('[hark-pool] auto sync failed', error))
     }, 2500)
     return () => clearTimeout(timer)
+  }, [])
+
+  useEffect(() => {
+    const hark = getBridge()?.hark
+    if (!hark?.importCredentials) return
+    let alive = true
+    let startedAt: number | undefined
+    const poll = async (): Promise<void> => {
+      try {
+        const res = await fetch(HARK_REGISTER_STATUS, { cache: 'no-store' })
+        if (!res.ok) return
+        const status = (await res.json()) as {
+          running?: boolean
+          job_id?: string | null
+          started_at?: number | null
+          count?: number
+        }
+        if (!alive) return
+        if (status.running) {
+          if (typeof status.started_at === 'number') startedAt = status.started_at * 1000
+          return
+        }
+        const jobId = typeof status.job_id === 'string' ? status.job_id : ''
+        if (!jobId || !status.count) return
+        let handled = ''
+        try {
+          handled = localStorage.getItem(HARK_POOL_LAST_JOB) || ''
+        } catch {
+          handled = ''
+        }
+        if (jobId === handled) return
+        await syncHarkPool(undefined, { sinceMs: startedAt })
+        try {
+          localStorage.setItem(HARK_POOL_LAST_JOB, jobId)
+        } catch {
+          return
+        }
+      } catch {
+        return
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 5_000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
   }, [])
 
   useEffect(() => {

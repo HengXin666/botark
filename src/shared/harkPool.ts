@@ -11,11 +11,20 @@ export interface HarkPoolAccount {
   sessionToken: string
   limit?: number
   tier: HarkPoolTier
+  startedAt?: number
 }
 
 export interface HarkPoolParseResult {
   accounts: HarkPoolAccount[]
   skipped: number
+}
+
+function startedAtOf(row: Record<string, unknown>): number | undefined {
+  const raw = row.started_at
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw > 1e12 ? raw : raw * 1000
+  if (typeof raw !== 'string') return undefined
+  const value = Date.parse(raw)
+  return Number.isFinite(value) ? value : undefined
 }
 
 function rowsOf(doc: unknown): Record<string, unknown>[] {
@@ -33,7 +42,7 @@ export function harkTierForLimit(limit: number | undefined): HarkPoolTier {
 }
 
 /** Join the pool export with the live quota snapshot into import rows. */
-export function parseHarkPoolAccounts(exportDoc: unknown, quotaDoc: unknown): HarkPoolParseResult {
+export function parseHarkPoolAccounts(exportDoc: unknown, quotaDoc?: unknown): HarkPoolParseResult {
   const limits = new Map<string, number>()
   for (const row of rowsOf(quotaDoc)) {
     const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : ''
@@ -50,7 +59,7 @@ export function parseHarkPoolAccounts(exportDoc: unknown, quotaDoc: unknown): Ha
       continue
     }
     const limit = limits.get(email)
-    accounts.push({ email, sessionToken, limit, tier: harkTierForLimit(limit) })
+    accounts.push({ email, sessionToken, limit, tier: harkTierForLimit(limit), startedAt: startedAtOf(row) })
   }
   return { accounts, skipped }
 }

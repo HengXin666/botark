@@ -1,8 +1,9 @@
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
-import { findHarkAccountId, harkPoolAccountId, parseHarkPoolAccounts } from '@shared/harkPool'
+import { findHarkAccountId, harkPoolAccountId, parseHarkPoolAccounts, type HarkPoolAccount } from '@shared/harkPool'
 
 const GATEWAY = 'http://localhost:8920'
+const IMPORT_CONCURRENCY = 8
 const RESTORE_KEY = 'botark:auto-group-restore-v2'
 const QUOTA_GROUP_NAMES = ['无月额度', '月额度(耗尽)']
 
@@ -211,60 +212,74 @@ export function restoreAutoGroupedBots(): number {
   return moved
 }
 
+export interface HarkPoolSyncOptions {
+  sinceMs?: number
+}
+
 /** Pull the local Hark pool and import new sessions without moving existing bots. */
-export async function syncHarkPool(onProgress?: HarkPoolSyncProgress): Promise<HarkPoolSyncResult> {
+export async function syncHarkPool(
+  onProgress?: HarkPoolSyncProgress,
+  options: HarkPoolSyncOptions = {}
+): Promise<HarkPoolSyncResult> {
   const hark = getBridge()?.hark
   if (!hark?.importCredentials) throw new Error('仅桌面版可用')
   onProgress?.('正在读取 Hark 号池...')
-  const [exportRes, quotaRes] = await Promise.all([
-    fetch(GATEWAY + '/api/accounts/export?with_token=1'),
-    fetch(GATEWAY + '/api/quota')
-  ])
-  if (!exportRes.ok || !quotaRes.ok) {
-    throw new Error(`Hark 网关返回 ${exportRes.status} / ${quotaRes.status}`)
-  }
-  const parsed = parseHarkPoolAccounts(await exportRes.json(), await quotaRes.json())
+  const exportRes = await fetch(GATEWAY + '/api/accounts/export?with_token=1')
+  if (!exportRes.ok) throw new Error(`Hark 网关返回 ${exportRes.status}`)
+  const parsed = parseHarkPoolAccounts(await exportRes.json())
   if (parsed.accounts.length === 0) throw new Error('号池为空或没有可导入的会话')
+  const accounts = options.sinceMs === undefined
+    ? parsed.accounts
+    : parsed.accounts.filter((account) => typeof account.startedAt !== 'number' || account.startedAt >= options.sinceMs!)
 
   const groupId = defaultGroupId()
   let added = 0
-  let refreshed = 0
   let failed = 0
   let existing = 0
+  const pending: HarkPoolAccount[] = []
 
-  for (let index = 0; index < parsed.accounts.length; index += 1) {
-    const account = parsed.accounts[index]!
-    onProgress?.(`正在导入 ${index + 1}/${parsed.accounts.length}: ${account.email}`)
+  for (const account of accounts) {
     const known = findHarkAccountId(useBotStore.getState().accounts, account.email)
-    if (known) {
-      const rewrote = await hark.importCredentials({ accountId: known, rawInput: account.sessionToken })
-      if (rewrote.signedIn) refreshed += 1
-      else failed += 1
+    if (known || useBotStore.getState().accounts[harkPoolAccountId(account.email)]) {
       existing += 1
       continue
     }
+    pending.push(account)
+  }
 
-    const accountId = harkPoolAccountId(account.email)
-    if (useBotStore.getState().accounts[accountId]) {
-      existing += 1
-      continue
+  for (let start = 0; start < pending.length; start += IMPORT_CONCURRENCY) {
+    const batch = pending.slice(start, start + IMPORT_CONCURRENCY)
+    onProgress?.(`正在导入 ${start + 1}-${start + batch.length}/${pending.length}`)
+    const results = await Promise.all(
+      batch.map(async (account) => {
+        const accountId = harkPoolAccountId(account.email)
+        const status = await hark.importCredentials({
+          accountId,
+          rawInput: account.sessionToken,
+          skipProbe: true
+        })
+        return { account, accountId, status }
+      })
+    )
+    for (const { account, accountId, status } of results) {
+      if (!status.signedIn) {
+        failed += 1
+        continue
+      }
+      const local = account.email.split('@')[0] || 'Hark'
+      useBotStore.getState().addBot({
+        id: `bot_${accountId}`,
+        platformId: 'hark',
+        name: uniqueName(`Hark ${local}`, useBotStore.getState().bots.map((item) => item.name)),
+        emoji: '✨',
+        accounts: [{ key: accountId, accountId, displayName: account.email, handle: account.email }],
+        group: { kind: 'existing', groupId },
+        background: true,
+        skipConnect: true
+      })
+      useBotStore.getState().setAccountStatus(accountId, 'online')
+      added += 1
     }
-    const status = await hark.importCredentials({ accountId, rawInput: account.sessionToken })
-    if (!status.signedIn) {
-      failed += 1
-      continue
-    }
-    const local = account.email.split('@')[0] || 'Hark'
-    useBotStore.getState().addBot({
-      id: `bot_${accountId}`,
-      platformId: 'hark',
-      name: uniqueName(`Hark ${local}`, useBotStore.getState().bots.map((item) => item.name)),
-      emoji: '✨',
-      accounts: [{ key: accountId, accountId, displayName: account.email, handle: account.email }],
-      group: { kind: 'existing', groupId },
-      background: true
-    })
-    added += 1
   }
 
   return {
@@ -273,7 +288,7 @@ export async function syncHarkPool(onProgress?: HarkPoolSyncProgress): Promise<H
     kept: 0,
     placed_none: 0,
     existing,
-    refreshed,
+    refreshed: 0,
     failed,
     skipped: parsed.skipped
   }

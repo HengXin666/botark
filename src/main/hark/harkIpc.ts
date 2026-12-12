@@ -29,6 +29,7 @@ import {
   getProfile,
   importHarkCredentials,
   isHarkReplyDone,
+  listSessionCookieNames,
   listConversations,
   sendMessage,
   timezoneName,
@@ -637,6 +638,10 @@ export function registerHarkIpc(): void {
     const imported = await importHarkCredentials(targetId, req.rawInput ?? '')
     if (!imported) {
       return { accountId: targetId, signedIn: false }
+    }
+    if (req.skipProbe) {
+      const cookies = await listSessionCookieNames(targetId).catch(() => [])
+      return { accountId: targetId, signedIn: cookies.length > 0 }
     }
     const st = await statusFor(targetId)
     if (st.signedIn) {
