@@ -14,6 +14,7 @@ import { applyProxyToPartition } from '../muse/accountProxy'
 import { guessMediaMimeFromName, inferMediaMime } from '../mediaMime'
 import { partitionForAccount } from '../webContentsViewManager'
 import { HarkWatchRegistry } from './watchRegistry'
+import { getOrLoadCachedMedia } from '../mediaDiskCache'
 import { ensureHarkAutoProxy, noteHarkNetworkFailure, noteHarkNetworkSuccess } from './harkProxyAuto'
 import {
   parseHarkActiveActivity,
@@ -563,7 +564,7 @@ function extractPresignedUrl(presigned: unknown, key: string): string {
   return ''
 }
 
-export async function downloadHarkArtifact(
+async function downloadHarkArtifactUncached(
   accountId: string,
   opts: { url?: string; fileId?: string; name?: string }
 ): Promise<{
@@ -633,6 +634,34 @@ export async function downloadHarkArtifact(
     filename,
     ...(isText ? { text: buf.toString('utf8') } : {})
   }
+}
+
+export async function downloadHarkArtifact(
+  accountId: string,
+  opts: { url?: string; fileId?: string; name?: string }
+): Promise<{
+  dataBase64: string
+  mimeType: string
+  filename: string
+  text?: string
+}> {
+  const raw = (opts.url || opts.fileId || '').trim()
+  let reference = raw
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const url = new URL(raw)
+      // Signed CDN links rotate their query string; the object path is stable.
+      reference = url.origin + url.pathname
+    } catch {
+      /* keep the original reference */
+    }
+  } else {
+    reference = raw.replace(/^(harkatt|harkfile):\/\//i, '')
+  }
+  const cacheKey = [accountId, reference, opts.name || ''].join('|')
+  return getOrLoadCachedMedia('hark-artifact', cacheKey, () =>
+    downloadHarkArtifactUncached(accountId, opts)
+  )
 }
 
 /**

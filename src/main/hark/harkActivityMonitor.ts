@@ -31,6 +31,8 @@ export interface HarkActivityUpdate {
   messageId?: string | null
   message?: HarkChatMessage | null
   messages?: HarkChatMessage[]
+  /** Health notice: true when the stream is down, false when it has recovered. */
+  stale?: boolean
 }
 
 type ActivityListener = (update: HarkActivityUpdate) => void
@@ -45,13 +47,24 @@ interface ActivityWatch {
   lastRevision: number
   /** Last failure logged, so a flapping stream does not flood the log. */
   lastError: string | null
+  /** Consecutive failed connection attempts; drives the reconnect backoff. */
+  failures: number
+  /** Whether the UI is currently showing the disconnected health notice. */
+  healthStale: boolean
 }
 
 const watches = new Map<string, ActivityWatch>()
-const SSE_READ_TIMEOUT_MS = 120_000
-const POLL_INTERVAL_MS = 1_500
-const POLL_FALLBACK_MS = 15_000
-const RETRY_MS = 2_000
+const SSE_READ_TIMEOUT_MS = 45_000
+const POLL_INTERVAL_MS = 30_000
+const POLL_FALLBACK_MS = 30_000
+const RETRY_BASE_MS = 30_000
+const RETRY_MAX_MS = 5 * 60_000
+
+/** Reconnect delay for a dead stream: >=30s, then doubling up to five minutes. */
+export function nextActivityRetryDelay(failures: number): number {
+  if (failures <= 1) return RETRY_BASE_MS
+  return Math.min(RETRY_BASE_MS * 2 ** (failures - 1), RETRY_MAX_MS)
+}
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -73,6 +86,17 @@ function logFailure(watch: ActivityWatch, stage: string, error: unknown): void {
   if (message === watch.lastError) return
   watch.lastError = message
   console.warn('[hark-activity]', watch.conversationId.slice(0, 8), message)
+}
+
+function publishHealth(watch: ActivityWatch, listener: ActivityListener, stale: boolean): void {
+  if (watch.healthStale === stale) return
+  watch.healthStale = stale
+  listener({
+    conversationId: watch.conversationId,
+    text: stale ? '同步连接中断，正在重试' : null,
+    busy: false,
+    stale
+  })
 }
 
 function publish(state: HarkConversationSyncState, watch: ActivityWatch, listener: ActivityListener): void {
@@ -112,7 +136,9 @@ export function watchHarkActivity(
     lastText: null,
     lastBusy: null,
     lastRevision: -1,
-    lastError: null
+    lastError: null,
+    failures: 0,
+    healthStale: false
   }
   watches.set(id, watch)
   ensureHarkAutoProxy(id)
@@ -163,17 +189,25 @@ async function run(watch: ActivityWatch, listener: ActivityListener): Promise<vo
       }
       if (watch.lastError) console.info('[hark-activity]', watch.conversationId.slice(0, 8), 'sync stream connected')
       watch.lastError = null
+      watch.failures = 0
+      publishHealth(watch, listener, false)
       noteHarkNetworkSuccess(watch.accountId)
       connected = true
       await readStream(response.body, state, watch, listener)
+      if (watch.stopped) return
+      // A stream that ends cleanly (not via the read-cap timeout) is still a
+      // disconnect from the client's point of view; do not redial in a loop.
+      await sleep(RETRY_BASE_MS, watch.controller.signal)
     } catch (error) {
       if (watch.stopped) return
       // The read cap recycles a healthy stream every few minutes: just redial.
       if (connected && error instanceof Error && error.name === 'TimeoutError') continue
       logFailure(watch, 'sync stream', error)
+      watch.failures += 1
+      if (watch.failures >= 2) publishHealth(watch, listener, true)
       await pollFallback(watch, state, listener)
       if (watch.stopped) return
-      await sleep(RETRY_MS, watch.controller.signal)
+      await sleep(nextActivityRetryDelay(watch.failures), watch.controller.signal)
     }
   }
 }

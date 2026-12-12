@@ -219,6 +219,7 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
             raw: data,
             conversationId: convId,
             messages,
+            older: snap?.older ?? { cursor: null, hasMore: false },
             panels: snap?.panels ?? [],
             asks: snap?.asks ?? [],
             artifacts: snap?.artifacts ?? [],
@@ -313,6 +314,17 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
         }
         touchHarkStatuses(req.accountId)
         watchHarkActivity(req.accountId, req.conversationId, (update) => {
+          if (update.stale !== undefined) {
+            broadcast({
+              type: 'activity',
+              accountId: req.accountId,
+              conversationId: update.conversationId,
+              activityCode: update.stale ? 'sync_stale' : 'idle',
+              activityText: update.text ?? undefined,
+              busy: false
+            })
+            return
+          }
           broadcast({
             type: 'activity',
             accountId: req.accountId,

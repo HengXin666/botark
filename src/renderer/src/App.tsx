@@ -13,6 +13,7 @@ import { SettingsView } from '@/components/settings/SettingsView'
 import { Sidebar } from '@/components/sidebar/Sidebar'
 import { UpdateBanner } from '@/components/update/UpdateBanner'
 import { useQuotaUsageCollector } from '@/lib/quotaUsageCollector'
+import { useHarkPageKeepAlive } from '@/hooks/useHarkPageKeepAlive'
 import { useGlobalShortcuts } from '@/lib/shortcuts'
 import { startAdapterBridge } from '@/services/adapterBridge'
 import { startMobileSyncBridge } from '@/services/mobileSyncBridge'
@@ -34,6 +35,7 @@ export default function App() {
   const selectedBotId = useBotStore((s) => s.selectedBotId)
   const activeRoom = useRooms((s) => s.rooms.find((r) => r.id === selectedRoomId))
   useQuotaUsageCollector()
+  useHarkPageKeepAlive()
 
   // Keep the compact always-on-top task snapshot fresh without making the
   // floating renderer parse the full workspace (messages can be very large).

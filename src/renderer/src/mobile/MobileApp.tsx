@@ -13,6 +13,7 @@ import { GrokBotMark } from '@/components/ui/GrokBotMark'
 import { STATUS_LABEL } from '@/components/ui/Status'
 import { androidNativeCommand, getAndroidApprovals, getAndroidConnection } from '@/lib/androidBridge'
 import { cn } from '@/lib/cn'
+import { EMPTY_MESSAGE_HISTORY } from '@/lib/messageHistory'
 import { useQuotaUsageCollector } from '@/lib/quotaUsageCollector'
 import { getBotAccounts, getBotStatus, lastMessage } from '@/lib/selectors'
 import { useBotStore } from '@/store/botStore'
@@ -287,9 +288,11 @@ function ChatScreen({ bot }: { bot: Bot }) {
   const activeAccount = accountMap[bot.activeAccountId]
   const messages = useBotStore((s) => s.messages[bot.id] ?? NO_MESSAGES)
   const typing = useBotStore((s) => s.typing[bot.id] === true)
+  const messageHistory = useBotStore((s) => s.messageHistory[bot.id])
 
   const sendMessage = useBotStore((s) => s.sendMessage)
   const retryMessage = useBotStore((s) => s.retryMessage)
+  const loadOlderMessages = useBotStore((s) => s.loadOlderMessages)
   const cancelGeneration = useBotStore((s) => s.cancelGeneration)
   const connectAccount = useBotStore((s) => s.connectAccount)
   const openMuseLogin = useBotStore((s) => s.openMuseLogin)
@@ -313,6 +316,9 @@ function ChatScreen({ bot }: { bot: Bot }) {
   const onCancel = useCallback(() => {
     void cancelGeneration(bot.id)
   }, [bot.id, cancelGeneration])
+  const onLoadOlder = useCallback(() => {
+    void loadOlderMessages(bot.id)
+  }, [bot.id, loadOlderMessages])
   const onConnect = useCallback((accountId: string) => void connectAccount(accountId), [connectAccount])
   const onMuseLogin = useCallback((accountId: string) => void openMuseLogin(accountId), [openMuseLogin])
   const onGrokLogin = useCallback((accountId: string) => void openGrokLogin(accountId), [openGrokLogin])
@@ -337,7 +343,15 @@ function ChatScreen({ bot }: { bot: Bot }) {
           {messages.length === 0 && !typing ? (
             <StarterIntro bot={bot} />
           ) : (
-            <MessageList bot={bot} messages={messages} accounts={accounts} typing={typing} onRetry={onRetry} />
+            <MessageList
+              bot={bot}
+              messages={messages}
+              accounts={accounts}
+              typing={typing}
+              onRetry={onRetry}
+              history={messageHistory ?? EMPTY_MESSAGE_HISTORY}
+              onLoadOlder={onLoadOlder}
+            />
           )}
           {(bot.platformId === 'meta-muse' || bot.platformId === 'grok') && activeAccount && (
             <ChatApprovals

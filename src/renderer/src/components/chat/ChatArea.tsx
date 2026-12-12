@@ -5,6 +5,7 @@ import { BotAvatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { getPlatformInspector } from '@/components/info/platformInspector'
 import { OnboardingStage } from '@/components/onboarding/OnboardingGuide'
+import { EMPTY_MESSAGE_HISTORY } from '@/lib/messageHistory'
 import { getBotAccounts } from '@/lib/selectors'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, ChatMessage } from '@/types'
@@ -96,8 +97,12 @@ export function ChatArea() {
   const accountMap = useBotStore((s) => s.accounts)
   const messages = useBotStore((s) => (s.selectedBotId ? s.messages[s.selectedBotId] : undefined) ?? NO_MESSAGES)
   const typing = useBotStore((s) => (s.selectedBotId ? s.typing[s.selectedBotId] === true : false))
+  const messageHistory = useBotStore((s) =>
+    s.selectedBotId ? s.messageHistory[s.selectedBotId] : undefined
+  )
   const sendMessage = useBotStore((s) => s.sendMessage)
   const retryMessage = useBotStore((s) => s.retryMessage)
+  const loadOlderMessages = useBotStore((s) => s.loadOlderMessages)
   const cancelGeneration = useBotStore((s) => s.cancelGeneration)
   const connectAccount = useBotStore((s) => s.connectAccount)
   const openMuseLogin = useBotStore((s) => s.openMuseLogin)
@@ -128,6 +133,9 @@ export function ChatArea() {
     },
     [botId, retryMessage]
   )
+  const onLoadOlder = useCallback(() => {
+    if (botId) void loadOlderMessages(botId)
+  }, [botId, loadOlderMessages])
   const onCancel = useCallback(() => {
     if (botId) void cancelGeneration(botId)
   }, [botId, cancelGeneration])
@@ -243,7 +251,15 @@ export function ChatArea() {
                 }}
               />
             ) : (
-              <MessageList bot={bot} messages={messages} accounts={accounts} typing={typing} onRetry={onRetry} />
+              <MessageList
+                bot={bot}
+                messages={messages}
+                accounts={accounts}
+                typing={typing}
+                onRetry={onRetry}
+                history={messageHistory ?? EMPTY_MESSAGE_HISTORY}
+                onLoadOlder={onLoadOlder}
+              />
             )}
             {(bot.platformId === 'meta-muse' || bot.platformId === 'grok') && activeAccount && (
               <ChatApprovals

@@ -9,6 +9,8 @@ import type { AccountDraft, Bot, BotAccount, BotGroup, ChatMessage, ChatReplyTar
 import { parseHarkConversations, parseHarkStatuses, type HarkProjectSummary } from '@shared/harkProjects'
 import { formatHarkWorkSummary, shortHarkDispatch, type HarkActiveWork } from '@shared/harkActivity'
 import { clearNoReplyFlag, createSafeStorage, sanitizePersisted, SEND_HARD_TIMEOUT_MS, SendTimeoutError, toPersistedMessages, withTimeout, deliveryAfterError, createInFlightSet, hasLostAttachments, ATTACHMENTS_LOST_TEXT } from './delivery'
+import { mergeOlderMessages, messageHistoryFromEdge, type MessageHistoryState } from '@/lib/messageHistory'
+import type { HarkPageSyncState } from '@/lib/harkPageKeepAlive'
 
 let warnedStorage = false
 const workspaceBacking = createSafeStorage(
@@ -106,6 +108,10 @@ export interface BotHubState {
   accounts: Record<string, BotAccount>
   /** Conversation per bot, keyed by bot id. */
   messages: Record<string, ChatMessage[]>
+  /** Hark: incremental older-message pager per bot (transient, not persisted). */
+  messageHistory: Record<string, MessageHistoryState>
+  /** Hark: health of the low-frequency background refresh per bot (transient, not persisted). */
+  harkPageSync: Record<string, HarkPageSyncState>
   /** Bot ids whose reply is currently being generated. */
   typing: Record<string, boolean>
   /** Per-account Muse agent.status phrase. */
@@ -234,6 +240,10 @@ export interface BotHubState {
   startNewHermesSession: (botId: string) => Promise<void>
   switchAntigravitySession: (botId: string, sessionId: string) => Promise<void>
   startNewAntigravitySession: (botId: string) => void
+  /** Hark: refresh one previously-opened background page without selecting it. */
+  refreshHarkPage: (botId: string) => Promise<{ ok: boolean; added: number; error?: string }>
+  /** Hark: publish the background-refresh health shown next to the bot row. */
+  setHarkPageSync: (botId: string, patch: Partial<HarkPageSyncState>) => void
   /** Hark: load one project/main conversation and enter its chat. */
   openHarkConversation: (
     botId: string,
@@ -241,6 +251,8 @@ export interface BotHubState {
     title: string,
     kind?: 'main' | 'project'
   ) => Promise<void>
+  /** Hark: prepend the next older page of the active conversation. Returns how many bubbles were added. */
+  loadOlderMessages: (botId: string) => Promise<number>
   /** Hark: leave the active chat and show the project list. */
   showHarkProjects: (botId: string) => void
   /** Hark: refresh conversations + statuses and mirror them into the mobile snapshot. */
@@ -701,6 +713,8 @@ export const useBotStore = create<BotHubState>()(
     ...seed,
     typing: {},
     activity: {},
+    messageHistory: {},
+    harkPageSync: {},
     selectedBotId: seed.bots[0]?.id ?? null,
     collapsedGroups: {},
     infoPanelOpen: true,
@@ -1676,6 +1690,8 @@ export const useBotStore = create<BotHubState>()(
       if (!bot || bot.platformId !== 'hark') return
       const bridge = electronBridge()
       const previousSessionId = bot.activeSessionId
+      const previousMessages = get().messages[botId] ?? []
+      const previousHistory = get().messageHistory[botId]
       if (previousSessionId && previousSessionId !== conversationId) {
         // Do not let an in-flight reply or the old project's narration land in the new chat.
         void bridge?.hark
@@ -1695,6 +1711,7 @@ export const useBotStore = create<BotHubState>()(
         get().setActivity(bot.activeAccountId, null)
       }
       let hydrated: ChatMessage[] = []
+      let nextHistory: MessageHistoryState = messageHistoryFromEdge(undefined)
       let snapshotActivity = ''
       let snapshotWorking = false
       if (bridge?.hark?.rpc) {
@@ -1710,11 +1727,16 @@ export const useBotStore = create<BotHubState>()(
           activeActivity?: string | null
           narration?: string | null
           working?: boolean
+          older?: unknown
         }
         if (data?.loaded === false) throw new Error('加载 Hark 项目失败：无法读取会话快照')
         snapshotActivity = String(data?.narration ?? data?.activeActivity ?? '').trim()
         snapshotWorking = Boolean(data?.working || snapshotActivity)
         hydrated = harkRowsToMessages(bot.activeAccountId, botId, data?.messages ?? [], conversationId)
+        const sameConversation = previousSessionId === conversationId && previousMessages.length > 0
+        hydrated = sameConversation ? mergeHydratedMessages(previousMessages, hydrated) : hydrated
+        nextHistory =
+          sameConversation && previousHistory ? previousHistory : messageHistoryFromEdge(data?.older)
         void bridge.hark
           .rpc({
             accountId: bot.activeAccountId,
@@ -1742,6 +1764,7 @@ export const useBotStore = create<BotHubState>()(
         }
         return {
           messages: { ...s.messages, [botId]: hydrated },
+          messageHistory: { ...s.messageHistory, [botId]: nextHistory },
           typing,
           activity
         }
@@ -1765,6 +1788,198 @@ export const useBotStore = create<BotHubState>()(
         void bridge.hark
           .rpc({ accountId: bot.activeAccountId, op: 'watchConversation', conversationId })
           .catch(() => undefined)
+      }
+    },
+
+    refreshHarkPage: async (botId) => {
+      const bot = get().bots.find((b) => b.id === botId)
+      if (!bot || bot.platformId !== 'hark' || !bot.activeSessionId) {
+        return { ok: false, added: 0, error: '页面未打开' }
+      }
+      if (get().selectedBotId === botId) return { ok: true, added: 0 }
+      const bridge = electronBridge()
+      if (!bridge?.hark?.rpc) return { ok: false, added: 0, error: 'Hark IPC 不可用' }
+      const conversationId = bot.activeSessionId
+      set((state) => ({
+        harkPageSync: {
+          ...state.harkPageSync,
+          [botId]: {
+            ...(state.harkPageSync[botId] ?? { failures: 0 }),
+            status: 'refreshing'
+          }
+        }
+      }))
+      try {
+        const res = await bridge.hark.rpc({
+          accountId: bot.activeAccountId,
+          op: 'conversationMessages',
+          conversationId
+        })
+        if (!res.ok) throw new Error(res.message || `刷新后台页面失败（HTTP ${res.status}）`)
+        const data = res.data as {
+          messages?: HarkSnapshotRow[]
+          loaded?: boolean
+          activeActivity?: string | null
+          narration?: string | null
+          working?: boolean
+          older?: unknown
+        }
+        if (data?.loaded === false) throw new Error('刷新后台页面失败：无法读取会话快照')
+        const hydrated = harkRowsToMessages(
+          bot.activeAccountId,
+          botId,
+          data?.messages ?? [],
+          conversationId
+        )
+        const snapshotActivity = String(data?.narration ?? data?.activeActivity ?? '').trim()
+        const snapshotWorking = Boolean(data?.working || snapshotActivity)
+        let added = 0
+        set((state) => {
+          const target = state.bots.find((b) => b.id === botId)
+          if (!target || target.activeSessionId !== conversationId) return state
+          const current = state.messages[botId] ?? []
+          const currentIds = new Set(current.map((m) => m.id))
+          // Only messages newer than the local tail can be genuinely unread;
+          // the first background hydration of a page establishes a baseline.
+          const newestLocalAt = current.reduce((max, m) => Math.max(max, m.createdAt), 0)
+          const newBotMessages = hydrated.filter(
+            (m) => m.role === 'bot' && !currentIds.has(m.id) && m.createdAt > newestLocalAt
+          )
+          const merged = mergeHydratedMessages(current, hydrated)
+          added = merged.length - current.length
+          const selectedNow = state.selectedBotId === botId
+          // The first hydration only establishes a baseline; without local history
+          // we cannot know which old messages the user has already read.
+          const unread = selectedNow || newestLocalAt === 0 ? 0 : newBotMessages.length
+          const account = state.accounts[target.activeAccountId]
+          const accounts =
+            account && unread > 0
+              ? {
+                  ...state.accounts,
+                  [target.activeAccountId]: {
+                    ...account,
+                    unread: (account.unread ?? 0) + unread
+                  }
+                }
+              : state.accounts
+          const bots =
+            unread > 0
+              ? state.bots.map((b) =>
+                  b.id === botId ? { ...b, unread: b.unread + unread } : b
+                )
+              : state.bots
+          const typing = { ...state.typing }
+          if (snapshotWorking) typing[botId] = true
+          else delete typing[botId]
+          const activity = { ...state.activity }
+          if (snapshotWorking) {
+            activity[target.activeAccountId] = {
+              code: 'working',
+              text: snapshotActivity || null,
+              emoji: null,
+              busy: true,
+              subagents: 0
+            }
+          } else {
+            delete activity[target.activeAccountId]
+          }
+          return {
+            messages: { ...state.messages, [botId]: merged },
+            messageHistory: {
+              ...state.messageHistory,
+              [botId]: state.messageHistory[botId] ?? messageHistoryFromEdge(data?.older)
+            },
+            harkPageSync: {
+              ...state.harkPageSync,
+              [botId]: { status: 'ok', failures: 0, lastSyncedAt: Date.now() }
+            },
+            typing,
+            activity,
+            bots,
+            accounts
+          }
+        })
+        return { ok: true, added }
+      } catch (error) {
+        return { ok: false, added: 0, error: errorMessage(error) }
+      }
+    },
+
+    setHarkPageSync: (botId, patch) =>
+      set((state) => ({
+        harkPageSync: {
+          ...state.harkPageSync,
+          [botId]: {
+            ...(state.harkPageSync[botId] ?? { status: 'idle', failures: 0 }),
+            ...patch
+          }
+        }
+      })),
+
+    loadOlderMessages: async (botId) => {
+      const bot = get().bots.find((b) => b.id === botId)
+      const history = get().messageHistory[botId]
+      if (!bot || bot.platformId !== 'hark' || !bot.activeSessionId) return 0
+      if (!history?.hasMore || history.loading || !history.cursor) return 0
+      const bridge = electronBridge()
+      if (!bridge?.hark?.rpc) return 0
+      const conversationId = bot.activeSessionId
+      const cursor = history.cursor
+      set((state) => ({
+        messageHistory: {
+          ...state.messageHistory,
+          [botId]: { ...(state.messageHistory[botId] ?? history), loading: true, error: undefined }
+        }
+      }))
+      try {
+        const res = await bridge.hark.rpc({
+          accountId: bot.activeAccountId,
+          op: 'conversationMessages',
+          conversationId,
+          before: { id: cursor.id, createdAt: cursor.createdAt }
+        })
+        if (!res.ok) throw new Error(res.message || '加载更早消息失败')
+        const data = res.data as { messages?: HarkSnapshotRow[]; older?: unknown }
+        const olderMessages = harkRowsToMessages(
+          bot.activeAccountId,
+          botId,
+          data?.messages ?? [],
+          conversationId
+        )
+        const latest = get().bots.find((b) => b.id === botId)
+        if (!latest || latest.activeSessionId !== conversationId) return 0
+        const next = messageHistoryFromEdge(data?.older)
+        let added = 0
+        set((state) => {
+          const current = state.messages[botId] ?? []
+          const merged = mergeOlderMessages(current, olderMessages)
+          added = merged.length - current.length
+          return {
+            messages: { ...state.messages, [botId]: merged },
+            messageHistory: {
+              ...state.messageHistory,
+              [botId]: {
+                ...next,
+                // Hark can return an empty page while still flagging a cursor;
+                // never leave the scroll loader able to spin forever.
+                hasMore: next.hasMore && added > 0
+              }
+            }
+          }
+        })
+        return added
+      } catch (error) {
+        set((state) => {
+          const current = state.messageHistory[botId]
+          if (!current) return state
+          return {
+            messageHistory: {
+              ...state.messageHistory,
+              [botId]: { ...current, loading: false, error: errorMessage(error) }
+            }
+          }
+        })
+        return 0
       }
     },
 
@@ -2134,23 +2349,33 @@ export const useBotStore = create<BotHubState>()(
                     media?: ChatMessage['media']
                     richWidgets?: ChatMessage['richWidgets']
                   }>
+                  older?: unknown
                 }
                 if (d.conversationId && !ownerBot.activeSessionId) {
                   patchBot(ownerBot.id, () => ({ activeSessionId: d.conversationId }))
                 }
                 if (Array.isArray(d.messages)) {
-                  const hydrated = harkRowsToMessages(
-                    accountId,
-                    ownerBot.id,
-                    d.messages,
-                    ownerBot.activeSessionId ?? d.conversationId
-                  )
-                  set((s) => ({
-                    messages: {
-                      ...s.messages,
-                      [ownerBot.id]: hydrated
+                  const conversationId = ownerBot.activeSessionId ?? d.conversationId
+                  const hydrated = harkRowsToMessages(accountId, ownerBot.id, d.messages, conversationId)
+                  set((s) => {
+                    const current = (s.messages[ownerBot.id] ?? []).filter(
+                      (message) => !message.sessionId || message.sessionId === conversationId
+                    )
+                    return {
+                      messages: {
+                        ...s.messages,
+                        [ownerBot.id]: current.length > 0 ? mergeHydratedMessages(current, hydrated) : hydrated
+                      },
+                      ...(conversationId
+                        ? {
+                            messageHistory: {
+                              ...s.messageHistory,
+                              [ownerBot.id]: messageHistoryFromEdge(d.older)
+                            }
+                          }
+                        : {})
                     }
-                  }))
+                  })
                 }
               })
               .catch(() => undefined)
@@ -2694,6 +2919,8 @@ export const useBotStore = create<BotHubState>()(
         bots: fresh.bots,
         accounts: fresh.accounts,
         messages: fresh.messages,
+        messageHistory: {},
+        harkPageSync: {},
         typing: {},
         activity: {},
         drafts: {},

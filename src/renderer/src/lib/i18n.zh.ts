@@ -408,5 +408,10 @@ export const ZH: Record<string, string> = {
   'No installed skills': '暂无已安装技能',
   Toolsets: '工具集',
   'No toolsets reported': '暂无可用工具集',
-  Off: '未启用'
+  Off: '未启用',
+  'Loading earlier messages…': '正在加载更早的消息…',
+  'Load earlier messages': '加载更早的消息',
+  'Could not load earlier messages. Tap to retry.': '加载更早的消息失败，点击重试',
+  'Sync interrupted': '同步中断',
+  'Background sync interrupted': '后台同步失败，页面可能已断开连接'
 }

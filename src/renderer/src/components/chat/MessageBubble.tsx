@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { AlertCircle, Check, Clock3, Copy, CornerDownRight, Download, ExternalLink, FileText, Film, Image as ImageIcon, KeyRound, Loader2, Maximize2, Music, RotateCw, Wrench, ZoomIn } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { formatBytes, formatClock } from '@/lib/format'
+import { fetchCachedPlatformMedia } from '@/lib/mediaCache'
 import { useBotStore } from '@/store/botStore'
 import type { ChatMediaPart, ChatMessage, ChatOptionWidget, ChatRichWidget, ChatToolCall } from '@/types'
 import { getBridge } from '@/lib/bridge'
@@ -442,7 +443,10 @@ function WorkspaceImage({
   part: ChatMediaPart
   accountId?: string
 }) {
-  const initialDirectSrc = isHttp(part.path) && !needsAuthProxyHttpUrl(part.path) ? part.path : null
+  const initialDirectSrc =
+    isHttp(part.path) && !needsAuthProxyHttpUrl(part.path) && !isHarkMedia(accountId, part.path)
+      ? part.path
+      : null
   const [src, setSrc] = useState<string | null>(initialDirectSrc)
   const [failed, setFailed] = useState(false)
   const [triedProxy, setTriedProxy] = useState(false)
@@ -468,8 +472,12 @@ function WorkspaceImage({
       }
       return
     }
-    setSrc(isHttp(part.path) && !needsAuthProxyHttpUrl(part.path) ? part.path : null)
-  }, [part.path])
+    setSrc(
+      isHttp(part.path) && !needsAuthProxyHttpUrl(part.path) && !isHarkMedia(accountId, part.path)
+        ? part.path
+        : null
+    )
+  }, [part.path, accountId])
 
   useEffect(() => () => {
     if (objectUrlRef.current) {
@@ -483,7 +491,9 @@ function WorkspaceImage({
     let cancelled = false
     void (async () => {
       try {
-        const fetched = await fetchPlatformMediaBytes(accountId, part)
+        const fetched = await fetchCachedPlatformMedia(accountId, part, () =>
+          fetchPlatformMediaBytes(accountId, part)
+        )
         if (cancelled) return
         if (!fetched?.dataBase64) {
           setFailed(true)
@@ -608,7 +618,8 @@ function WorkspaceAV({
   kind: 'audio' | 'video'
 }) {
   const initialDirectSrc =
-    /^data:(?:audio|video)\//i.test(part.path) || (isHttp(part.path) && !needsAuthProxyHttpUrl(part.path))
+    /^data:(?:audio|video)\//i.test(part.path) ||
+    (isHttp(part.path) && !needsAuthProxyHttpUrl(part.path) && !isHarkMedia(accountId, part.path))
       ? part.path
       : null
   const [src, setSrc] = useState<string | null>(initialDirectSrc)
@@ -618,13 +629,14 @@ function WorkspaceAV({
 
   useEffect(() => {
     const nextDirect =
-      /^data:(?:audio|video)\//i.test(part.path) || (isHttp(part.path) && !needsAuthProxyHttpUrl(part.path))
+      /^data:(?:audio|video)\//i.test(part.path) ||
+      (isHttp(part.path) && !needsAuthProxyHttpUrl(part.path) && !isHarkMedia(accountId, part.path))
         ? part.path
         : null
     setSrc(nextDirect)
     setFailed(false)
     setTriedProxy(false)
-  }, [part.path])
+  }, [part.path, accountId])
 
   useEffect(() => {
     if (src || failed || !accountId) return
@@ -632,7 +644,9 @@ function WorkspaceAV({
     let objectUrl: string | null = null
     void (async () => {
       try {
-        const fetched = await fetchPlatformMediaBytes(accountId, part)
+        const fetched = await fetchCachedPlatformMedia(accountId, part, () =>
+          fetchPlatformMediaBytes(accountId, part)
+        )
         if (cancelled) return
         if (!fetched?.dataBase64) {
           setFailed(true)
@@ -761,7 +775,9 @@ function MediaParts({
     try {
       const rawPath = (part.path || '').trim()
       const isHttpUrl = /^https?:\/\//i.test(rawPath)
-      const fetched = await fetchPlatformMediaBytes(accountId, part)
+      const fetched = await fetchCachedPlatformMedia(accountId, part, () =>
+        fetchPlatformMediaBytes(accountId, part)
+      )
 
       const dataBase64 = fetched?.dataBase64 || ''
       const mimeType = fetched?.mimeType || part.mimeType || 'application/octet-stream'

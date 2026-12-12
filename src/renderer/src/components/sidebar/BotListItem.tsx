@@ -158,6 +158,7 @@ export const BotListItem = memo(function BotListItem({
   const rowRef = useRef<HTMLButtonElement>(null)
   const quotaSamples = useQuotaSampleSnapshot()
   const projectReadAt = useProjectReadAt()
+  const pageSync = useBotStore((s) => s.harkPageSync[bot.id])
   const pendingCount = countPendingForBot(bot, projectReadAt)
   const quota = useMemo(
     () => accountQuotaAvailability(quotaSamples, bot.activeAccountId),
@@ -165,7 +166,8 @@ export const BotListItem = memo(function BotListItem({
   )
 
   const preview = previewText(last, typing, activity)
-  const live = Boolean(activityPhrase(activity))
+  const syncStale = activity?.code === 'sync_stale'
+  const live = Boolean(activityPhrase(activity)) && !syncStale
   const isWorking = typing || live
   const timeLabel = !isWorking && last?.createdAt ? formatShortTime(last.createdAt) : ''
   const quotaHint = quota && quota.band !== 'healthy' ? quotaRefreshShort(quota) : ''
@@ -303,6 +305,14 @@ export const BotListItem = memo(function BotListItem({
                   {pendingCount > 99 ? '99+' : pendingCount}
                 </span>
               )}
+              {pageSync?.status === 'stale' && (
+                <span
+                  className="shrink-0 rounded-full bg-status-error/10 px-1.5 py-0.5 text-[9.5px] leading-none font-medium text-status-error"
+                  title={pageSync.error || t('Background sync interrupted')}
+                >
+                  {t('Sync interrupted')}
+                </span>
+              )}
             </span>
             <span className="flex shrink-0 items-baseline gap-1.5">
               {quotaHint && (
@@ -323,7 +333,11 @@ export const BotListItem = memo(function BotListItem({
           <span
             className={cn(
               'block truncate text-[12.5px] leading-[17px]',
-              isWorking ? 'shimmer-text font-medium' : 'text-ink-secondary'
+              syncStale
+                ? 'font-medium text-status-error'
+                : isWorking
+                  ? 'shimmer-text font-medium'
+                  : 'text-ink-secondary'
             )}
           >
             {preview}
