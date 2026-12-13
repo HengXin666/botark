@@ -289,17 +289,6 @@ export class HarkAdapter implements PlatformAdapter {
     this.emit({ type: 'status', accountId, status, detail })
   }
 
-  /**
-   * Background status watch for every signed-in Hark account. The main-process
-   * monitor keeps up to 10 opened/working accounts on its 5s live pool and
-   * leaves every other signed-in account on this 30s background watch.
-   */
-  private startStatusWatch(accountId: string, intervalMs = 30_000): void {
-    void invokeHarkRpc({ accountId, op: 'watchStatus', intervalMs, refreshTitles: false }).catch(
-      () => undefined
-    )
-  }
-
   /** A send may finish while another Hark conversation is still working. */
   private statusAfterWork(accountId: string): ConnectionStatus {
     return (this.workingConversations.get(accountId)?.size ?? 0) > 0 ? 'busy' : 'online'
@@ -351,10 +340,6 @@ export class HarkAdapter implements PlatformAdapter {
         return 'offline'
       }
       this.upsert(accountId, { displayName: status.displayName, handle: status.handle })
-      // Keep monitoring every signed-in account. This registers the 30s
-      // background watch; the main-process status monitor promotes up to 10
-      // opened/working accounts to its 5s live pool.
-      this.startStatusWatch(accountId)
       this.setStatus(accountId, this.statusAfterWork(accountId))
       return this.getStatus(accountId)
     } catch (error) {
@@ -389,7 +374,6 @@ export class HarkAdapter implements PlatformAdapter {
       }
       if (pre?.signedIn) {
         this.upsert(accountId, { displayName: pre.displayName, handle: pre.handle })
-        this.startStatusWatch(accountId)
         this.setStatus(accountId, this.statusAfterWork(accountId))
         return this.getStatus(accountId)
       }
@@ -399,7 +383,6 @@ export class HarkAdapter implements PlatformAdapter {
       const status = await bridge.openLogin({ accountId })
       if (status.signedIn) {
         this.upsert(accountId, { displayName: status.displayName, handle: status.handle })
-        this.startStatusWatch(accountId)
         this.setStatus(accountId, this.statusAfterWork(accountId))
         return this.getStatus(accountId)
       }

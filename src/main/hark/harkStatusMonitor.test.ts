@@ -28,15 +28,25 @@ vi.mock('./harkClient', () => ({
   listConversations: hoisted.list
 }))
 
+vi.mock('./harkProxyAuto', () => ({
+  ensureHarkAutoProxy: () => undefined,
+  noteHarkNetworkFailure: () => undefined,
+  noteHarkNetworkSuccess: () => undefined,
+  stopHarkAutoProxy: () => undefined
+}))
+
 import {
   getHarkWatchDiagnostics,
   HARK_LIVE_WATCH_LIMIT,
+  isHarkStatusWatched,
   onHarkStatusEvent,
+  setHarkStatusReleaseHandler,
   touchHarkStatuses,
   unwatchAllHarkStatuses,
   watchHarkStatuses,
   type HarkConversationStatusEvent
 } from './harkStatusMonitor'
+import { HARK_OPENED_IDLE_MS } from '@shared/harkLive'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -130,5 +140,44 @@ describe('Hark status monitor', () => {
     expect(afterCompletion.find((watch) => watch.accountId === 'acc-working')?.working).toBe(false)
     expect(afterCompletion.find((watch) => watch.accountId === 'acc-working')?.hot).toBe(false)
     expect(afterCompletion.filter((watch) => watch.hot)).toHaveLength(HARK_LIVE_WATCH_LIMIT)
+  })
+
+  it('never starts a watch for an account the user did not open', async () => {
+    hoisted.statuses.mockResolvedValue({ statuses: {} })
+    watchHarkStatuses('acc-never-opened', { intervalMs: 30_000, refreshTitles: false })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(isHarkStatusWatched('acc-never-opened')).toBe(false)
+    expect(hoisted.statuses).not.toHaveBeenCalled()
+  })
+
+  it('releases an idle opened account, keeps a working one, and restores on reopen', async () => {
+    hoisted.list.mockResolvedValue({ conversations: [] })
+    let busy = true
+    hoisted.statuses.mockImplementation(async (accountId: string) => ({
+      statuses: accountId === 'acc-busy' && busy ? { p1: 'working' } : {}
+    }))
+    const released: string[] = []
+    setHarkStatusReleaseHandler((accountId) => released.push(accountId))
+    touchHarkStatuses('acc-idle')
+    touchHarkStatuses('acc-busy')
+    await vi.advanceTimersByTimeAsync(HARK_OPENED_IDLE_MS + 5_000)
+
+    expect(isHarkStatusWatched('acc-idle')).toBe(false)
+    expect(released).toEqual(['acc-idle'])
+    expect(isHarkStatusWatched('acc-busy')).toBe(true)
+
+    // The idle clock starts when the task finishes, not when it was opened.
+    busy = false
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(isHarkStatusWatched('acc-busy')).toBe(true)
+    await vi.advanceTimersByTimeAsync(HARK_OPENED_IDLE_MS)
+    expect(isHarkStatusWatched('acc-busy')).toBe(false)
+
+    hoisted.statuses.mockClear()
+    touchHarkStatuses('acc-idle')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(isHarkStatusWatched('acc-idle')).toBe(true)
+    expect(hoisted.statuses).toHaveBeenCalledWith('acc-idle')
+    setHarkStatusReleaseHandler(() => undefined)
   })
 })

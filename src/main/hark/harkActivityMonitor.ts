@@ -156,6 +156,10 @@ export function unwatchHarkActivity(accountId: string, conversationId?: string):
   watches.delete(id)
 }
 
+export function isHarkActivityWatched(accountId: string): boolean {
+  return watches.has(accountId.trim())
+}
+
 export function unwatchAllHarkActivity(): void {
   for (const accountId of [...watches.keys()]) unwatchHarkActivity(accountId)
 }
