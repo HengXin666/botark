@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, Clock3, Copy, CornerDownRight, Download, ExternalLink, FileText, Film, Image as ImageIcon, KeyRound, Loader2, Maximize2, Music, RotateCw, Wrench, ZoomIn } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, Clock3, Copy, CornerDownRight, Download, ExternalLink, FileText, Film, Image as ImageIcon, KeyRound, Loader2, Maximize2, Music, RotateCw, Wrench, ZoomIn } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { formatBytes, formatClock } from '@/lib/format'
 import { fetchCachedPlatformMedia } from '@/lib/mediaCache'
@@ -78,39 +78,70 @@ function DeliveryState({ message, onRetry }: Pick<MessageBubbleProps, 'message' 
   }
 }
 
+function ToolChip({ tool }: { tool: ChatToolCall }) {
+  const [open, setOpen] = useState(false)
+  const details = tool.details ?? []
+  return (
+    <li className="flex flex-col gap-0.5 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-secondary shadow-soft">
+      <div className="flex min-w-0 items-center gap-2">
+        {tool.status === 'running' ? (
+          <Loader2 className="size-3.5 shrink-0 animate-spin text-accent-600" aria-hidden />
+        ) : (
+          <Wrench className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+        )}
+        <span className="min-w-0 flex-1 truncate font-medium text-ink">{tool.name}</span>
+        {tool.toolType && tool.toolType !== tool.name && (
+          <span className="shrink-0 text-ink-muted">{tool.toolType}</span>
+        )}
+        <span className="shrink-0 tabular-nums text-ink-muted">
+          {tool.status === 'running' ? t('Running') : tool.status === 'errored' ? t('Failed') : t('Done')}
+        </span>
+        {details.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            aria-label={open ? t('Hide steps') : t('Show steps')}
+            className="shrink-0 rounded p-0.5 text-ink-muted hover:bg-active hover:text-ink"
+          >
+            <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} aria-hidden />
+          </button>
+        )}
+      </div>
+      {tool.summary && (
+        <p className="truncate pl-[22px] text-[11px] leading-4 text-ink-muted" title={tool.summary}>
+          {tool.summary}
+        </p>
+      )}
+      {tool.lastStep && !open && (
+        <p className="truncate pl-[22px] text-[11px] leading-4 text-ink-muted/80" title={tool.lastStep}>
+          {t('Last step')} · {tool.lastStep}
+        </p>
+      )}
+      {open && (
+        <ol className="mt-0.5 flex flex-col gap-0.5 border-l border-line pl-2.5 ml-[22px] text-[11px] leading-4 text-ink-muted">
+          {details.map((line, index) => (
+            <li key={index} className="break-words">
+              {line}
+            </li>
+          ))}
+          {tool.stepAt !== undefined && (
+            <li className="tabular-nums text-ink-muted/80">
+              {t('Updated')} {formatClock(tool.stepAt)}
+            </li>
+          )}
+        </ol>
+      )}
+    </li>
+  )
+}
+
 function ToolChips({ tools }: { tools: ChatToolCall[] }) {
   if (!tools.length) return null
   return (
     <ul className="mb-1.5 flex max-w-[78%] flex-col gap-1" aria-label={t('Tools')}>
       {tools.map((tool) => (
-        <li
-          key={tool.id}
-          className="flex flex-col gap-0.5 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-secondary shadow-soft"
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            {tool.status === 'running' ? (
-              <Loader2 className="size-3.5 shrink-0 animate-spin text-accent-600" aria-hidden />
-            ) : (
-              <Wrench className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
-            )}
-            <span className="min-w-0 flex-1 truncate font-medium text-ink">{tool.name}</span>
-            {tool.toolType && tool.toolType !== tool.name && (
-              <span className="shrink-0 text-ink-muted">{tool.toolType}</span>
-            )}
-            <span className="shrink-0 tabular-nums text-ink-muted">
-              {tool.status === 'running'
-                ? t('Running')
-                : tool.status === 'errored'
-                  ? t('Failed')
-                  : t('Done')}
-            </span>
-          </div>
-          {tool.summary && (
-            <p className="truncate pl-[22px] text-[11px] leading-4 text-ink-muted" title={tool.summary}>
-              {tool.summary}
-            </p>
-          )}
-        </li>
+        <ToolChip key={tool.id} tool={tool} />
       ))}
     </ul>
   )

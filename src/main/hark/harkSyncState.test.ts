@@ -324,4 +324,85 @@ describe('HarkConversationSyncState working status', () => {
     expect(tool?.status).toBe('completed')
     expect(tool?.detail).toBe('编辑器已打开')
   })
+
+  it('keeps live progress for every subagent of one message, not only the newest', () => {
+    const state = new HarkConversationSyncState()
+    const sub = (dispatchId: string, status: string) => ({ dispatchId, toolName: 'run_subagent', input: {}, status })
+    state.applyFrame(
+      JSON.stringify({
+        type: 'snapshot',
+        shape: 'records',
+        data: {
+          log: [{ id: 'm1' }],
+          messages: {
+            m1: { id: 'm1', role: 'assistant', content: '', toolCalls: [sub('tu_A', 'running'), sub('tu_B', 'running'), sub('tu_C', 'pending')] }
+          }
+        }
+      })
+    )
+    const line = (handle: string, text: string, since: number, lineKey?: string) => ({
+      op: 'narration_update',
+      value: { line: handle + ': ' + text, lineHandle: handle, ...(lineKey ? { lineKey } : {}), messageId: 'm1', since, visible: true, working: true }
+    })
+    state.applyFrame(
+      JSON.stringify({
+        type: 'patches',
+        data: [
+          line('docs-org', '正在读取项目文档和规则。', 1),
+          line('fix-gate', '正在检查代码仓库状态。', 2),
+          line('ux-pass', '正在查看界面截图。', 3),
+          { op: 'tool_update', id: 'm1', dispatchId: 'tu_C', fields: { status: 'completed' } },
+          line('docs-org', '正在使用我的电脑', 4, 'narration.shell.command'),
+          line('fix-gate', '正在运行类型检查。', 5),
+          { op: 'narration_update', value: { line: '正在等待专家', lineKey: 'narration.helpers.wait_for_helpers', messageId: 'm1', visible: true, working: true } }
+        ]
+      })
+    )
+    const tools = state.messages.get('m1')?.toolCalls ?? []
+    expect(tools.map((tool) => [tool.handle, tool.status, tool.detail])).toEqual([
+      ['docs-org', 'running', '正在使用我的电脑'],
+      ['fix-gate', 'running', '正在运行类型检查。'],
+      ['ux-pass', 'completed', '正在查看界面截图。']
+    ])
+    expect(tools[0]?.steps).toEqual(['正在读取项目文档和规则。'])
+    expect(tools[1]?.steps).toEqual(['正在检查代码仓库状态。', '正在运行类型检查。'])
+    expect(state.messages.get('m1')?.narration).toBe('正在等待专家')
+  })
+
+  it('keeps each subagent progress across a reconnect snapshot', () => {
+    const state = new HarkConversationSyncState()
+    const snapshot = (narration?: Record<string, unknown>) =>
+      JSON.stringify({
+        type: 'snapshot',
+        data: {
+          ...(narration ? { narration } : {}),
+          messages: [
+            {
+              id: 'm1',
+              role: 'assistant',
+              toolCalls: [
+                { dispatchId: 'tu_A', toolName: 'run_subagent', status: 'running' },
+                { dispatchId: 'tu_B', toolName: 'run_subagent', status: 'running' }
+              ]
+            }
+          ]
+        }
+      })
+    state.applyFrame(snapshot())
+    state.applyFrame(
+      JSON.stringify({
+        type: 'patches',
+        data: [
+          { op: 'narration_update', value: { line: 'a: 正在读取文件内容。', lineHandle: 'a', messageId: 'm1' } },
+          { op: 'narration_update', value: { line: 'b: 正在检查运行数据。', lineHandle: 'b', messageId: 'm1' } }
+        ]
+      })
+    )
+    state.applyFrame(snapshot({ line: 'b: 正在运行数据检查。', lineHandle: 'b', messageId: 'm1', working: true }))
+    const tools = state.messages.get('m1')?.toolCalls ?? []
+    expect(tools.map((tool) => [tool.handle, tool.detail])).toEqual([
+      ['a', '正在读取文件内容。'],
+      ['b', '正在运行数据检查。']
+    ])
+  })
 })
