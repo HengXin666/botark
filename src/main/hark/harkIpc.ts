@@ -32,6 +32,7 @@ import {
   listSessionCookieNames,
   listConversations,
   sendMessage,
+  sessionForAccount,
   timezoneName,
   uploadHarkAttachment,
   watchHarkConversationSync,
@@ -40,7 +41,7 @@ import {
   type HarkChatMessage,
   type HarkUploadedAttachment
 } from './harkClient'
-import { cancelHarkLogin, onHarkLoginEvent, openHarkLoginWindow } from './harkLogin'
+import { cancelHarkLogin, hasOpenHarkLogin, onHarkLoginEvent, openHarkLoginWindow } from './harkLogin'
 import { defaultMirrorSettings, mirrorWorkspace } from './remoteMirror'
 import { registerHarkFleetIpc } from './fleetGateway'
 import { importRemoteHarkAccount, listRemoteHarkImports } from './remoteHarkStore'
@@ -52,10 +53,13 @@ import {
   onHarkStatusEvent,
   setHarkNotificationClickHandler,
   touchHarkStatuses,
+  isHarkStatusWatched,
+  setHarkStatusReleaseHandler,
   unwatchHarkStatuses,
   watchHarkStatuses
 } from './harkStatusMonitor'
-import { unwatchHarkActivity, watchHarkActivity } from './harkActivityMonitor'
+import { isHarkActivityWatched, unwatchHarkActivity, watchHarkActivity } from './harkActivityMonitor'
+import { configureHarkConnections, releaseHarkConnections, withHarkConnection } from './harkConnections'
 import { ensureHarkAutoProxy } from './harkProxyAuto'
 import { formatHarkWorkSummary, shortHarkDispatch } from '@shared/harkActivity'
 
@@ -149,14 +153,16 @@ function broadcast(payload: unknown): void {
   }
 }
 
-async function statusFor(accountId: string): Promise<HarkAuthStatus> {
+function statusFor(accountId: string): Promise<HarkAuthStatus> {
+  return withHarkConnection(accountId, () => probeStatus(accountId))
+}
+
+async function probeStatus(accountId: string): Promise<HarkAuthStatus> {
   const hasProxy = Boolean(await loadAccountProxyUrl(accountId).catch(() => true))
   const probe = await probeHarkSession(accountId)
   if ('signedIn' in probe) {
     // Only an explicit signed-out answer stops watching. A failed probe
-    // (dead proxy / transient network) must keep the background watcher
-    // alive; otherwise the next connect attempt silently removes monitoring
-    // from accounts the user has already opened.
+    // (dead proxy / transient network) keeps an opened account's watcher.
     if (!probe.unavailable) {
       unwatchHarkStatuses(accountId)
       unwatchHarkActivity(accountId)
@@ -167,10 +173,6 @@ async function statusFor(accountId: string): Promise<HarkAuthStatus> {
     }
     return { accountId, signedIn: false, hasProxy, ...(probe.error ? { error: probe.error } : {}) }
   }
-  // Keep every signed-in account observable at the background rate. The
-  // status monitor promotes up to 10 opened/working accounts to its 5s live
-  // pool, so an account outside the current window is never unmonitored.
-  watchHarkStatuses(accountId, { intervalMs: 30_000, refreshTitles: false })
   return {
     accountId,
     signedIn: true,
@@ -573,9 +575,18 @@ export function registerHarkIpc(): void {
   if (registered) return
   registered = true
 
+  configureHarkConnections({
+    isLive: (accountId) =>
+      isHarkStatusWatched(accountId) || isHarkActivityWatched(accountId) || hasOpenHarkLogin(accountId),
+    close: (accountId) => sessionForAccount(accountId).closeAllConnections()
+  })
+  setHarkStatusReleaseHandler((accountId) => {
+    unwatchHarkActivity(accountId)
+    releaseHarkConnections(accountId)
+  })
+
   onHarkLoginEvent((event) => {
     if (event.signedIn) {
-      watchHarkStatuses(event.accountId)
       broadcast({
         type: 'login',
         accountId: event.accountId,
@@ -697,6 +708,6 @@ export function registerHarkIpc(): void {
     if (typeof req.accountId !== 'string' || typeof req.op !== 'string') {
       return { ok: false as const, status: 0, message: 'accountId and op required' }
     }
-    return runHarkRpc(req)
+    return withHarkConnection(req.accountId, () => runHarkRpc(req))
   })
 }

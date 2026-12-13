@@ -5,7 +5,14 @@ import {
   nextHarkPageDelay,
   selectHarkKeepAlivePages
 } from './harkPageKeepAlive'
+import { HARK_OPENED_IDLE_MS } from '@shared/harkLive'
 import type { Bot, BotAccount, ChatMessage } from '@/types'
+
+const NOW = 1_800_000_000_000
+
+function seenNow(bots: Bot[]): Record<string, number> {
+  return Object.fromEntries(bots.map((bot) => [bot.id, NOW]))
+}
 
 function makeBot(id: string, index: number, overrides: Partial<Bot> = {}): Bot {
   return {
@@ -67,7 +74,9 @@ describe('Hark background page keep-alive', () => {
       bots,
       accounts,
       messages,
-      selectedBotId: 'b34'
+      selectedBotId: 'b34',
+      seenAt: seenNow(bots),
+      now: NOW
     })
 
     expect(selected).toHaveLength(HARK_BACKGROUND_PAGE_LIMIT)
@@ -96,9 +105,27 @@ describe('Hark background page keep-alive', () => {
         bots,
         accounts,
         messages: {},
-        selectedBotId: null
+        selectedBotId: null,
+        seenAt: seenNow(bots),
+        now: NOW
       })
     ).toEqual(['ok'])
+  })
+
+  it('skips chats never opened in this run or unseen for the idle window', () => {
+    const bots = [makeBot('recent', 1), makeBot('stale', 2), makeBot('never', 3)]
+    const accounts = Object.fromEntries(bots.map((bot) => [bot.activeAccountId, makeAccount(bot.activeAccountId)]))
+
+    expect(
+      selectHarkKeepAlivePages({
+        bots,
+        accounts,
+        messages: {},
+        selectedBotId: null,
+        seenAt: { recent: NOW - 60_000, stale: NOW - HARK_OPENED_IDLE_MS },
+        now: NOW
+      })
+    ).toEqual(['recent'])
   })
 
   it('never refreshes background pages faster than 30 seconds and backs off failures', () => {

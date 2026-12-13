@@ -1,14 +1,15 @@
 /**
  * Main-process Hark status monitor.
  *
- * Every signed-in account keeps a background watcher (30s). Up to
- * HARK_LIVE_WATCH_LIMIT accounts form a live pool polled every 5s. Accounts
- * enter the live pool when the user opens them or when any of their
- * conversations is `working`. A working account stays pinned in the live pool
- * until its task finishes; only then may it be replaced by the next account.
+ * Only accounts the user opened are watched. Up to HARK_LIVE_WATCH_LIMIT of
+ * them form a live pool polled every 5s, the rest poll every 30s. A working
+ * account stays pinned in the live pool until its task finishes. An account
+ * idle and unseen for HARK_OPENED_IDLE_MS is dropped and its sockets released;
+ * opening it again starts a new watch.
  */
 
 import { BrowserWindow, Notification } from 'electron'
+import { HARK_OPENED_IDLE_MS } from '@shared/harkLive'
 import { getConversationStatuses, listConversations } from './harkClient'
 import {
   ensureHarkAutoProxy,
@@ -44,6 +45,8 @@ interface AccountWatch {
   lastPolledAt: number
   /** Whether any conversation is currently `working`. */
   working: boolean
+  /** When the last task finished; the idle clock starts from here too. */
+  finishedAt: number
   refreshTitles: boolean
   inFlight: boolean
   stopped: boolean
@@ -73,6 +76,7 @@ const TITLE_CACHE_TTL_MS = 60_000
 const watches = new Map<string, AccountWatch>()
 const listeners = new Set<StatusListener>()
 let notificationClickHandler: NotificationClickHandler | undefined
+let releaseHandler: ((accountId: string) => void) | undefined
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -189,6 +193,11 @@ function setWatchInterval(accountId: string, watch: AccountWatch, intervalMs: nu
   if (watch.timer) clearInterval(watch.timer)
   watch.intervalMs = intervalMs
   watch.timer = setInterval(() => {
+    const idleSince = Math.max(watch.lastTouchedAt, watch.finishedAt)
+    if (!watch.working && Date.now() - idleSince >= HARK_OPENED_IDLE_MS) {
+      unwatchHarkStatuses(accountId)
+      return
+    }
     void pollAccount(accountId)
   }, intervalMs)
   watch.timer.unref?.()
@@ -292,6 +301,7 @@ async function pollAccount(accountId: string): Promise<void> {
     emitStatusEvent({ type: 'conversationStatus', accountId, statuses: next, previous, completed })
     for (const item of completed) showCompletedNotification(accountId, item.conversationId, item.title)
     if (wasWorking && !watch.working) {
+      watch.finishedAt = Date.now()
       // The task is done; the account may now yield its live slot to a newer one.
       enforceLiveLimit()
     }
@@ -336,12 +346,15 @@ export function watchHarkStatuses(
     }
     return
   }
+  // Only an open request starts a watch; never-opened accounts hold no connection.
+  if (!wantsLive) return
   const watch: AccountWatch = {
-    intervalMs: wantsLive ? LIVE_POLL_INTERVAL_MS : BACKGROUND_POLL_INTERVAL_MS,
-    hot: wantsLive,
-    lastTouchedAt: wantsLive ? Date.now() : 0,
+    intervalMs: LIVE_POLL_INTERVAL_MS,
+    hot: true,
+    lastTouchedAt: Date.now(),
     lastPolledAt: 0,
     working: false,
+    finishedAt: 0,
     refreshTitles: refreshTitlesEnabled,
     inFlight: false,
     stopped: false,
@@ -350,18 +363,10 @@ export function watchHarkStatuses(
   }
   watches.set(id, watch)
   setWatchInterval(id, watch, watch.intervalMs)
-  if (wantsLive) {
-    ensureHarkAutoProxy(id)
-    void pollAccount(id)
-  } else {
-    // Stagger background start-up probes so dozens of accounts do not hit
-    // Hark's status endpoint simultaneously.
-    setTimeout(() => {
-      if (!watch.stopped && watches.get(id) === watch) void pollAccount(id)
-    }, Math.floor(Math.random() * Math.min(5_000, watch.intervalMs)))
-  }
+  ensureHarkAutoProxy(id)
+  void pollAccount(id)
   if (watch.refreshTitles) void refreshTitles(id)
-  if (wantsLive) enforceLiveLimit(id)
+  enforceLiveLimit(id)
 }
 
 /** Put an account into the real-time pool, creating its watcher if needed. */
@@ -384,6 +389,16 @@ export function unwatchHarkStatuses(accountId: string): void {
   if (watch.timer) clearInterval(watch.timer)
   watches.delete(id)
   stopHarkAutoProxy(id)
+  releaseHandler?.(id)
+}
+
+export function isHarkStatusWatched(accountId: string): boolean {
+  return watches.has(accountId.trim())
+}
+
+/** Called after a watch stops, so the caller can release the account's sockets. */
+export function setHarkStatusReleaseHandler(handler: (accountId: string) => void): void {
+  releaseHandler = handler
 }
 
 /** Last observed status map, for IPC queries. */

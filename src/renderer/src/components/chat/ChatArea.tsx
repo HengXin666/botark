@@ -158,17 +158,21 @@ export function ChatArea() {
     if (!harkAccountId) return
     const bridge = typeof window !== 'undefined' ? window.electron?.hark : undefined
     if (!bridge?.rpc) return
-    // Opening a Hark bot puts it in the main-process live pool (up to 10
-    // accounts at 5s). The watcher is intentionally NOT stopped on switch:
-    // accounts the user has opened keep updating in the background until their
-    // task completes and a newer account needs the slot.
-    void bridge.rpc({ accountId: harkAccountId, op: 'watchStatus', hot: true }).catch(() => undefined)
+    // Opening a Hark bot puts it in the main-process live pool. The watcher
+    // keeps running after a switch until the account has been idle and unseen
+    // for HARK_OPENED_IDLE_MS; the heartbeat keeps the visible one from aging out.
+    const touch = () => {
+      void bridge.rpc({ accountId: harkAccountId, op: 'watchStatus', hot: true }).catch(() => undefined)
+    }
+    touch()
+    const heartbeat = window.setInterval(touch, 60_000)
     if (harkSessionId && harkProjectsOpen === false) {
       void bridge
         .rpc({ accountId: harkAccountId, op: 'watchConversation', conversationId: harkSessionId })
         .catch(() => undefined)
     }
     return () => {
+      window.clearInterval(heartbeat)
       if (harkSessionId && harkProjectsOpen === false) {
         void bridge
           .rpc({ accountId: harkAccountId, op: 'unwatchConversation', conversationId: harkSessionId })

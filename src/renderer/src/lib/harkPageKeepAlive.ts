@@ -1,6 +1,7 @@
+import { HARK_OPENED_IDLE_MS } from '@shared/harkLive'
 import type { Bot, BotAccount, ChatMessage } from '@/types'
 
-/** Keep at least this many previously-opened Hark pages warm in the background. */
+/** Keep at most this many recently seen Hark pages warm in the background. */
 export const HARK_BACKGROUND_PAGE_LIMIT = 30
 /** Background pages are refreshed no faster than once every 30 seconds. */
 export const HARK_PAGE_REFRESH_MS = 30_000
@@ -26,16 +27,19 @@ function lastMessageAt(messages: ChatMessage[] | undefined): number {
 }
 
 /**
- * Pages worth keeping warm: Hark chats the user has already opened, whose
- * account is currently reachable, excluding the page that is already on screen
- * (that one keeps its full live watcher). Newest conversations get the limited
- * slots first so the pages the user is most likely to return to stay freshest.
+ * Pages worth keeping warm: Hark chats the user had on screen within
+ * HARK_OPENED_IDLE_MS, whose account is reachable, excluding the page on screen
+ * (that one keeps its full live watcher). Never-opened chats are never fetched.
+ * Newest conversations get the limited slots first.
  */
 export function selectHarkKeepAlivePages(args: {
   bots: Bot[]
   accounts: Record<string, BotAccount>
   messages: Record<string, ChatMessage[]>
   selectedBotId: string | null
+  /** When each bot was last on screen. */
+  seenAt: Record<string, number>
+  now: number
   limit?: number
 }): string[] {
   const limit = args.limit ?? HARK_BACKGROUND_PAGE_LIMIT
@@ -46,6 +50,7 @@ export function selectHarkKeepAlivePages(args: {
       if (bot.harkProjectsOpen !== false) return false
       if (!bot.activeSessionId) return false
       if (bot.id === args.selectedBotId) return false
+      if (args.now - (args.seenAt[bot.id] ?? 0) >= HARK_OPENED_IDLE_MS) return false
       const account = args.accounts[bot.activeAccountId]
       return Boolean(account && (account.status === 'online' || account.status === 'busy'))
     })

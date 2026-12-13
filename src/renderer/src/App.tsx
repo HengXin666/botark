@@ -191,19 +191,6 @@ export default function App() {
           a.status === 'offline' || a.status === 'error' ? 0 : 1
         return rank(left) - rank(right)
       })
-    // Start status monitoring for every Hark account before the slower auth
-    // probe pass. The main process keeps all of them on a 30s background watch
-    // and promotes up to 10 opened/working accounts to its 5s live pool, so
-    // accounts are observed from app launch even while connect() is still busy.
-    const harkBridge = getBridge()?.hark
-    if (harkBridge?.rpc) {
-      for (const account of orderedAccounts) {
-        if (account.platformId !== 'hark') continue
-        void harkBridge
-          .rpc({ accountId: account.id, op: 'watchStatus', intervalMs: 30_000, refreshTitles: false })
-          .catch(() => undefined)
-      }
-    }
     // Connect in batches of 10, offline/error accounts first. Firing 80 Hark
     // auth probes at once used to saturate the main process and still leave the
     // broken accounts last in line; four-at-a-time made later accounts wait too

@@ -112,6 +112,8 @@ export interface BotHubState {
   messageHistory: Record<string, MessageHistoryState>
   /** Hark: health of the low-frequency background refresh per bot (transient, not persisted). */
   harkPageSync: Record<string, HarkPageSyncState>
+  /** When each bot was last on screen; only these pages stay warm (transient, not persisted). */
+  harkSeenAt: Record<string, number>
   /** Bot ids whose reply is currently being generated. */
   typing: Record<string, boolean>
   /** Per-account Muse agent.status phrase. */
@@ -715,6 +717,7 @@ export const useBotStore = create<BotHubState>()(
     activity: {},
     messageHistory: {},
     harkPageSync: {},
+    harkSeenAt: {},
     selectedBotId: seed.bots[0]?.id ?? null,
     collapsedGroups: {},
     infoPanelOpen: true,
@@ -798,6 +801,11 @@ export const useBotStore = create<BotHubState>()(
               ? state.activeDocument
               : null,
           accounts: nextAccounts,
+          harkSeenAt: {
+            ...state.harkSeenAt,
+            ...(state.selectedBotId ? { [state.selectedBotId]: Date.now() } : {}),
+            [botId]: Date.now()
+          },
           bots: state.bots.map((b) => (b.id === botId && b.unread > 0 ? { ...b, unread: 0 } : b))
         }
       })
@@ -2921,6 +2929,7 @@ export const useBotStore = create<BotHubState>()(
         messages: fresh.messages,
         messageHistory: {},
         harkPageSync: {},
+        harkSeenAt: {},
         typing: {},
         activity: {},
         drafts: {},

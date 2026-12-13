@@ -162,7 +162,8 @@ export function usePendingProjects(): PendingProjectItem[] {
   const selectedBotId = useBotStore((state) => state.selectedBotId)
   const readAt = useProjectReadAt()
   const harkBots = useMemo(() => bots.filter((bot) => bot.platformId === 'hark'), [bots])
-  const refreshBotId = harkBots.find((bot) => bot.id === selectedBotId)?.id ?? harkBots[0]?.id
+  // Only the Hark bot on screen is refreshed; never-opened bots hold no connection.
+  const refreshBotId = harkBots.find((bot) => bot.id === selectedBotId)?.id
 
   useEffect(() => {
     if (!refreshBotId) return

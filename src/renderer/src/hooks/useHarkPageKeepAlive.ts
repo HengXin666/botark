@@ -31,7 +31,9 @@ function createScheduler(): Scheduler {
       bots: state.bots,
       accounts: state.accounts,
       messages: state.messages,
-      selectedBotId: state.selectedBotId
+      selectedBotId: state.selectedBotId,
+      seenAt: state.harkSeenAt,
+      now: Date.now()
     })
     const eligible = new Set(ids)
     for (const id of [...entries.keys()]) {
@@ -102,7 +104,7 @@ function createScheduler(): Scheduler {
 }
 
 /**
- * Keeps up to 30 previously-opened Hark pages warm without attaching 30 live
+ * Keeps up to 30 recently seen Hark pages warm without attaching 30 live
  * SSE streams. Each page is refreshed on a >=30s cadence (staggered at start),
  * and failed pages back off exponentially instead of reconnecting in a loop.
  *
