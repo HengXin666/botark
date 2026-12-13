@@ -2,6 +2,15 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.7.3] - 2026-12-14
+
+### Added
+- **每个子 Agent 都显示自己的实时动态**: 同一条消息派出多个子 Agent 时, 以前只有最新那个芯片会更新, 其余只剩 运行中 / 完成. Hark 的子 Agent 进度只靠 narration 的 lineHandle 区分, 现在每个 handle 写自己的芯片: 芯片名显示 handle, 显示当前动作和上一步, 可展开看最近步骤; 已完成的子 Agent 保留它最后做的事; 不带 handle 的主 Agent 行不再覆盖子 Agent 芯片. 只复用已打开会话的同步流, 不新增连接.
+
+### Validation
+- vitest 与 `npm run typecheck` 通过, 新增按真实帧形状写的 reducer 用例.
+- 隔离 Electron + Xvfb + 独立 user-data-dir + 本地假 app.hark.com: 3 个子 Agent (2 运行, 1 完成) 各自显示自己的动作, 只有 1 条同步流.
+
 ## [1.7.2] - 2026-12-14
 
 ### Fixed
