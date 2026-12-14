@@ -19,6 +19,11 @@ import type { WebhookService } from './webhookService'
 import { handleAccountOpsRoute } from './restApiAccountOps'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
+// Images sent with a message: count and per-image cap, body grows by base64's 4/3
+const MEDIA_MAX_COUNT = 9
+const MEDIA_MAX_BYTES = 10 * 1024 * 1024
+const MESSAGE_BODY_MAX_BYTES = Math.ceil((MEDIA_MAX_COUNT * MEDIA_MAX_BYTES * 4) / 3) + MAX_BODY_BYTES
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/
 // Reply watch: one pollReply long-wait, overall cap, consecutive errors before giving up
 const REPLY_POLL_MS = 45_000
 const REPLY_WATCH_MAX_MS = 30 * 60_000
@@ -238,13 +243,16 @@ function sendError(res: ServerResponse, status: number, code: string, message: s
   sendJson(res, status, { ok: false, error: { code, message } })
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
   let total = 0
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     total += buffer.length
-    if (total > MAX_BODY_BYTES) throw new ApiError(413, 'payload_too_large', '请求体过大')
+    if (total > maxBytes) {
+      if (maxBytes === MESSAGE_BODY_MAX_BYTES) throw new ApiError(400, 'media_too_large', '图片总量超过上限')
+      throw new ApiError(413, 'payload_too_large', '请求体过大')
+    }
     chunks.push(buffer)
   }
   const text = Buffer.concat(chunks).toString('utf8').trim()
@@ -263,6 +271,39 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
 
 function stringValue(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+export interface RestMessageMedia {
+  name: string
+  mimeType: string
+  dataBase64: string
+}
+
+/** Validates the optional `media` of a send request: images only, at most 9, each at most 10MB. */
+export function parseMessageMedia(raw: unknown): RestMessageMedia[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw new ApiError(400, 'invalid_media', 'media 必须是数组')
+  if (raw.length > MEDIA_MAX_COUNT) throw new ApiError(400, 'too_many_media', `media 最多 ${MEDIA_MAX_COUNT} 张`)
+  return raw.map((item, index) => {
+    const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
+    const mimeType = stringValue(row['mimeType']).toLowerCase()
+    const data = stringValue(row['data'])
+    if (!mimeType.startsWith('image/')) throw new ApiError(400, 'media_not_image', `media[${index}] 只收图片 (image/*)`)
+    if (!BASE64_RE.test(data)) throw new ApiError(400, 'invalid_media', `media[${index}].data 不是合法 base64`)
+    if (Buffer.byteLength(data, 'base64') > MEDIA_MAX_BYTES) {
+      throw new ApiError(400, 'media_too_large', `media[${index}] 超过 ${MEDIA_MAX_BYTES / 1024 / 1024}MB`)
+    }
+    return { name: stringValue(row['name']) || `image-${index + 1}`, mimeType, dataBase64: data }
+  })
+}
+
+/** Reads a send request: text may be empty when images are attached, never both. */
+async function readMessageBody(req: IncomingMessage): Promise<{ body: Record<string, unknown>; text: string; media: RestMessageMedia[] }> {
+  const body = await readJsonBody(req, MESSAGE_BODY_MAX_BYTES)
+  const text = stringValue(body['text'])
+  const media = parseMessageMedia(body['media'])
+  if (!text && media.length === 0) throw new ApiError(400, 'text_required', 'text 与 media 不能都为空')
+  return { body, text, media }
 }
 
 function numberValue(value: unknown): number | null {
@@ -768,7 +809,8 @@ export class RestApi {
     text: string,
     timezone?: string,
     keyId?: string,
-    notify = true
+    notify = true,
+    media: RestMessageMedia[] = []
   ): Promise<Record<string, unknown>> {
     const snapshot = this.snapshot()
     const account = this.findAccount(snapshot, accountId)
@@ -794,6 +836,8 @@ export class RestApi {
       op: 'sendMessage',
       conversationId: targetProject,
       text,
+      // The sendMessage op uploads these with uploadHarkAttachment into targetProject, then sends them as attachments
+      ...(media.length ? { attachments: media } : {}),
       ...(timezone ? { timezone } : {})
     })) as Record<string, unknown>
     this.recordTokenUsage(keyId, text, data)
@@ -1150,9 +1194,7 @@ export class RestApi {
       }
 
       if (parts[2] === 'bots' && parts[3] && parts[4] === 'messages' && parts.length === 5 && method === 'POST') {
-        const body = await readJsonBody(req)
-        const text = stringValue(body['text'])
-        if (!text) throw new ApiError(400, 'text_required', 'text 不能为空')
+        const { body, text, media } = await readMessageBody(req)
         const bot = this.findBot(this.snapshot(), parts[3])
         const accountId = stringValue(body['accountId']) || stringValue(bot['activeAccountId'])
         if (!accountId) throw new ApiError(400, 'account_required', '缺少 accountId')
@@ -1163,7 +1205,8 @@ export class RestApi {
           text,
           stringValue(body['timezone']) || undefined,
           identity.id,
-          body['notify'] !== false
+          body['notify'] !== false,
+          media
         )
         sendJson(res, 200, { ...result, botId: parts[3] })
         return true
@@ -1304,9 +1347,7 @@ export class RestApi {
       }
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'projects' && parts[5] && parts[6] === 'messages' && parts.length === 7 && method === 'POST') {
-        const body = await readJsonBody(req)
-        const text = stringValue(body['text'])
-        if (!text) throw new ApiError(400, 'text_required', 'text 不能为空')
+        const { body, text, media } = await readMessageBody(req)
         const result = await this.sendHarkMessage(
           parts[3]!,
           null,
@@ -1314,7 +1355,8 @@ export class RestApi {
           text,
           stringValue(body['timezone']) || undefined,
           identity.id,
-          body['notify'] !== false
+          body['notify'] !== false,
+          media
         )
         sendJson(res, 200, result)
         return true
