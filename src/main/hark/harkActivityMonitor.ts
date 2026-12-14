@@ -1,11 +1,6 @@
 /**
- * Live Hark activity subscription for the conversation currently open in the UI.
- *
- * `GET /api/conversations/status` only reports working/unread, which is why the
- * desktop used to show a generic `正在工作…`. The real status text travels on the
- * conversation sync stream as `narration_update` / `message_update.fields.narration`
- * patches. This monitor keeps that stream open for the active conversation and
- * forwards every change, falling back to `/api/sync/poll` when SSE cannot connect.
+ * Live Hark sync stream per opened conversation, kept open while the page is in the background
+ * so switching to it shows the current transcript; falls back to `/api/sync/poll` when SSE cannot connect.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -40,11 +35,16 @@ type ActivityListener = (update: HarkActivityUpdate) => void
 interface ActivityWatch {
   accountId: string
   conversationId: string
+  listener: ActivityListener
   controller: AbortController
   stopped: boolean
   lastText: string | null
   lastBusy: boolean | null
-  lastRevision: number
+  /** Message ids changed since the last publish; frames are coalesced into one update. */
+  pending: Set<string>
+  flushTimer: ReturnType<typeof setTimeout> | null
+  /** Last published content per message, so a reconnect snapshot does not resend the transcript. */
+  sent: Map<string, string>
   /** Last failure logged, so a flapping stream does not flood the log. */
   lastError: string | null
   /** Consecutive failed connection attempts; drives the reconnect backoff. */
@@ -54,7 +54,12 @@ interface ActivityWatch {
 }
 
 const watches = new Map<string, ActivityWatch>()
-const SSE_READ_TIMEOUT_MS = 45_000
+/** A stream with no bytes (not even a heartbeat) for this long is treated as dead and redialed. */
+const SSE_IDLE_TIMEOUT_MS = 45_000
+/** Healthy streams are still recycled occasionally so a silently stuck connection cannot live forever. */
+const SSE_MAX_STREAM_MS = 15 * 60_000
+/** Frames arriving within this window reach the renderer as one update. */
+export const ACTIVITY_PUBLISH_COALESCE_MS = 50
 const POLL_INTERVAL_MS = 30_000
 const POLL_FALLBACK_MS = 30_000
 const RETRY_BASE_MS = 30_000
@@ -88,10 +93,10 @@ function logFailure(watch: ActivityWatch, stage: string, error: unknown): void {
   console.warn('[hark-activity]', watch.conversationId.slice(0, 8), message)
 }
 
-function publishHealth(watch: ActivityWatch, listener: ActivityListener, stale: boolean): void {
+function publishHealth(watch: ActivityWatch, stale: boolean): void {
   if (watch.healthStale === stale) return
   watch.healthStale = stale
-  listener({
+  watch.listener({
     conversationId: watch.conversationId,
     text: stale ? '同步连接中断，正在重试' : null,
     busy: false,
@@ -99,16 +104,32 @@ function publishHealth(watch: ActivityWatch, listener: ActivityListener, stale: 
   })
 }
 
-function publish(state: HarkConversationSyncState, watch: ActivityWatch, listener: ActivityListener): void {
+function publish(state: HarkConversationSyncState, watch: ActivityWatch): void {
+  for (const message of state.touchedMessages()) watch.pending.add(message.id)
+  if (watch.flushTimer) return
+  watch.flushTimer = setTimeout(() => flush(state, watch), ACTIVITY_PUBLISH_COALESCE_MS)
+}
+
+function flush(state: HarkConversationSyncState, watch: ActivityWatch): void {
+  watch.flushTimer = null
+  if (watch.stopped) return
   const text = state.activityText()
   // Text alone is not liveness: a finished turn can still carry its last line.
   const busy = state.isWorking()
-  const messages = state.touchedMessages()
-  if (text === watch.lastText && busy === watch.lastBusy && state.revision === watch.lastRevision) return
+  const messages: HarkChatMessage[] = []
+  for (const id of watch.pending) {
+    const message = state.messages.get(id)
+    if (!message) continue
+    const signature = JSON.stringify(message)
+    if (watch.sent.get(id) === signature) continue
+    watch.sent.set(id, signature)
+    messages.push(message)
+  }
+  watch.pending.clear()
+  if (text === watch.lastText && busy === watch.lastBusy && messages.length === 0) return
   watch.lastText = text
   watch.lastBusy = busy
-  watch.lastRevision = state.revision
-  listener({
+  watch.listener({
     conversationId: watch.conversationId,
     text,
     busy,
@@ -118,7 +139,7 @@ function publish(state: HarkConversationSyncState, watch: ActivityWatch, listene
   })
 }
 
-/** Start (or replace) the live activity watch for one account. */
+/** Start the live watch for one account's open conversation; an existing watch on the same conversation keeps running. */
 export function watchHarkActivity(
   accountId: string,
   conversationId: string,
@@ -127,22 +148,30 @@ export function watchHarkActivity(
   const id = accountId.trim()
   const cid = conversationId.trim()
   if (!id || !cid) return
+  const existing = watches.get(id)
+  if (existing && existing.conversationId === cid) {
+    existing.listener = listener
+    return
+  }
   unwatchHarkActivity(id)
   const watch: ActivityWatch = {
     accountId: id,
     conversationId: cid,
+    listener,
     controller: new AbortController(),
     stopped: false,
     lastText: null,
     lastBusy: null,
-    lastRevision: -1,
+    pending: new Set(),
+    flushTimer: null,
+    sent: new Map(),
     lastError: null,
     failures: 0,
     healthStale: false
   }
   watches.set(id, watch)
   ensureHarkAutoProxy(id)
-  void run(watch, listener)
+  void run(watch)
 }
 
 /** Stop the activity watch for an account, optionally only for one conversation. */
@@ -152,6 +181,7 @@ export function unwatchHarkActivity(accountId: string, conversationId?: string):
   if (!watch) return
   if (conversationId && watch.conversationId !== conversationId.trim()) return
   watch.stopped = true
+  if (watch.flushTimer) clearTimeout(watch.flushTimer)
   watch.controller.abort()
   watches.delete(id)
 }
@@ -164,7 +194,7 @@ export function unwatchAllHarkActivity(): void {
   for (const accountId of [...watches.keys()]) unwatchHarkActivity(accountId)
 }
 
-async function run(watch: ActivityWatch, listener: ActivityListener): Promise<void> {
+async function run(watch: ActivityWatch): Promise<void> {
   const state = new HarkConversationSyncState()
   // A tab identity must survive reconnects; a fresh manager on every retry would
   // look like a different viewer to Hark's sync hub.
@@ -172,6 +202,16 @@ async function run(watch: ActivityWatch, listener: ActivityListener): Promise<vo
   let dial = 'initial'
   while (!watch.stopped) {
     let connected = false
+    let idleExpired = false
+    const attempt = new AbortController()
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+    const armIdle = (): void => {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => {
+        idleExpired = true
+        attempt.abort()
+      }, SSE_IDLE_TIMEOUT_MS)
+    }
     try {
       const session = await preparedSessionForAccount(watch.accountId)
       const url = new URL(`${HARK_API_BASE}/sync/conversation`)
@@ -186,7 +226,7 @@ async function run(watch: ActivityWatch, listener: ActivityListener): Promise<vo
       const response = await session.fetch(url.toString(), {
         method: 'GET',
         headers: harkClientHeaders({ Accept: 'text/event-stream', 'Cache-Control': 'no-cache' }),
-        signal: AbortSignal.any([watch.controller.signal, AbortSignal.timeout(SSE_READ_TIMEOUT_MS)])
+        signal: AbortSignal.any([watch.controller.signal, attempt.signal, AbortSignal.timeout(SSE_MAX_STREAM_MS)])
       })
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
         throw new Error(`Hark sync stream unavailable (${response.status})`)
@@ -194,24 +234,27 @@ async function run(watch: ActivityWatch, listener: ActivityListener): Promise<vo
       if (watch.lastError) console.info('[hark-activity]', watch.conversationId.slice(0, 8), 'sync stream connected')
       watch.lastError = null
       watch.failures = 0
-      publishHealth(watch, listener, false)
+      publishHealth(watch, false)
       noteHarkNetworkSuccess(watch.accountId)
       connected = true
-      await readStream(response.body, state, watch, listener)
+      armIdle()
+      await readStream(response.body, state, watch, armIdle)
       if (watch.stopped) return
       // A stream that ends cleanly (not via the read-cap timeout) is still a
       // disconnect from the client's point of view; do not redial in a loop.
       await sleep(RETRY_BASE_MS, watch.controller.signal)
     } catch (error) {
       if (watch.stopped) return
-      // The read cap recycles a healthy stream every few minutes: just redial.
-      if (connected && error instanceof Error && error.name === 'TimeoutError') continue
+      // An idle or long-lived stream is recycled on purpose: just redial.
+      if (connected && (idleExpired || (error instanceof Error && error.name === 'TimeoutError'))) continue
       logFailure(watch, 'sync stream', error)
       watch.failures += 1
-      if (watch.failures >= 2) publishHealth(watch, listener, true)
-      await pollFallback(watch, state, listener)
+      if (watch.failures >= 2) publishHealth(watch, true)
+      await pollFallback(watch, state)
       if (watch.stopped) return
       await sleep(nextActivityRetryDelay(watch.failures), watch.controller.signal)
+    } finally {
+      if (idleTimer) clearTimeout(idleTimer)
     }
   }
 }
@@ -220,7 +263,7 @@ async function readStream(
   body: ReadableStream<Uint8Array>,
   state: HarkConversationSyncState,
   watch: ActivityWatch,
-  listener: ActivityListener
+  onBytes: () => void
 ): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
@@ -231,6 +274,7 @@ async function readStream(
     while (!watch.stopped) {
       const { done, value } = await reader.read()
       if (done) break
+      onBytes()
       buffer += decoder.decode(value, { stream: true })
       let newline: number
       while ((newline = buffer.indexOf('\n')) >= 0) {
@@ -240,7 +284,7 @@ async function readStream(
           if (dataLines.length > 0) {
             const payload = dataLines.join('\n')
             dataLines = []
-            if (eventType === 'message' && state.applyFrame(payload)) publish(state, watch, listener)
+            if (eventType === 'message' && state.applyFrame(payload)) publish(state, watch)
           }
           eventType = 'message'
         } else if (line.startsWith('event:')) {
@@ -261,8 +305,7 @@ async function readStream(
 
 async function pollFallback(
   watch: ActivityWatch,
-  state: HarkConversationSyncState,
-  listener: ActivityListener
+  state: HarkConversationSyncState
 ): Promise<void> {
   let session: Session
   try {
@@ -300,7 +343,7 @@ async function pollFallback(
           if (payload.cursor) cursor = payload.cursor
           if (payload.floor) floor = payload.floor
           for (const frame of payload.frames) {
-            if (state.applyFrame(frame)) publish(state, watch, listener)
+            if (state.applyFrame(frame)) publish(state, watch)
           }
         }
       } else {

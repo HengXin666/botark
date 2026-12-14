@@ -5,6 +5,8 @@ import type { Bot, BotAccount, ChatMessage } from '@/types'
 export const HARK_BACKGROUND_PAGE_LIMIT = 30
 /** Background pages are refreshed no faster than once every 30 seconds. */
 export const HARK_PAGE_REFRESH_MS = 30_000
+/** After a good refresh the live sync stream carries the page; the snapshot only double-checks it. */
+export const HARK_PAGE_VERIFY_MS = 5 * 60_000
 /** After this many consecutive failures the page is shown as disconnected instead of pretending to be alive. */
 export const HARK_PAGE_STALE_AFTER_FAILURES = 2
 /** Back off failed pages up to five minutes so a dead session does not hammer Hark. */
