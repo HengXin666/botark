@@ -30,6 +30,7 @@ import {
   type ApiKeyView
 } from '@shared/apiKeys'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
+import { ACCOUNT_OPS_CHANNELS, type AccountOp } from '@shared/accountOps'
 import { WORKSPACE_PORTAL_CHANNEL } from '@shared/workspacePortal'
 import {
   FLOATING_TASK_FOCUS_CHANNEL,
@@ -259,6 +260,16 @@ const bridge: BotHubBridge = {
       const handler = (_event: Electron.IpcRendererEvent, tasks: FloatingTask[]) => listener(tasks)
       ipcRenderer.on(FLOATING_TASKS_UPDATE_CHANNEL, handler)
       return () => ipcRenderer.removeListener(FLOATING_TASKS_UPDATE_CHANNEL, handler)
+    }
+  },
+  accountOps: {
+    record: (inputs) => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.record, inputs),
+    seed: (entries) => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.seed, entries),
+    since: (seq) => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.since, seq),
+    onAppended: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, ops: AccountOp[]) => listener(ops)
+      ipcRenderer.on(ACCOUNT_OPS_CHANNELS.appended, handler)
+      return () => ipcRenderer.removeListener(ACCOUNT_OPS_CHANNELS.appended, handler)
     }
   },
   vault: {

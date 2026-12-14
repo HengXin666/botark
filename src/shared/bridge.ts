@@ -69,6 +69,7 @@ import type {
 import type { ApiKeysBridge } from './apiKeys'
 import type { WorkspaceBridge } from './workspace'
 import type { WorkspaceMetadataBridge } from './workspaceMetadata'
+import type { AccountOpsBridge } from './accountOps'
 import type { PortalBridge } from './workspacePortal'
 import type {
   FleetPlan,
@@ -334,5 +335,6 @@ export interface BotHubBridge {
   readonly workspace?: WorkspaceBridge
   readonly workspacePortal?: PortalBridge
   readonly workspaceMetadata?: WorkspaceMetadataBridge
+  readonly accountOps?: AccountOpsBridge
   readonly floating?: FloatingBridge
 }
