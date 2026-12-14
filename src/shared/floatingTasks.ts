@@ -1,8 +1,11 @@
 import { harkProjectTitle, type HarkProjectSummary } from './harkProjects'
 
-export const FLOATING_TASKS_KEY = 'botark:floating-tasks'
 export const FLOATING_TASK_FOCUS_CHANNEL = 'bothub:floating:focus'
 export const FLOATING_TASK_OPEN_CHANNEL = 'bothub:floating:open-task'
+export const FLOATING_TASKS_PUBLISH_CHANNEL = 'bothub:floating:publish'
+export const FLOATING_TASKS_SNAPSHOT_CHANNEL = 'bothub:floating:snapshot'
+export const FLOATING_TASKS_UPDATE_CHANNEL = 'bothub:floating:tasks'
+export const FLOATING_WINDOW_TITLE = 'BotArk 任务'
 
 export type FloatingTaskState = 'working' | 'completed'
 
@@ -23,6 +26,8 @@ export interface FloatingTask {
   at: number
   /** Latest narration / activity line while the bot is working. */
   progress?: string
+  /** Running sub-agents of the account that owns this task. */
+  subagents?: number
   botId: string
   kind: 'hark' | 'bot'
   projectId?: string
@@ -51,7 +56,7 @@ interface FloatingBotLike {
 export interface FloatingTaskSourceState {
   bots?: FloatingBotLike[]
   typing?: Record<string, boolean>
-  activity?: Record<string, { busy?: boolean; text?: string | null }>
+  activity?: Record<string, { busy?: boolean; text?: string | null; subagents?: number }>
 }
 
 const COMPLETED = new Set(['complete', 'completed', 'done', 'ended', 'finished'])
@@ -87,6 +92,7 @@ export function collectFloatingTasks(state: FloatingTaskSourceState): FloatingTa
     )
     const activity = bot.activeAccountId ? state.activity?.[bot.activeAccountId] : undefined
     const progress = activity?.busy ? activity.text?.trim() || '' : ''
+    const subagents = activity?.busy && activity.subagents ? activity.subagents : 0
     // The account-level narration belongs to the active project. With a single
     // working project it is unambiguous; with several, only the active one gets it.
     const currentWorkingId =
@@ -110,6 +116,7 @@ export function collectFloatingTasks(state: FloatingTaskSourceState): FloatingTa
           state: 'working',
           at,
           progress: project.id === currentWorkingId && progress ? progress : '正在工作…',
+          ...(project.id === currentWorkingId && subagents ? { subagents } : {}),
           botId: bot.id,
           kind: 'hark',
           projectId: project.id,
@@ -145,6 +152,7 @@ export function collectFloatingTasks(state: FloatingTaskSourceState): FloatingTa
         state: 'working',
         at: 0,
         progress: progress || '正在回复',
+        ...(subagents ? { subagents } : {}),
         botId: bot.id,
         kind: 'bot',
         avatar: bot.avatar,
@@ -162,4 +170,29 @@ export function collectFloatingTasks(state: FloatingTaskSourceState): FloatingTa
     .sort((left, right) => right.at - left.at)
     .slice(0, 24)
   return [...working, ...completed]
+}
+
+/** Validate a task list that crossed a process boundary. */
+export function parseFloatingTasks(raw: unknown): FloatingTask[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (item): item is FloatingTask =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as FloatingTask).id === 'string' &&
+      typeof (item as FloatingTask).title === 'string' &&
+      ((item as FloatingTask).state === 'working' || (item as FloatingTask).state === 'completed')
+  )
+}
+
+/** Short Chinese relative time, e.g. "刚刚", "5 分钟前", "2 小时前". */
+export function formatAgo(at: number, now: number): string {
+  if (!at || at > now + 60_000) return ''
+  const seconds = Math.max(0, Math.round((now - at) / 1000))
+  if (seconds < 45) return '刚刚'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.round(hours / 24)} 天前`
 }

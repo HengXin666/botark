@@ -304,6 +304,12 @@ export interface FloatingBridge {
   focusMain(target?: import('./floatingTasks').FloatingTaskTarget): Promise<boolean>
   /** Receive task-open requests from the floating window. */
   onOpenTask(listener: (target: import('./floatingTasks').FloatingTaskTarget) => void): () => void
+  /** Main workspace: hand the current task list to the floating window. */
+  publishTasks(tasks: import('./floatingTasks').FloatingTask[]): void
+  /** Floating window: the last published task list. */
+  tasksSnapshot(): Promise<import('./floatingTasks').FloatingTask[]>
+  /** Floating window: receive every published task list. */
+  onTasks(listener: (tasks: import('./floatingTasks').FloatingTask[]) => void): () => void
 }
 
 export interface BotHubBridge {

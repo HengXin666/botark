@@ -61,6 +61,7 @@ import type {
 import { driveEmailOtpLogin } from './museAutoLogin'
 import type { MuseAutoLoginRequest, MuseAutoLoginResult } from '@shared/museBatch'
 import { applyMuseKeepAlive, MUSE_HEALTH_SCRIPT, museWakeScript } from './museKeepAlive'
+import { raiseWindow } from '../mainWindowFocus'
 
 const MUSE_ORIGIN = 'https://muse.ai'
 const QUOTA_POLL_MS = 60_000
@@ -424,10 +425,7 @@ export class MuseSessionManager {
       if (!Notification.isSupported()) return
       const n = new Notification({ title, body: body.slice(0, 180), silent: false })
       n.on('click', () => {
-        if (!this.window.isDestroyed()) {
-          this.window.show()
-          this.window.focus()
-        }
+        raiseWindow(this.window)
       })
       n.show()
     } catch (error) {

@@ -34,6 +34,10 @@ import { WORKSPACE_PORTAL_CHANNEL } from '@shared/workspacePortal'
 import {
   FLOATING_TASK_FOCUS_CHANNEL,
   FLOATING_TASK_OPEN_CHANNEL,
+  FLOATING_TASKS_PUBLISH_CHANNEL,
+  FLOATING_TASKS_SNAPSHOT_CHANNEL,
+  FLOATING_TASKS_UPDATE_CHANNEL,
+  type FloatingTask,
   type FloatingTaskTarget
 } from '@shared/floatingTasks'
 
@@ -248,6 +252,13 @@ const bridge: BotHubBridge = {
       const handler = (_event: Electron.IpcRendererEvent, target: FloatingTaskTarget) => listener(target)
       ipcRenderer.on(FLOATING_TASK_OPEN_CHANNEL, handler)
       return () => ipcRenderer.removeListener(FLOATING_TASK_OPEN_CHANNEL, handler)
+    },
+    publishTasks: (tasks: FloatingTask[]) => ipcRenderer.send(FLOATING_TASKS_PUBLISH_CHANNEL, tasks),
+    tasksSnapshot: () => ipcRenderer.invoke(FLOATING_TASKS_SNAPSHOT_CHANNEL) as Promise<FloatingTask[]>,
+    onTasks: (listener: (tasks: FloatingTask[]) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, tasks: FloatingTask[]) => listener(tasks)
+      ipcRenderer.on(FLOATING_TASKS_UPDATE_CHANNEL, handler)
+      return () => ipcRenderer.removeListener(FLOATING_TASKS_UPDATE_CHANNEL, handler)
     }
   },
   vault: {

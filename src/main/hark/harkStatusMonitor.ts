@@ -8,7 +8,8 @@
  * opening it again starts a new watch.
  */
 
-import { BrowserWindow, Notification } from 'electron'
+import { Notification } from 'electron'
+import { focusMainWindow } from '../mainWindowFocus'
 import { HARK_OPENED_IDLE_MS } from '@shared/harkLive'
 import { getConversationStatuses, listConversations } from './harkClient'
 import {
@@ -151,20 +152,8 @@ function titleFor(watch: AccountWatch, conversationId: string): string {
   return 'Hark 项目'
 }
 
-function focusFirstWindow(): void {
-  try {
-    const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed())
-    if (!window) return
-    if (window.isMinimized()) window.restore()
-    window.show()
-    window.focus()
-  } catch (error) {
-    console.warn('[hark] status', 'focus window failed', errorMessage(error))
-  }
-}
-
 function handleNotificationClick(accountId: string, conversationId: string): void {
-  focusFirstWindow()
+  focusMainWindow()
   if (!notificationClickHandler) return
   try {
     notificationClickHandler(accountId, conversationId)
