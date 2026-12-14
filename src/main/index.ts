@@ -25,6 +25,7 @@ import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
 import { captureIpcHandlers, startWebGateway, stopWebGateway } from './web/webGateway'
 import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
+import { registerAccountLogIpc } from './accountLog/accountLogIpc'
 import { closeFloatingWindow, ensureFloatingWindow, registerFloatingWindow } from './floatingWindow'
 import { raiseWindow, setMainWindowFocuser } from './mainWindowFocus'
 import { FLOATING_TASK_OPEN_CHANNEL, type FloatingTaskTarget } from '../shared/floatingTasks'
@@ -325,6 +326,7 @@ app.whenReady().then(async () => {
   registerMobileSyncIpc()
   registerVaultIpc()
   registerApiKeyIpc()
+  registerAccountLogIpc()
   registerWorkspaceIpc(() => mainWindow)
   registerWorkspacePortalIpc(() => mainWindow)
   if (!WEB_MODE) setMainWindowFocuser(focusMainWindow)

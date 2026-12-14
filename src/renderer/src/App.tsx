@@ -17,6 +17,7 @@ import { useHarkPageKeepAlive } from '@/hooks/useHarkPageKeepAlive'
 import { useGlobalShortcuts } from '@/lib/shortcuts'
 import { startAdapterBridge } from '@/services/adapterBridge'
 import { startMobileSyncBridge } from '@/services/mobileSyncBridge'
+import { startAccountOpsRecorder } from '@/services/accountOpsRecorder'
 import { useBotStore } from '@/store/botStore'
 import { startPrefsSync, usePrefsStore } from '@/store/prefsStore'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
@@ -88,6 +89,8 @@ export default function App() {
   }, [])
 
   useEffect(() => startWorkspaceMetadataBridge(), [])
+
+  useEffect(() => startAccountOpsRecorder(), [])
 
   useEffect(() => {
     const moved = restoreAutoGroupedBots()

@@ -23,6 +23,7 @@ import { API_KEY_CHANNELS, type ApiKeyAuditEntry, type ApiKeyCreateResult, type 
 import { MOBILE_SYNC_CHANNELS } from '@shared/mobileSync'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
 import { WORKSPACE_METADATA_CHANNEL } from '@shared/workspaceMetadata'
+import { ACCOUNT_OPS_CHANNELS } from '@shared/accountOps'
 import { WORKSPACE_PORTAL_CHANNEL } from '@shared/workspacePortal'
 
 declare global {
@@ -303,6 +304,10 @@ export function installWebBridge(): void {
     },
     workspaceMetadata: {
       onApply: (listener: Listener) => subscribe(WORKSPACE_METADATA_CHANNEL, listener)
+    },
+    accountOps: {
+      ...namespaceFromChannels(ACCOUNT_OPS_CHANNELS),
+      onAppended: (listener: Listener) => subscribe(ACCOUNT_OPS_CHANNELS.appended, listener)
     },
     apiKeys: {
       list: () => invoke(API_KEY_CHANNELS.list, []) as Promise<ApiKeyView[]>,
