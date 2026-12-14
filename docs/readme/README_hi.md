@@ -64,7 +64,7 @@ Muse, Grok Bot, Hark और Dot के बॉट साइडबार में
 
 ## ⚡ जल्दी शुरू करें
 
-[नवीनतम रिलीज़](https://github.com/HengXin666/botark/releases/latest) से अपने सिस्टम की फ़ाइल डाउनलोड करें:
+BotArk केवल Linux के लिए है। [नवीनतम रिलीज़](https://github.com/HengXin666/botark/releases/latest) से AppImage डाउनलोड करें:
 
 | सिस्टम | फ़ाइल |
 | :--- | :--- |

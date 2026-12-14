@@ -167,7 +167,7 @@ BotArk 不是简单的网页套壳，右侧操作台（`⌘I`）会根据每个�
 
 ### 1. 下载安装
 
-前往 [**GitHub Releases 最新版本**](https://github.com/HengXin666/botark/releases/latest) 下载对应系统的安装包：
+BotArk 只发布 Linux 版。前往 [**GitHub Releases 最新版本**](https://github.com/HengXin666/botark/releases/latest) 下载 AppImage：
 
 | 系统平台 | 安装包 | 说明 |
 | :--- | :--- | :--- |

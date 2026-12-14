@@ -64,7 +64,7 @@ As mensagens mostram *enviando*, *entregue · respondendo*, *sem resposta* ou *f
 
 ## ⚡ Início rápido
 
-Baixe o arquivo para o seu sistema na [versão mais recente](https://github.com/HengXin666/botark/releases/latest):
+O BotArk é só para Linux. Baixe o AppImage na [versão mais recente](https://github.com/HengXin666/botark/releases/latest):
 
 | Sistema | Arquivo |
 | :--- | :--- |

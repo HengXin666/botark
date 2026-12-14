@@ -66,7 +66,7 @@ Muse・Grok Bot・Hark・Dot の Bot をサイドバーにグループごとに�
 
 ## ⚡ クイックスタート
 
-[最新リリース](https://github.com/HengXin666/botark/releases/latest) からお使いの OS 用のファイルをダウンロードしてください。
+BotArk は Linux 専用です。[最新リリース](https://github.com/HengXin666/botark/releases/latest) から AppImage をダウンロードしてください。
 
 | OS | ファイル |
 | :--- | :--- |

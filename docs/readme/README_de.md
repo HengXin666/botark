@@ -64,7 +64,7 @@ Nachrichten zeigen *wird gesendet*, *zugestellt · Antwort folgt*, *keine Antwor
 
 ## ⚡ Schnellstart
 
-Laden Sie die Datei für Ihr System aus der [neuesten Version](https://github.com/HengXin666/botark/releases/latest) herunter:
+BotArk gibt es nur für Linux. Laden Sie das AppImage aus der [neuesten Version](https://github.com/HengXin666/botark/releases/latest) herunter:
 
 | System | Datei |
 | :--- | :--- |

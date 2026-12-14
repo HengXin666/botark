@@ -259,9 +259,6 @@ export function LandingApp() {
           <a href="#" className="flex items-center gap-2.5 text-white no-underline">
             <img src="./logo.png" alt="BotArk" className="size-8 rounded-lg object-contain" />
             <span className="text-[16px] font-bold tracking-tight">BotArk</span>
-            <span className="hidden rounded-full border border-blue-400/30 bg-blue-500/15 px-2 py-0.5 font-mono text-[11px] font-medium text-blue-300 sm:inline-block">
-              v0.9.0
-            </span>
           </a>
 
           <nav className="hidden items-center gap-6 text-[13.5px] font-medium text-slate-300 md:flex">
