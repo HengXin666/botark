@@ -158,9 +158,10 @@ export function ChatArea() {
     if (!harkAccountId) return
     const bridge = typeof window !== 'undefined' ? window.electron?.hark : undefined
     if (!bridge?.rpc) return
-    // Opening a Hark bot puts it in the main-process live pool. The watcher
-    // keeps running after a switch until the account has been idle and unseen
-    // for HARK_OPENED_IDLE_MS; the heartbeat keeps the visible one from aging out.
+    // Opening a Hark bot puts it in the main-process live pool. The status and
+    // conversation watchers keep running after a switch, so a background page stays
+    // current, until the account has been idle and unseen for HARK_OPENED_IDLE_MS;
+    // the heartbeat keeps the visible one from aging out.
     const touch = () => {
       void bridge.rpc({ accountId: harkAccountId, op: 'watchStatus', hot: true }).catch(() => undefined)
     }
@@ -171,14 +172,7 @@ export function ChatArea() {
         .rpc({ accountId: harkAccountId, op: 'watchConversation', conversationId: harkSessionId })
         .catch(() => undefined)
     }
-    return () => {
-      window.clearInterval(heartbeat)
-      if (harkSessionId && harkProjectsOpen === false) {
-        void bridge
-          .rpc({ accountId: harkAccountId, op: 'unwatchConversation', conversationId: harkSessionId })
-          .catch(() => undefined)
-      }
-    }
+    return () => window.clearInterval(heartbeat)
   }, [harkSessionId, harkAccountId, harkProjectsOpen])
 
   if (!bot) {

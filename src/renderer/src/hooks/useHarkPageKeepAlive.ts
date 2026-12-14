@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import {
   HARK_PAGE_REFRESH_MS,
+  HARK_PAGE_VERIFY_MS,
   HARK_PAGE_STALE_AFTER_FAILURES,
   nextHarkPageDelay,
   selectHarkKeepAlivePages
@@ -66,7 +67,7 @@ function createScheduler(): Scheduler {
           if (!entry) return
           if (result.ok) {
             entry.failures = 0
-            entry.nextAt = Date.now() + HARK_PAGE_REFRESH_MS
+            entry.nextAt = Date.now() + HARK_PAGE_VERIFY_MS
             setSync(id, {
               status: 'ok',
               failures: 0,
@@ -104,9 +105,9 @@ function createScheduler(): Scheduler {
 }
 
 /**
- * Keeps up to 30 recently seen Hark pages warm without attaching 30 live
- * SSE streams. Each page is refreshed on a >=30s cadence (staggered at start),
- * and failed pages back off exponentially instead of reconnecting in a loop.
+ * Safety net for up to 30 recently seen Hark pages whose live sync stream keeps
+ * them current: each is re-read from a snapshot on a slow cadence (staggered at
+ * start), and failed pages back off exponentially instead of retrying in a loop.
  *
  * The scheduler is shared at module scope so React StrictMode's throwaway
  * first mount cannot create a second timer and duplicate every request.
