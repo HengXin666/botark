@@ -18,6 +18,7 @@ import {
   type QuotaDashboardFilter
 } from '@/lib/quotaDashboard'
 import { QuotaAccountTable } from './QuotaAccountTable'
+import { HarkConcurrencyPanel } from './HarkConcurrencyPanel'
 import { QuotaFilters } from './QuotaFilters'
 import { QuotaTokenHeatmapView } from './QuotaTokenHeatmap'
 import { QuotaTokenLineChart } from './QuotaTokenLineChart'
@@ -285,6 +286,8 @@ export function QuotaStatsPage({
               正常 <span className="tabular-nums font-semibold text-ink">{stateCounts.ok}</span> 个
             </span>
           </div>
+
+          <HarkConcurrencyPanel />
 
           <QuotaFilters
             channels={filterOptions.channels}

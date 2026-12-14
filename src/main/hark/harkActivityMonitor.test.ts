@@ -125,3 +125,25 @@ describe("background conversation watch", () => {
     expect(updates).toHaveLength(1);
   });
 });
+
+describe('active work reaches the concurrency monitor', () => {
+  it('reports the number of work items in flight for the followed conversation', async () => {
+    const { harkConcurrencySnapshot, resetHarkConcurrency } = await import('./harkConcurrency')
+    resetHarkConcurrency()
+    openStream()
+    watchHarkActivity('acc-c', 'conv-c', () => undefined)
+    await connected()
+    send({
+      type: 'snapshot',
+      data: {
+        messages: [{ id: 'm1', role: 'assistant', content: 'x' }],
+        activeWork: [
+          { dispatchId: 'd1', state: 'running' },
+          { dispatchId: 'd2', state: 'running' }
+        ]
+      }
+    })
+    await settle()
+    expect(harkConcurrencySnapshot().find((e) => e.accountId === 'acc-c')?.activeWork).toBe(2)
+  })
+})

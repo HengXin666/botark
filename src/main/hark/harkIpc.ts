@@ -52,6 +52,12 @@ import {
   watchHarkStatuses
 } from './harkStatusMonitor'
 import { isHarkActivityWatched, unwatchHarkActivity } from './harkActivityMonitor'
+import {
+  harkConcurrencySnapshot,
+  noteHarkStatuses,
+  releaseHarkConcurrency,
+  setHarkConcurrencySink
+} from './harkConcurrency'
 import { configureHarkConnections, releaseHarkConnections, withHarkConnection } from './harkConnections'
 import { ensureHarkAutoProxy } from './harkProxyAuto'
 import { broadcast, mapHarkMedia, mapHarkRichWidgets, pollReplyOp, watchConversationOp, withHarkMedia } from './harkIpcLive'
@@ -221,6 +227,8 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
         return { ok: true, data: { watched: false } }
       case 'watchConversation':
         return watchConversationOp(req)
+      case 'concurrency':
+        return { ok: true, data: { accounts: harkConcurrencySnapshot() } }
       case 'unwatchConversation':
         unwatchHarkActivity(req.accountId, req.conversationId)
         return { ok: true, data: { watching: false } }
@@ -339,6 +347,7 @@ export function registerHarkIpc(): void {
   })
   setHarkStatusReleaseHandler((accountId) => {
     unwatchHarkActivity(accountId)
+    releaseHarkConcurrency(accountId)
     releaseHarkConnections(accountId)
   })
 
@@ -371,8 +380,10 @@ export function registerHarkIpc(): void {
   })
 
   onHarkStatusEvent((event) => {
+    noteHarkStatuses(event.accountId, event.statuses)
     broadcast(event)
   })
+  setHarkConcurrencySink(broadcast)
   setHarkNotificationClickHandler((accountId, conversationId) => {
     broadcast({ type: 'openConversation', accountId, conversationId })
   })
