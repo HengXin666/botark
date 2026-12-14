@@ -24,7 +24,8 @@ import { getBridge } from '@/lib/bridge'
 import { restoreAutoGroupedBots, syncHarkPool } from '@/lib/harkPoolSync'
 import { syncRemoteHarkAccounts } from '@/lib/remoteHarkSync'
 import { applySavedWorkspaceMetadata, startWorkspaceMetadataBridge } from '@/services/workspaceMetadataBridge'
-import { collectFloatingTasks, FLOATING_TASKS_KEY } from '@shared/floatingTasks'
+import { collectFloatingTasks } from '@shared/floatingTasks'
+import { focusComposerSoon } from '@/lib/focusComposer'
 import { harkProjectTitle } from '@shared/harkProjects'
 
 const HARK_REGISTER_STATUS = 'http://localhost:8920/api/register/status'
@@ -40,33 +41,27 @@ export default function App() {
   useQuotaUsageCollector()
   useHarkPageKeepAlive()
 
-  // Keep the compact always-on-top task snapshot fresh without making the
-  // floating renderer parse the full workspace (messages can be very large).
+  // Push the compact task list to the floating window whenever it changes.
   useEffect(() => {
+    const floating = window.electron?.floating
+    if (!floating?.publishTasks) return
     let scheduled = false
+    let last = ''
     const publish = (): void => {
-      try {
-        const state = useBotStore.getState()
-        localStorage.setItem(FLOATING_TASKS_KEY, JSON.stringify(collectFloatingTasks(state)))
-      } catch {
-        // Storage-full is not worth breaking the workspace for.
-      }
+      scheduled = false
+      const tasks = collectFloatingTasks(useBotStore.getState())
+      const serialized = JSON.stringify(tasks)
+      if (serialized === last) return
+      last = serialized
+      floating.publishTasks(tasks)
     }
     const schedule = (): void => {
       if (scheduled) return
       scheduled = true
-      window.setTimeout(() => {
-        scheduled = false
-        publish()
-      }, 250)
+      window.setTimeout(publish, 200)
     }
     publish()
-    const unsubscribe = useBotStore.subscribe(schedule)
-    const timer = window.setInterval(publish, 1500)
-    return () => {
-      unsubscribe()
-      window.clearInterval(timer)
-    }
+    return useBotStore.subscribe(schedule)
   }, [])
 
   // A click in the floating task window asks the main renderer to switch to
@@ -85,6 +80,9 @@ export default function App() {
         void state
           .openHarkConversation(bot.id, target.projectId, title, 'project')
           .catch((error) => console.warn('[floating] open task failed', error))
+          .finally(focusComposerSoon)
+      } else {
+        focusComposerSoon()
       }
     })
   }, [])

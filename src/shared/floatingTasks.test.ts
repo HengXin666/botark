@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectFloatingTasks } from './floatingTasks'
+import { collectFloatingTasks, formatAgo, parseFloatingTasks } from './floatingTasks'
 
 describe('collectFloatingTasks', () => {
   it('collects working and completed Hark projects plus generic busy bots', () => {
@@ -38,7 +38,7 @@ describe('collectFloatingTasks', () => {
       ],
       typing: { 'muse-bot': true },
       activity: {
-        h1: { busy: true, text: '正在读取接口定义' },
+        h1: { busy: true, text: '正在读取接口定义', subagents: 3 },
         m1: { busy: true, text: '正在整理资料' }
       }
     })
@@ -50,6 +50,7 @@ describe('collectFloatingTasks', () => {
     expect(tasks[0]).toMatchObject({
       subtitle: 'Hark Bot',
       progress: '正在读取接口定义',
+      subagents: 3,
       botId: 'hark-bot',
       kind: 'hark',
       projectId: 'p-working',
@@ -88,5 +89,22 @@ describe('collectFloatingTasks', () => {
     })
     expect(tasks).toHaveLength(1)
     expect(tasks[0]?.state).toBe('completed')
+  })
+
+  it('drops malformed rows that crossed the IPC boundary', () => {
+    const valid = { id: 'a', title: 'A', subtitle: 'B', state: 'working', at: 0, botId: 'b', kind: 'bot' }
+    expect(parseFloatingTasks([valid, { id: 1 }, null, { ...valid, id: 'c', state: 'odd' }])).toEqual([valid])
+    expect(parseFloatingTasks('nope')).toEqual([])
+  })
+})
+
+describe('formatAgo', () => {
+  it('renders short relative times', () => {
+    const now = 10 * 24 * 3600_000
+    expect(formatAgo(0, now)).toBe('')
+    expect(formatAgo(now - 10_000, now)).toBe('刚刚')
+    expect(formatAgo(now - 5 * 60_000, now)).toBe('5 分钟前')
+    expect(formatAgo(now - 3 * 3600_000, now)).toBe('3 小时前')
+    expect(formatAgo(now - 2 * 24 * 3600_000, now)).toBe('2 天前')
   })
 })
