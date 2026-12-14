@@ -6,24 +6,21 @@
 
 ### **Tüm kişisel ajanlarınızı bir araya getirin ve hepsini tek bir istemcide, tıpkı Grok Bot gibi kullanın**
 
-**Meta Muse, Grok Bot, Hark ve Dot botlarınızı tek bir pencerede toplayan macOS ve Windows uygulaması; her bot kendi yalıtılmış hesabıyla oturum açar.**
+**Meta Muse, Grok Bot, Hark ve Dot botlarınızı tek pencerede toplayan bir Linux uygulaması; her bot kendi yalıtılmış hesabıyla oturum açar.**
 
-[![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=S%C3%BCr%C3%BCm&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=S%C3%BCr%C3%BCm&color=2563eb)](https://github.com/HengXin666/botark/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/HengXin666/botark/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Linux-6e56cf?style=flat-square)](#-hızlı-başlangıç)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/Lisans-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Tüm sürümler](https://github.com/qybaihe/botark/releases) · [🐛 Sorun bildir](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Tüm sürümler](https://github.com/HengXin666/botark/releases) · [🐛 Sorun bildir](https://github.com/HengXin666/botark/issues)**
 
 [Hızlı başlangıç](#-hızlı-başlangıç) · [Platformlar](#-desteklenen-platformlar) · [Özellikler](#-özellikler) · [Geliştirme](#-geliştirme) · [Sürüm yayınlama](#-sürüm-yayınlama) · [Protokoller](#-protokol-belgeleri) · [SSS](#-sık-sorulan-sorular)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · [Tiếng Việt](README_vi.md) · **Türkçe** · [العربية](README_ar.md) · [Bahasa Indonesia](README_id.md) · [हिन्दी](README_hi.md)</sub>
 
 </div>
-
-> [!IMPORTANT]
-> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -67,7 +64,7 @@ Mesajlarda *gönderiliyor*, *teslim edildi · yanıtlanıyor*, *yanıt yok* veya
 
 ## ⚡ Hızlı başlangıç
 
-Sisteminize uygun dosyayı [en son sürümden](https://github.com/qybaihe/botark/releases/latest) indirin:
+Sisteminize uygun dosyayı [en son sürümden](https://github.com/HengXin666/botark/releases/latest) indirin:
 
 | Sistem | Dosya |
 | :--- | :--- |
@@ -75,7 +72,7 @@ Sisteminize uygun dosyayı [en son sürümden](https://github.com/qybaihe/botark
 
 Ardından kenar çubuğundaki **+** düğmesine tıklayın, bir platform seçin ve oturum açın. Her bot kendi hesabını kullanır.
 
-**Güncellemeler**: Windows'ta BotArk yeni sürümleri arka planda indirir ve tek tıklamayla kurar. macOS'ta yeni sürüm çıktığında haber verir ve indirme sayfasını açar.
+**Güncellemeler**: BotArk yeni sürümleri GitHub Releases üzerinden arka planda indirir ve tek tıkla kurar.
 
 ## 🤖 Desteklenen platformlar
 
@@ -94,7 +91,7 @@ Ardından kenar çubuğundaki **+** düğmesine tıklayın, bir platform seçin 
 - **Zengin ajan sohbeti**: düşünme adımları ve araç kartlarıyla canlı akış, uzun arka plan görevlerinin kurtarılması, Markdown tabloları, vurgulanmış kod, belge önizleme ve ek indirme.
 - **Bot ayrıntı paneli**: sağdaki panel, platforma göre her botun oturumlarını, zamanlanmış görevlerini, anılarını, becerilerini, dosyalarını ve üyelerini gösterir.
 - **Canlı avatarlar**: her botun imleci takip eden ve çalışırken tepki veren animasyonlu bir `GrokBotMark` karakteri vardır; şekil ve renk seçebilir ya da fotoğraf yükleyebilirsiniz.
-- **Varsayılan olarak güvenli**: token'lar ve proxy parolaları Electron `safeStorage` (macOS'ta Anahtar Zinciri) ile şifrelenir ve `0600` izinleriyle kaydedilir. Kodda gömülü gizli bilgi yok, telemetri yok.
+- **Varsayılan olarak güvenli**: token'lar ve proxy parolaları Electron `safeStorage` ile şifrelenir ve `0600` izinleriyle kaydedilir. Kodda gömülü gizli bilgi yok, telemetri yok.
 - **İngilizce ve Çince arayüz**, açık ve koyu tema.
 
 ## 🧰 Geliştirme
@@ -116,13 +113,11 @@ README ekran görüntüsü kurgusal verilerden üretilir: `npx -y -p playwright@
 
 ## 🚀 Sürüm yayınlama
 
-Her push'ta CI ([`ci.yml`](../../.github/workflows/ci.yml)) macOS ve Windows'ta tür denetimi, test, derleme ve paketleme yapar.
+Her push'ta CI ([`ci.yml`](../../.github/workflows/ci.yml)) tür denetimi yapar, testleri çalıştırır, derler ve Linux AppImage paketini oluşturur.
 
 1. `package.json` içindeki `version` değerini artırın ve `main` dalına birleştirin.
 2. Sürümle eşleşen `vX.Y.Z` etiketini gönderin.
-3. [`release.yml`](../../.github/workflows/release.yml) taslak bir sürüm oluşturur, macOS (arm64 + x64 `dmg`/`zip`, `latest-mac.yml`) ve Windows (NSIS `exe`, `latest.yml`) derler, hepsini yükler ve tüm dosyalar hazır olduğunda sürümü yayımlar.
-
-Derlemeler varsayılan olarak imzalanmaz. Şu depo gizli anahtarları ayarlandığında imzalama ve noter onayı devreye girer: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (macOS) veya `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (Windows).
+3. [`release.yml`](../../.github/workflows/release.yml) taslak bir sürüm oluşturur, Linux x86_64 AppImage'ı (`latest-linux.yml` ile birlikte) derler, yükler ve tüm dosyalar hazır olunca sürümü yayımlar.
 
 ## 📁 Proje yapısı
 
@@ -177,10 +172,10 @@ Evet, Muse ve Dot hesapları için (HTTP veya SOCKS5). Proxy uygulanamazsa BotAr
 ## 📈 Star History
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>

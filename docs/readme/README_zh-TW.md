@@ -7,19 +7,19 @@
 **把你常用的所有 Personal Agent，收進同一個原生桌面客戶端。**
 
 告別滿桌面的獨立應用與十幾個無痕瀏覽器視窗，<br />
-在一個乾淨順手的 macOS / Windows 視窗裡並排使用 **Grok Bot**、**ChatGPT Dot**、**Meta Muse** 與 **Hark**。
+在一個乾淨順手的 Linux 視窗裡並排使用 **Grok Bot**、**ChatGPT Dot**、**Meta Muse** 與 **Hark**。
 
 <p>
-  <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb" alt="最新版本" /></a>
+  <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb" alt="最新版本" /></a>
   <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/badge/Linux-x64_AppImage-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux AppImage" /></a>
-  <a href="https://github.com/qybaihe/botark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 狀態" /></a>
+  <a href="https://github.com/HengXin666/botark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 狀態" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/%E6%8E%88%E6%AC%8A-MIT-0ea5e9?style=flat-square" alt="MIT 授權" /></a>
 </p>
 
 <h4>
   <a href="https://github.com/HengXin666/botark/releases/latest">🐧 Linux (AppImage)</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/qybaihe/botark/discussions">💬 社群討論</a>
+  <a href="https://github.com/HengXin666/botark/issues">💬 社群討論</a>
 </h4>
 
 <sub>
@@ -51,9 +51,6 @@
     <img src="../assets/botark-light.webp" alt="BotArk 三欄原生桌面工作台" width="100%" />
   </picture>
 </div>
-
-> [!IMPORTANT]
-> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -129,7 +126,7 @@
 
 ## ⚡ 30 秒快速開始
 
-前往 [**GitHub Releases 最新版本**](https://github.com/qybaihe/botark/releases/latest) 下載安裝包：
+前往 [**GitHub Releases 最新版本**](https://github.com/HengXin666/botark/releases/latest) 下載安裝包：
 
 - **Linux（x86_64）**：`BotArk-<版本號>-x86_64.AppImage`（單檔 AppImage，`chmod +x` 後直接執行）
 
@@ -146,17 +143,17 @@
 ## 🤝 社群與致謝
 
 - 感謝 [**LINUX DO**](https://linux.do/) 社群與各位開發者的交流、回饋與支持。
-- 歡迎在 [**GitHub Discussions**](https://github.com/qybaihe/botark/discussions) 分享你的多 Agent 工作流或建議下一個想接入的平台。
+- 歡迎在 [**GitHub Issues**](https://github.com/HengXin666/botark/issues) 分享你的多 Agent 工作流或建議下一個想接入的平台。
 
 ---
 
 ## 📈 Star 增長趨勢
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>

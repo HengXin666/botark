@@ -17,11 +17,11 @@ Run **Grok Bot**, **ChatGPT Dot**, **Meta Muse**, **Hark**, and open-source **He
 </p>
 
 <h4>
-  <a href="https://qybaihe.github.io/botark/">🌐 Official Website</a>
+  <a href="https://hengxin666.github.io/botark/">🌐 Official Website</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/HengXin666/botark/releases/latest">🐧 Download for Linux</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/HengXin666/botark/discussions">💬 Discussions</a>
+  <a href="https://github.com/HengXin666/botark/issues">💬 Issues</a>
 </h4>
 
 <sub>
@@ -157,7 +157,7 @@ Take all 5 platforms with you on **iPhone & Android** — **without deploying or
 
 - **Zero-Server LAN / Hotspot / Tailscale Live Bridge**: Click the QR icon in BotArk Desktop's sidebar and scan with **BotArk for iOS** (SwiftUI, `ios/BotArk`) or **BotArk for Android** (Jetpack Compose, `android/BotArk` — zero GMS required). Instantly syncs all Grok Bot, Meta Muse, ChatGPT Dot, Hark & Hermes bots, streaming chats, tool calls, and 1-tap security approvals.
 - **AES-256-GCM Offline Sync Bundle (`.botark-sync`)**: Export an encrypted workspace snapshot from Desktop and transfer via AirDrop / Quick Share / USB when off the same Wi-Fi.
-- **Hermes Direct Mode (Works While Computer Is Asleep)**: Opt-in end-to-end AES-256-GCM credential handoff into iOS Keychain / Android Keystore lets your phone stream directly from remote Hermes instances even when your Mac/PC is offline.
+- **Hermes Direct Mode (Works While Computer Is Asleep)**: Opt-in end-to-end AES-256-GCM credential handoff into iOS Keychain / Android Keystore lets your phone stream directly from remote Hermes instances even when your computer is offline.
 
 👉 **iOS (SwiftUI)**: [**`ios/BotArk/README.md`**](ios/BotArk/README.md) · **Android (Jetpack Compose + Direct APK)**: [**`android/BotArk/README.md`**](android/BotArk/README.md) & [**GitHub Releases**](https://github.com/HengXin666/botark/releases/latest)
 
@@ -257,7 +257,7 @@ Everything stays locally on your computer (`~/.config/botark`) encrypted via the
 ## 🤝 Community & Acknowledgements
 
 - Built with support and feedback from the [**LINUX DO**](https://linux.do/) community — where builders share ideas openly, honestly, and generously.
-- Questions, workflow tips, or new agent platform requests? Join [**GitHub Discussions**](https://github.com/HengXin666/botark/discussions).
+- Questions, workflow tips, or new agent platform requests? Open a thread in [**GitHub Issues**](https://github.com/HengXin666/botark/issues).
 
 ---
 

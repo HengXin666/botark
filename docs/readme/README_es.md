@@ -6,24 +6,21 @@
 
 ### **Reúne todos tus agentes personales y úsalos en un solo cliente, como en Grok Bot**
 
-**Una app para macOS y Windows que reúne tus bots de Meta Muse, Grok Bot, Hark y Dot en una sola ventana, cada uno con su propia cuenta aislada.**
+**Una app para Linux que reúne tus bots de Meta Muse, Grok Bot, Hark y Dot en una sola ventana, cada uno con su propia cuenta aislada.**
 
-[![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=Versi%C3%B3n&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=Versi%C3%B3n&color=2563eb)](https://github.com/HengXin666/botark/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/HengXin666/botark/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Plataforma-Linux-6e56cf?style=flat-square)](#-inicio-rápido)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/Licencia-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Todas las versiones](https://github.com/qybaihe/botark/releases) · [🐛 Informar de un problema](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Todas las versiones](https://github.com/HengXin666/botark/releases) · [🐛 Informar de un problema](https://github.com/HengXin666/botark/issues)**
 
 [Inicio rápido](#-inicio-rápido) · [Plataformas](#-plataformas-compatibles) · [Funciones](#-funciones) · [Desarrollo](#-desarrollo) · [Publicación](#-publicación) · [Protocolos](#-documentación-de-protocolos) · [Preguntas frecuentes](#-preguntas-frecuentes)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · **Español** · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · [Tiếng Việt](README_vi.md) · [Türkçe](README_tr.md) · [العربية](README_ar.md) · [Bahasa Indonesia](README_id.md) · [हिन्दी](README_hi.md)</sub>
 
 </div>
-
-> [!IMPORTANT]
-> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -67,7 +64,7 @@ Los mensajes muestran *enviando*, *entregado · respondiendo*, *sin respuesta* o
 
 ## ⚡ Inicio rápido
 
-Descarga el archivo para tu sistema desde la [última versión](https://github.com/qybaihe/botark/releases/latest):
+Descarga el archivo para tu sistema desde la [última versión](https://github.com/HengXin666/botark/releases/latest):
 
 | Sistema | Archivo |
 | :--- | :--- |
@@ -75,7 +72,7 @@ Descarga el archivo para tu sistema desde la [última versión](https://github.c
 
 Después haz clic en **+** en la barra lateral, elige una plataforma e inicia sesión. Cada bot conserva su propia cuenta.
 
-**Actualizaciones**: en Windows, BotArk descarga las nuevas versiones en segundo plano y las instala con un clic. En macOS, te avisa cuando hay una versión nueva y abre la página de descarga.
+**Actualizaciones**: BotArk descarga las nuevas versiones de GitHub Releases en segundo plano y las instala con un clic.
 
 ## 🤖 Plataformas compatibles
 
@@ -94,7 +91,7 @@ Después haz clic en **+** en la barra lateral, elige una plataforma e inicia se
 - **Chat de agentes completo**: streaming en tiempo real con razonamiento y tarjetas de herramientas, recuperación de tareas largas en segundo plano, tablas Markdown, código resaltado, vista previa de documentos y descarga de adjuntos.
 - **Panel de detalles del bot**: el panel derecho muestra las sesiones, tareas programadas, memorias, habilidades, archivos y miembros de cada bot, según la plataforma.
 - **Avatares con vida**: cada bot tiene un personaje animado `GrokBotMark` que sigue el puntero y reacciona mientras trabaja; elige forma y color o sube una foto.
-- **Seguro por defecto**: los tokens y las contraseñas de proxy se cifran con `safeStorage` de Electron (Llavero en macOS) y se guardan con permisos `0600`. Sin secretos en el código y sin telemetría.
+- **Seguro por defecto**: los tokens y las contraseñas de proxy se cifran con `safeStorage` de Electron y se guardan con permisos `0600`. Sin secretos en el código y sin telemetría.
 - **Interfaz en inglés y chino**, temas claro y oscuro.
 
 ## 🧰 Desarrollo
@@ -116,13 +113,11 @@ La captura del README se genera con datos ficticios: `npx -y -p playwright@1.64 
 
 ## 🚀 Publicación
 
-En cada push, CI ([`ci.yml`](../../.github/workflows/ci.yml)) comprueba tipos, ejecuta pruebas, compila y empaqueta en macOS y Windows.
+Con cada push, la CI ([`ci.yml`](../../.github/workflows/ci.yml)) comprueba los tipos, ejecuta las pruebas, compila y empaqueta el AppImage de Linux.
 
 1. Sube la `version` en `package.json` y fusiona en `main`.
 2. Publica una etiqueta `vX.Y.Z` que coincida con la versión.
-3. [`release.yml`](../../.github/workflows/release.yml) crea un borrador de versión, compila macOS (arm64 + x64 `dmg`/`zip`, `latest-mac.yml`) y Windows (NSIS `exe`, `latest.yml`), sube todo y publica la versión cuando están todos los archivos.
-
-Por defecto las compilaciones no se firman. La firma y la notarización se activan al configurar estos secretos del repositorio: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (macOS) o `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (Windows).
+3. [`release.yml`](../../.github/workflows/release.yml) crea un borrador de release, compila el AppImage de Linux x86_64 (con `latest-linux.yml`), lo sube y publica la release cuando están todos los archivos.
 
 ## 📁 Estructura del proyecto
 
@@ -177,10 +172,10 @@ Publicado bajo la [licencia MIT](../../LICENSE).
 ## 📈 Star History
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>

@@ -10,6 +10,6 @@ Need help installing, signing into an account, or configuring proxies in **BotAr
 
 ## 2. Where to Ask Questions
 
-- **Usage Questions & Workflow Sharing**: Open a thread in [**GitHub Discussions**](https://github.com/qybaihe/botark/discussions).
-- **Bug Reports & Feature Requests**: Open an issue in [**GitHub Issues**](https://github.com/qybaihe/botark/issues/new/choose).
+- **Usage Questions & Workflow Sharing**: Open a thread in [**GitHub Issues**](https://github.com/HengXin666/botark/issues).
+- **Bug Reports & Feature Requests**: Open an issue in [**GitHub Issues**](https://github.com/HengXin666/botark/issues/new/choose).
 - **Security Vulnerabilities**: Report privately via [**Security Advisories**](SECURITY.md) — never paste real tokens or cookies into public issues.

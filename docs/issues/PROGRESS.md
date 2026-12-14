@@ -2,7 +2,6 @@
 
 - 分支：`feat/collaboration-space`
 - 基线：`bd814e5`（v0.12.0 fork）
-- 上游参考：`qybaihe/botark` v0.16.0（只读评估，未合并上游 main）
 
 ## 已实现范围
 

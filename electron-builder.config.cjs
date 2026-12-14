@@ -1,15 +1,14 @@
 // electron-builder config (was the "build" key in package.json).
 // BotArk ships Linux only: a single x86_64 AppImage plus latest-linux.yml
 // for electron-updater. macOS and Windows targets are retired.
-// Use the repository that triggered a CI release, so forks publish their own
-// AppImage/update manifests instead of trying to write to the upstream repo.
+// Publish to the repository that triggered the CI release (HengXin666/botark by default).
 const [publishOwner, publishRepo] = (
   process.env.GITHUB_REPOSITORY || 'HengXin666/botark'
 ).split('/')
 
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
-  appId: 'com.qybaihe.botark',
+  appId: 'com.hengxin666.botark',
   productName: 'BotArk',
   copyright: 'Copyright © 2026 BotArk contributors',
   directories: {
