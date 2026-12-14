@@ -2,6 +2,19 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.2] - 2026-12-15
+
+### Fixed
+- **KDE Wayland 任务栏显示 BotArk 图标**: BotArk 运行时写入的 `botark.desktop` 和图标本身正确, 但已在运行的 Plasma 在文件写入前查过 `botark` 并缓存了失败结果, 不会自己刷新. 现在写入或更新这两个文件后同步跑 `kbuildsycoca6` 并广播 KIconLoader 的 iconChanged, 在主窗口出现前完成; 非 KDE 环境静默跳过. 已经卡住的旧 Plasma 会话需要重启 plasmashell 或重新登录一次. (#36)
+
+### Changed
+- 各语言 README 的下载说明统一为只发 Linux AppImage; 官网去掉过期的 v0.9.0 版本标. (#37)
+- `src/shared/ipc.ts` 按平台拆成 9 个文件, 原路径只做重导出, 声明逐行不变. (#37)
+
+### Validation
+- `npx vitest run` 96 个文件 672 个用例, `npm run typecheck` 通过.
+- 真实 KDE Plasma 6 Wayland 会话: KWin 看到 `desktopFileName=botark`; 只重启 plasmashell 后同一窗口立即显示 BotArk 图标.
+
 ## [1.8.1] - 2026-12-14
 
 ### Fixed
