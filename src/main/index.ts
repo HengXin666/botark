@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, Menu, shell } from 'electron'
 import { attachWebViewManager, registerWebViewIpc } from './webViewIpc'
 import { attachMuseSessionManager, disposeAllMuseManagers, registerMuseIpc } from './muse/museIpc'
 import { registerUpdaterIpc, startAutoUpdater } from './updater'
@@ -295,6 +295,9 @@ app.on('login', (event, _webContents, _request, authInfo, callback) => {
 
 app.whenReady().then(async () => {
   if (!WEB_MODE) installDesktopIntegration()
+  // The default File/Edit/View menu has nothing BotArk needs; editing and
+  // clipboard shortcuts are handled by Chromium itself.
+  Menu.setApplicationMenu(null)
   if (!gotLock) return
   hardenVaultFilePermissions()
   await purgeBlockedProxyPool().catch((error) => console.warn('[proxy] blocked-node purge failed:', error))

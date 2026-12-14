@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, nativeImage } from 'electron'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -59,7 +59,10 @@ export function installDesktopIntegration(): void {
     const stable = join(dirname(appImage), 'BotArk.AppImage')
     const execPath = existsSync(stable) ? stable : appImage
     const icon = appIconPath()
-    if (icon) writeIfChanged(join(dataHome, 'icons/hicolor/512x512/apps', `${DESKTOP_ID}.png`), readFileSync(icon))
+    if (icon) {
+      const png = nativeImage.createFromPath(icon).resize({ width: 512, height: 512, quality: 'best' }).toPNG()
+      writeIfChanged(join(dataHome, 'icons/hicolor/512x512/apps', `${DESKTOP_ID}.png`), png)
+    }
     writeIfChanged(join(dataHome, 'applications', `${DESKTOP_ID}.desktop`), desktopEntry(execPath))
   } catch (error) {
     console.warn('[desktop] could not install desktop entry:', error instanceof Error ? error.message : error)
