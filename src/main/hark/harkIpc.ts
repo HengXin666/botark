@@ -8,10 +8,7 @@ import {
   type HarkRemoteImportRequest,
   type HarkRemoteImportRecord,
   type HarkRpcRequest,
-  type HarkRpcResponse,
-  type MuseMediaPartView,
-  type MuseRichWidgetView,
-  type MuseToolCallView
+  type HarkRpcResponse
 } from '@shared/ipc'
 import {
   callHarkApi,
@@ -28,17 +25,14 @@ import {
   getMainConversation,
   getProfile,
   importHarkCredentials,
-  isHarkReplyDone,
   listSessionCookieNames,
   listConversations,
   sendMessage,
   sessionForAccount,
   timezoneName,
   uploadHarkAttachment,
-  watchHarkConversationSync,
   extractHandle,
   HarkApiError,
-  type HarkChatMessage,
   type HarkUploadedAttachment
 } from './harkClient'
 import { cancelHarkLogin, hasOpenHarkLogin, onHarkLoginEvent, openHarkLoginWindow } from './harkLogin'
@@ -46,7 +40,6 @@ import { defaultMirrorSettings, mirrorWorkspace } from './remoteMirror'
 import { registerHarkFleetIpc } from './fleetGateway'
 import { importRemoteHarkAccount, listRemoteHarkImports } from './remoteHarkStore'
 import { loadAccountProxyUrl } from '../muse/accountProxy'
-import { guessMediaMimeFromName } from '../mediaMime'
 import { probeHarkSession } from './harkSession'
 import { currentHarkBrowser } from '@shared/harkBrowserPreview'
 import {
@@ -58,73 +51,21 @@ import {
   unwatchHarkStatuses,
   watchHarkStatuses
 } from './harkStatusMonitor'
-import { isHarkActivityWatched, unwatchHarkActivity, watchHarkActivity } from './harkActivityMonitor'
+import { isHarkActivityWatched, unwatchHarkActivity } from './harkActivityMonitor'
+import {
+  harkConcurrencySnapshot,
+  noteHarkStatuses,
+  releaseHarkConcurrency,
+  setHarkConcurrencySink
+} from './harkConcurrency'
 import { configureHarkConnections, releaseHarkConnections, withHarkConnection } from './harkConnections'
 import { ensureHarkAutoProxy } from './harkProxyAuto'
-import { harkToolView } from '@shared/harkSubagents'
-
-function withHarkMedia(m: HarkChatMessage): HarkChatMessage & { media?: MuseMediaPartView[]; richWidgets?: MuseRichWidgetView[] } {
-  return {
-    ...m,
-    media: !/^user$/i.test(m.role) ? mapHarkMedia(m) : undefined,
-    richWidgets: !/^user$/i.test(m.role) ? mapHarkRichWidgets(m) : undefined
-  }
-}
-
-function mapHarkTools(msg: HarkChatMessage): MuseToolCallView[] | undefined {
-  if (!msg.toolCalls || msg.toolCalls.length === 0) return undefined
-  const context = { narration: msg.narration, lastNarration: msg.lastNarration, toolCount: msg.toolCalls.length }
-  return msg.toolCalls.map((tc) => harkToolView(tc, context))
-}
-
-function mapHarkMedia(msg: HarkChatMessage): MuseMediaPartView[] | undefined {
-  if (!msg.artifacts || msg.artifacts.length === 0) return undefined
-  const out: MuseMediaPartView[] = []
-  const seen = new Set<string>()
-  for (const a of msg.artifacts) {
-    const path = a.downloadUrl || (a.s3Key ? `harkatt://${a.s3Key}` : a.path)
-    if (!path || seen.has(path)) continue
-    seen.add(path)
-    const name = a.name || a.path.split(/[?#]/, 1)[0]?.split('/').pop() || 'artifact'
-    const mimeType = a.mimeType || guessMediaMimeFromName(name || a.path)
-    const isImg =
-      Boolean(mimeType && mimeType.toLowerCase().startsWith('image/')) ||
-      /\.(png|jpe?g|gif|webp|svg|avif|bmp)(?:[?#].*)?$/i.test(name || a.path || '')
-    out.push({
-      kind: isImg ? 'image' : 'file',
-      path,
-      name,
-      mimeType
-    })
-  }
-  return out.length > 0 ? out : undefined
-}
-
-function mapHarkRichWidgets(msg: HarkChatMessage): MuseRichWidgetView[] | undefined {
-  if (!msg.actions || msg.actions.length === 0) return undefined
-  return [
-    {
-      kind: 'text_with_button',
-      widgetId: `hark_act_${msg.id}`,
-      text: '',
-      buttons: msg.actions.map((a) => ({
-        label: a.label || `Connect ${a.connector ?? ''}`,
-        actionText: a.connector ? `Connect ${a.connector}` : a.label
-      }))
-    }
-  ]
-}
+import { broadcast, mapHarkMedia, mapHarkRichWidgets, pollReplyOp, watchConversationOp, withHarkMedia } from './harkIpcLive'
 
 function ownerWindow(event: IpcMainInvokeEvent): BrowserWindow | undefined {
   return BrowserWindow.fromWebContents(event.sender) ?? undefined
 }
 
-function broadcast(payload: unknown): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (win.isDestroyed() || win.webContents.isDestroyed()) continue
-    win.webContents.send(HARK_CHANNELS.event, payload)
-  }
-}
 
 function statusFor(accountId: string): Promise<HarkAuthStatus> {
   return withHarkConnection(accountId, () => probeStatus(accountId))
@@ -284,52 +225,10 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
         unwatchHarkStatuses(req.accountId)
         unwatchHarkActivity(req.accountId)
         return { ok: true, data: { watched: false } }
-      case 'watchConversation': {
-        if (typeof req.conversationId !== 'string' || !req.conversationId) {
-          return { ok: false, status: 400, message: 'conversationId required' }
-        }
-        touchHarkStatuses(req.accountId)
-        watchHarkActivity(req.accountId, req.conversationId, (update) => {
-          if (update.stale !== undefined) {
-            broadcast({
-              type: 'activity',
-              accountId: req.accountId,
-              conversationId: update.conversationId,
-              activityCode: update.stale ? 'sync_stale' : 'idle',
-              activityText: update.text ?? undefined,
-              busy: false
-            })
-            return
-          }
-          broadcast({
-            type: 'activity',
-            accountId: req.accountId,
-            conversationId: update.conversationId,
-            activityCode: update.busy ? 'working' : 'idle',
-            activityText: update.text ?? undefined,
-            busy: update.busy
-          })
-          const messages = update.messages ?? (update.message ? [update.message] : [])
-          for (const message of messages) {
-            if (message.role === 'user') continue
-            const tools = mapHarkTools(message)
-            const media = mapHarkMedia(message)
-            const richWidgets = mapHarkRichWidgets(message)
-            broadcast({
-              type: 'conversationPatch',
-              accountId: req.accountId,
-              conversationId: update.conversationId,
-              sessionId: update.conversationId,
-              messageId: `hark_${message.id}`,
-              text: message.content.trim(),
-              ...(tools ? { tools } : {}),
-              ...(media ? { media } : {}),
-              ...(richWidgets ? { richWidgets } : {})
-            })
-          }
-        })
-        return { ok: true, data: { watching: true, conversationId: req.conversationId } }
-      }
+      case 'watchConversation':
+        return watchConversationOp(req)
+      case 'concurrency':
+        return { ok: true, data: { accounts: harkConcurrencySnapshot() } }
       case 'unwatchConversation':
         unwatchHarkActivity(req.accountId, req.conversationId)
         return { ok: true, data: { watching: false } }
@@ -369,115 +268,8 @@ async function runHarkRpc(req: HarkRpcRequest): Promise<HarkRpcResponse> {
           }
         }
       }
-      case 'pollReply': {
-        if (typeof req.conversationId !== 'string' || !req.conversationId) {
-          return { ok: false, status: 400, message: 'conversationId required' }
-        }
-        const afterIds = new Set(req.afterMessageIds ?? [])
-        const watched = await watchHarkConversationSync(req.accountId, req.conversationId, {
-          responseMessageId: req.responseMessageId,
-          afterMessageIds: afterIds,
-          timeoutMs: req.timeoutMs ?? 90_000,
-          onUpdate: (msg, syncState) => {
-            const done = isHarkReplyDone(msg)
-            const text = msg.content.trim()
-            const tools = mapHarkTools(msg)
-            const media = mapHarkMedia(msg)
-            const richWidgets = mapHarkRichWidgets(msg)
-            const activePhrase =
-              syncState.activityText() ||
-              msg.narration?.trim() ||
-              msg.thought?.trim() ||
-              ''
-
-            if (!done && activePhrase) {
-              broadcast({
-                type: 'activity',
-                accountId: req.accountId,
-                conversationId: req.conversationId,
-                activityCode: 'working',
-                activityText: activePhrase.slice(0, 160),
-                busy: true
-              })
-            }
-
-            if (!text && !tools?.length && !media?.length && !richWidgets?.length && !done) return
-            broadcast({
-              type: 'stream',
-              accountId: req.accountId,
-              conversationId: req.botId,
-              sessionId: req.conversationId,
-              messageId: `hark_${msg.id}`,
-              text,
-              done,
-              ...(tools ? { tools } : {}),
-              ...(media ? { media } : {}),
-              ...(richWidgets ? { richWidgets } : {})
-            })
-          }
-        })
-
-        const finalReply = watched.reply
-        if (
-          finalReply &&
-          (finalReply.content.trim() ||
-            finalReply.toolCalls?.length ||
-            finalReply.actions?.length ||
-            finalReply.artifacts?.length)
-        ) {
-          const msgId = `hark_${finalReply.id}`
-          const tools = mapHarkTools(finalReply)
-          const media = mapHarkMedia(finalReply)
-          const richWidgets = mapHarkRichWidgets(finalReply)
-          broadcast({
-            type: 'stream',
-            accountId: req.accountId,
-            conversationId: req.botId,
-            sessionId: req.conversationId,
-            messageId: msgId,
-            text: finalReply.content.trim(),
-            done: true,
-            ...(tools ? { tools } : {}),
-            ...(media ? { media } : {}),
-            ...(richWidgets ? { richWidgets } : {})
-          })
-          return {
-            ok: true,
-            data: {
-              conversationId: req.conversationId,
-              messages: watched.messages,
-              done: isHarkReplyDone(finalReply),
-              reply: {
-                ...finalReply,
-                id: msgId,
-                tools,
-                media,
-                richWidgets
-              }
-            }
-          }
-        }
-        if (req.botId) {
-          broadcast({
-            type: 'stream',
-            accountId: req.accountId,
-            conversationId: req.botId,
-            sessionId: req.conversationId,
-            messageId: req.responseMessageId ? `hark_${req.responseMessageId}` : 'hark_timeout',
-            text: '',
-            done: true
-          })
-        }
-        return {
-          ok: true,
-          data: {
-            conversationId: req.conversationId,
-            messages: watched.messages,
-            reply: null,
-            timedOut: true
-          }
-        }
-      }
+      case 'pollReply':
+        return pollReplyOp(req)
       case 'downloadArtifact': {
         try {
           const downloaded = await downloadHarkArtifact(req.accountId, {
@@ -555,6 +347,7 @@ export function registerHarkIpc(): void {
   })
   setHarkStatusReleaseHandler((accountId) => {
     unwatchHarkActivity(accountId)
+    releaseHarkConcurrency(accountId)
     releaseHarkConnections(accountId)
   })
 
@@ -587,8 +380,10 @@ export function registerHarkIpc(): void {
   })
 
   onHarkStatusEvent((event) => {
+    noteHarkStatuses(event.accountId, event.statuses)
     broadcast(event)
   })
+  setHarkConcurrencySink(broadcast)
   setHarkNotificationClickHandler((accountId, conversationId) => {
     broadcast({ type: 'openConversation', accountId, conversationId })
   })

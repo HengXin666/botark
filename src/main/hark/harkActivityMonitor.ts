@@ -17,6 +17,7 @@ import {
   noteHarkNetworkFailure,
   noteHarkNetworkSuccess
 } from './harkProxyAuto'
+import { noteHarkActiveWork } from './harkConcurrency'
 
 export interface HarkActivityUpdate {
   conversationId: string
@@ -40,6 +41,7 @@ interface ActivityWatch {
   stopped: boolean
   lastText: string | null
   lastBusy: boolean | null
+  lastActiveWork: number
   /** Message ids changed since the last publish; frames are coalesced into one update. */
   pending: Set<string>
   flushTimer: ReturnType<typeof setTimeout> | null
@@ -126,6 +128,10 @@ function flush(state: HarkConversationSyncState, watch: ActivityWatch): void {
     messages.push(message)
   }
   watch.pending.clear()
+  if (state.activeWorkCount !== watch.lastActiveWork) {
+    watch.lastActiveWork = state.activeWorkCount
+    noteHarkActiveWork(watch.accountId, state.activeWorkCount)
+  }
   if (text === watch.lastText && busy === watch.lastBusy && messages.length === 0) return
   watch.lastText = text
   watch.lastBusy = busy
@@ -162,6 +168,7 @@ export function watchHarkActivity(
     stopped: false,
     lastText: null,
     lastBusy: null,
+    lastActiveWork: 0,
     pending: new Set(),
     flushTimer: null,
     sent: new Map(),
@@ -183,6 +190,7 @@ export function unwatchHarkActivity(accountId: string, conversationId?: string):
   watch.stopped = true
   if (watch.flushTimer) clearTimeout(watch.flushTimer)
   watch.controller.abort()
+  if (watch.lastActiveWork > 0) noteHarkActiveWork(id, 0)
   watches.delete(id)
 }
 

@@ -4,6 +4,7 @@
  */
 
 import type { HarkBrowserPreview } from './harkBrowserPreview'
+import type { HarkConcurrencyEvent } from './harkConcurrency'
 
 export const WEB_VIEW_CHANNELS = {
   create: 'bothub:web-view:create',
@@ -933,6 +934,7 @@ export const HARK_CHANNELS = {
 } as const
 
 export type HarkMainEvent =
+  | HarkConcurrencyEvent
   | {
       type: 'conversationStatus'
       accountId: string
@@ -1089,6 +1091,7 @@ export type HarkRpcRequest =
   | { accountId: string; op: 'unwatchStatus' }
   | { accountId: string; op: 'watchConversation'; conversationId: string }
   | { accountId: string; op: 'unwatchConversation'; conversationId?: string }
+  | { accountId: string; op: 'concurrency' }
   | {
       accountId: string
       op: 'sendMessage'
