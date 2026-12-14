@@ -64,7 +64,7 @@ Tin nhắn hiển thị *đang gửi*, *đã gửi tới · đang trả lời*, 
 
 ## ⚡ Bắt đầu nhanh
 
-Tải tệp phù hợp với hệ điều hành của bạn từ [phiên bản mới nhất](https://github.com/HengXin666/botark/releases/latest):
+BotArk chỉ hỗ trợ Linux. Tải AppImage từ [phiên bản mới nhất](https://github.com/HengXin666/botark/releases/latest):
 
 | Hệ điều hành | Tệp |
 | :--- | :--- |

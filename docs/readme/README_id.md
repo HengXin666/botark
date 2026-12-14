@@ -64,7 +64,7 @@ Pesan menampilkan status *mengirim*, *terkirim · sedang membalas*, *tidak ada b
 
 ## ⚡ Mulai cepat
 
-Unduh berkas untuk sistem Anda dari [rilis terbaru](https://github.com/HengXin666/botark/releases/latest):
+BotArk hanya tersedia untuk Linux. Unduh AppImage dari [rilis terbaru](https://github.com/HengXin666/botark/releases/latest):
 
 | Sistem | Berkas |
 | :--- | :--- |

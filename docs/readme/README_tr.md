@@ -64,7 +64,7 @@ Mesajlarda *gönderiliyor*, *teslim edildi · yanıtlanıyor*, *yanıt yok* veya
 
 ## ⚡ Hızlı başlangıç
 
-Sisteminize uygun dosyayı [en son sürümden](https://github.com/HengXin666/botark/releases/latest) indirin:
+BotArk yalnızca Linux içindir. AppImage dosyasını [en son sürümden](https://github.com/HengXin666/botark/releases/latest) indirin:
 
 | Sistem | Dosya |
 | :--- | :--- |

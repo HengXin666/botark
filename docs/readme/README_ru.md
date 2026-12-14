@@ -64,7 +64,7 @@
 
 ## ⚡ Быстрый старт
 
-Скачайте файл для своей системы из [последней версии](https://github.com/HengXin666/botark/releases/latest):
+BotArk выпускается только для Linux. Скачайте AppImage из [последней версии](https://github.com/HengXin666/botark/releases/latest):
 
 | Система | Файл |
 | :--- | :--- |

@@ -64,7 +64,7 @@ Muse, Grok Bot, Hark, Dot 봇이 사이드바에 그룹별로 나란히 놓이�
 
 ## ⚡ 빠른 시작
 
-[최신 릴리스](https://github.com/HengXin666/botark/releases/latest)에서 사용 중인 운영체제에 맞는 파일을 내려받으세요.
+BotArk는 Linux 전용입니다. [최신 릴리스](https://github.com/HengXin666/botark/releases/latest)에서 AppImage를 내려받으세요.
 
 | 운영체제 | 파일 |
 | :--- | :--- |

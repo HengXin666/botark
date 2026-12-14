@@ -64,7 +64,7 @@ Les messages affichent *envoi*, *remis · réponse en cours*, *pas de réponse* 
 
 ## ⚡ Démarrage rapide
 
-Téléchargez le fichier correspondant à votre système depuis la [dernière version](https://github.com/HengXin666/botark/releases/latest) :
+BotArk est disponible uniquement sous Linux. Téléchargez l’AppImage depuis la [dernière version](https://github.com/HengXin666/botark/releases/latest) :
 
 | Système | Fichier |
 | :--- | :--- |

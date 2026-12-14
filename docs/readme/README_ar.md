@@ -70,7 +70,7 @@
 
 ## ⚡ البدء السريع
 
-نزّل الملف المناسب لنظامك من [أحدث إصدار](https://github.com/HengXin666/botark/releases/latest):
+يعمل BotArk على Linux فقط. نزّل ملف AppImage من [أحدث إصدار](https://github.com/HengXin666/botark/releases/latest):
 
 | النظام | الملف |
 | :--- | :--- |
