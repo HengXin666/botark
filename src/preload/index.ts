@@ -30,7 +30,12 @@ import {
   type ApiKeyView
 } from '@shared/apiKeys'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
-import { ACCOUNT_OPS_CHANNELS, type AccountOp } from '@shared/accountOps'
+import {
+  ACCOUNT_OPS_CHANNELS,
+  type AccountOp,
+  type AccountOpsApply,
+  type AccountSyncStatus
+} from '@shared/accountOps'
 import { WORKSPACE_PORTAL_CHANNEL } from '@shared/workspacePortal'
 import {
   FLOATING_TASK_FOCUS_CHANNEL,
@@ -266,10 +271,23 @@ const bridge: BotHubBridge = {
     record: (inputs) => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.record, inputs),
     seed: (entries) => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.seed, entries),
     since: (seq) => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.since, seq),
+    snapshot: () => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.snapshot),
+    syncStatus: () => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.syncStatus),
+    syncConfigure: (config) => ipcRenderer.invoke(ACCOUNT_OPS_CHANNELS.syncConfigure, config),
     onAppended: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, ops: AccountOp[]) => listener(ops)
       ipcRenderer.on(ACCOUNT_OPS_CHANNELS.appended, handler)
       return () => ipcRenderer.removeListener(ACCOUNT_OPS_CHANNELS.appended, handler)
+    },
+    onApply: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, batch: AccountOpsApply) => listener(batch)
+      ipcRenderer.on(ACCOUNT_OPS_CHANNELS.apply, handler)
+      return () => ipcRenderer.removeListener(ACCOUNT_OPS_CHANNELS.apply, handler)
+    },
+    onSyncChanged: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, status: AccountSyncStatus) => listener(status)
+      ipcRenderer.on(ACCOUNT_OPS_CHANNELS.syncChanged, handler)
+      return () => ipcRenderer.removeListener(ACCOUNT_OPS_CHANNELS.syncChanged, handler)
     }
   },
   vault: {

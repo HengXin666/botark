@@ -16,6 +16,7 @@ import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { parseHarkConversations, parseHarkStatuses } from '@shared/harkProjects'
 import { WebhookError } from './webhookStore'
 import type { WebhookService } from './webhookService'
+import { handleAccountOpsRoute } from './restApiAccountOps'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 // Reply watch: one pollReply long-wait, overall cap, consecutive errors before giving up
@@ -1042,6 +1043,8 @@ export class RestApi {
         sendJson(res, 200, { ok: true, ...result })
         return true
       }
+
+      if (await handleAccountOpsRoute({ req, res, parts, method, url, readJsonBody, sendJson })) return true
 
       if (parts[2] === 'workspace' && parts.length === 3 && method === 'GET') {
         sendJson(res, 200, { ok: true, workspace: this.snapshot() })

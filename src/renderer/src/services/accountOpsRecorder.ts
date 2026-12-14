@@ -16,6 +16,15 @@ export function withoutRecording(change: () => void): void {
   }
 }
 
+/**
+ * A workspace that empties in one step was reset (sign out, cleared storage),
+ * not edited; replicating that as deletes would wipe every other node.
+ */
+export function withoutWipe<T extends { op: string }>(ops: T[], before: Map<string, AccountEntry>, after: Map<string, AccountEntry>): T[] {
+  if (after.size > 0 || before.size < 2) return ops
+  return ops.filter((op) => op.op !== 'delete')
+}
+
 /** Record add, delete and rename of workspace accounts into the main-process log. */
 export function startAccountOpsRecorder(): () => void {
   const accountOps = getBridge()?.accountOps
@@ -37,7 +46,7 @@ export function startAccountOpsRecorder(): () => void {
         baseline = entries
         return
       }
-      const ops = diffAccountEntries(baseline, entries)
+      const ops = withoutWipe(diffAccountEntries(baseline, entries), baseline, entries)
       baseline = entries
       if (ops.length > 0) {
         void accountOps.record(ops).catch((error) => console.warn('[account-ops] record failed', error))

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getBridge } from '@/lib/bridge'
 import { AlertCircle, CheckCircle2, ServerCog } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { AccountSyncPanel } from './AccountSyncPanel'
 import {
   loadMirrorSettings,
   mirrorWorkspaceToVps,
@@ -102,6 +103,7 @@ export function RemoteMirror() {
           <AlertCircle className="size-3" /> {error}
         </span>
       )}
+      <AccountSyncPanel url={settings.url} token={settings.token} />
     </div>
   )
 }

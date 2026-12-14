@@ -47,6 +47,13 @@ function readNodeId(dir: string): string {
  * or absent; a torn last line from a crash is skipped on load and the next
  * append starts on a fresh line.
  */
+/** Whether the table disagrees with the state this op leaves its account in. */
+function differs(table: Map<string, AccountEntry>, op: AccountOp): boolean {
+  const current = table.get(op.account)
+  if (op.op === 'delete') return Boolean(current)
+  return !current || current.name !== op.name
+}
+
 export class AccountLog {
   readonly nodeId: string
   private readonly path: string
@@ -78,8 +85,9 @@ export class AccountLog {
       } catch {
         parsed = null
       }
-      if (!parsed || this.ids.has(parsed.id)) continue
-      this.keep({ ...parsed, seq: this.ops.length + 1 })
+      if (!parsed) continue
+      if (this.ids.has(parsed.id)) applyAccountOp(this.table, parsed)
+      else this.keep({ ...parsed, seq: this.ops.length + 1 })
     }
   }
 
@@ -91,19 +99,7 @@ export class AccountLog {
   }
 
   private append(ops: AccountOp[]): void {
-    if (ops.length === 0) return
-    const prefix = this.tornTail ? '\n' : ''
-    const body = prefix + ops.map((op) => JSON.stringify(op)).join('\n') + '\n'
-    const fd = openSync(this.path, 'a', 0o600)
-    try {
-      writeSync(fd, body)
-      fsyncSync(fd)
-    } finally {
-      closeSync(fd)
-    }
-    this.tornTail = false
-    for (const op of ops) this.keep(op)
-    for (const listener of this.listeners) listener(ops)
+    this.writeOrdered(ops.map((op) => ({ op, fresh: true })))
   }
 
   head(): number {
@@ -116,6 +112,11 @@ export class AccountLog {
 
   entries(): AccountEntry[] {
     return [...this.table.values()]
+  }
+
+  /** A copy of the folded account table. */
+  tableCopy(): Map<string, AccountEntry> {
+    return new Map(this.table)
   }
 
   /** Accounts the log has seen and whose last op was a delete. */
@@ -157,17 +158,55 @@ export class AccountLog {
     return this.record(unseen.map((entry) => ({ op: 'add' as const, ...entry })))
   }
 
-  /** Append ops recorded on another node, keeping their id, origin and time. */
-  ingest(foreign: AccountOp[]): AccountOp[] {
+  /**
+   * Append ops recorded on another node, keeping their id, origin and time,
+   * and fold the page in the order given. A replica passes the primary's page
+   * here: an op it already holds is written again (same id, skipped by
+   * since() and by load()'s dedup) only when the table disagrees with it, so
+   * the table follows the primary's order across restarts.
+   */
+  ingest(page: AccountOp[]): AccountOp[] {
     const fresh: AccountOp[] = []
+    const last = new Map<string, AccountOp>()
     const seen = new Set<string>()
-    for (const op of foreign) {
-      if (this.ids.has(op.id) || seen.has(op.id)) continue
+    for (const op of page) {
+      if (seen.has(op.id)) continue
       seen.add(op.id)
-      fresh.push({ ...op, seq: this.ops.length + fresh.length + 1 })
+      last.set(op.account, op)
+      if (!this.ids.has(op.id)) fresh.push({ ...op, seq: this.ops.length + fresh.length + 1 })
     }
-    this.append(fresh)
+    const local = new Map(this.table)
+    for (const op of fresh) applyAccountOp(local, op)
+    const lines = fresh.map((op) => ({ op, fresh: true }))
+    for (const op of last.values()) {
+      if (differs(local, op)) lines.push({ op, fresh: false })
+    }
+    this.writeOrdered(lines)
     return fresh
+  }
+
+  private writeOrdered(lines: Array<{ op: AccountOp; fresh: boolean }>): void {
+    if (lines.length === 0) return
+    const prefix = this.tornTail ? '\n' : ''
+    const body = prefix + lines.map(({ op }) => JSON.stringify(op)).join('\n') + '\n'
+    const fd = openSync(this.path, 'a', 0o600)
+    try {
+      writeSync(fd, body)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    this.tornTail = false
+    const fresh: AccountOp[] = []
+    for (const line of lines) {
+      if (line.fresh) {
+        this.keep(line.op)
+        fresh.push(line.op)
+      } else {
+        applyAccountOp(this.table, line.op)
+      }
+    }
+    if (fresh.length > 0) for (const listener of this.listeners) listener(fresh)
   }
 
   onAppend(listener: Listener): () => void {
