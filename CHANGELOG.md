@@ -2,6 +2,15 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.1] - 2026-12-14
+
+### Fixed
+- **主库换数据目录后从库自动重推账号**: 从库记住主库的 nodeId. VPS 主库换成全新数据目录 (例如重建 Docker 卷) 后 nodeId 变化, 从库会从头读取新主库, 并把本机日志里的全部账号操作按原 id 重推一次, 主库按 id 去重; 过程中不会删除任何账号. 第一次连上主库只记下 nodeId, 不重推. (#30)
+
+### Validation
+- 新增内存假主库用例: 首次连接不推送; 主库换 nodeId 后新主库收到全部账号且 id 不重复, 从库不删账号, 之后继续从新主库拉取. 两个用例在 1.8.0 上失败.
+- `npx vitest run` 96 个文件 671 个用例, `npm run typecheck` 通过.
+
 ## [1.8.0] - 2026-12-14
 
 ### Added
