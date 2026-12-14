@@ -2,6 +2,11 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.3] - 2026-12-15
+
+### Added
+- **REST 发消息接口支持图片附件**: `POST /api/v1/bots/{id}/messages` 与 `POST /api/v1/accounts/{a}/projects/{p}/messages` 接受可选 `media: [{name, mimeType, data(base64)}]` (仅 image/*, 单张 <=10MB, <=9 张), 先上传成 Hark 附件再随消息发出; text 可空但不能和 media 同时为空. 供 HX-AIOA @ 云 Agent 时转发群图片. (#33, #39)
+
 ## [1.8.2] - 2026-12-15
 
 ### Fixed
