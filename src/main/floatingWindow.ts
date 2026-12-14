@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { appIconPath } from './desktopIntegration'
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
 import { ensureKdeFloatingWindowOnTop } from './kdeKwin'
 import {
@@ -110,16 +111,8 @@ function toggleFloatingWindow(): void {
 }
 
 function trayIcon(): Electron.NativeImage {
-  const candidates = [
-    join(process.resourcesPath, 'icon.png'),
-    join(__dirname, '../../build/icon.png'),
-    join(app.getAppPath(), 'build/icon.png')
-  ]
-  for (const path of candidates) {
-    const image = nativeImage.createFromPath(path)
-    if (!image.isEmpty()) return image
-  }
-  return nativeImage.createEmpty()
+  const path = appIconPath()
+  return path ? nativeImage.createFromPath(path) : nativeImage.createEmpty()
 }
 
 function refreshTrayMenu(): void {

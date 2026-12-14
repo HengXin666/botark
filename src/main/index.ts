@@ -28,6 +28,7 @@ import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
 import { registerAccountLogIpc } from './accountLog/accountLogIpc'
 import { closeFloatingWindow, ensureFloatingWindow, registerFloatingWindow } from './floatingWindow'
 import { raiseWindow, setMainWindowFocuser } from './mainWindowFocus'
+import { appIconPath, installDesktopIntegration } from './desktopIntegration'
 import { FLOATING_TASK_OPEN_CHANNEL, type FloatingTaskTarget } from '../shared/floatingTasks'
 
 app.setName('BotArk')
@@ -153,9 +154,9 @@ function createMainWindow(): BrowserWindow {
     minHeight: 620,
     show: false,
     title: 'BotArk',
+    icon: appIconPath(),
     backgroundColor: '#f7f7f8',
     autoHideMenuBar: true,
-    ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 28 } } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -293,6 +294,7 @@ app.on('login', (event, _webContents, _request, authInfo, callback) => {
 })
 
 app.whenReady().then(async () => {
+  if (!WEB_MODE) installDesktopIntegration()
   if (!gotLock) return
   hardenVaultFilePermissions()
   await purgeBlockedProxyPool().catch((error) => console.warn('[proxy] blocked-node purge failed:', error))

@@ -2,6 +2,21 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.7.4] - 2026-12-14
+
+### Added
+- **账号操作日志**: 新增只记录 添加 / 删除 / 改名 账号的原子追加日志 (`account-ops.jsonl`, 每条整行写入并 fsync, 崩溃留下的半行加载时跳过). 不改变账号表的重复操作不落盘; 启动补录只为日志里从未出现过的账号补 add, 已删除的账号不会被旧缓存复活. 这是后续 Docker 主从同步的底座.
+
+### Fixed
+- **悬浮窗在 KDE Wayland 可用**: 通过 KWin 脚本保持置顶与位置, 内容由主窗口实时推送, 不再停在旧快照.
+- **通知点击直达输入框**: 点击任务通知会打开主窗口, 切到对应会话并聚焦输入框.
+- **KDE Wayland 任务栏 / Alt-Tab / 通知显示 BotArk 图标**: BotArk 本来就以原生 Wayland 客户端运行 (app_id `botark`), 但 AppImage 不安装 .desktop 文件, KDE 找不到对应条目只能显示通用的 Wayland 图标. 现在 AppImage 启动时写入 `~/.local/share/applications/botark.desktop` (Icon / StartupWMClass 与 app_id 一致; 同目录有 `BotArk.AppImage` 软链时指向软链, 升级后不失效) 和 hicolor 图标, 内容不变时不重写.
+- **悬浮窗只读**: 悬浮窗不再加载工作区 store, 不会用自己过期的内存状态覆盖主窗口保存在同一 localStorage 里的工作区.
+
+### Validation
+- vitest 与 `npm run typecheck` 通过.
+- 隔离 Electron + Xvfb + KWin: 悬浮窗实时显示主窗口任务; 通知点击后主窗口输入框获得焦点; 改名后日志追加 rename, 重启不重复补录.
+
 ## [1.7.3] - 2026-12-14
 
 ### Added
