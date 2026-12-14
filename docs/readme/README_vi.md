@@ -10,17 +10,20 @@
 
 [![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=Phi%C3%AAn%20b%E1%BA%A3n&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/N%E1%BB%81n_t%E1%BA%A3ng-macOS_%7C_Windows-6e56cf?style=flat-square)](#-bắt-đầu-nhanh)
+[![Platform](https://img.shields.io/badge/N%E1%BB%81n_t%E1%BA%A3ng-Linux-6e56cf?style=flat-square)](#-bắt-đầu-nhanh)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ Tải cho macOS](https://github.com/qybaihe/botark/releases/latest) · [⬇️ Tải cho Windows](https://github.com/qybaihe/botark/releases/latest) · [📦 Tất cả phiên bản](https://github.com/qybaihe/botark/releases) · [🐛 Báo lỗi](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Tất cả phiên bản](https://github.com/qybaihe/botark/releases) · [🐛 Báo lỗi](https://github.com/qybaihe/botark/issues)**
 
 [Bắt đầu nhanh](#-bắt-đầu-nhanh) · [Nền tảng](#-nền-tảng-được-hỗ-trợ) · [Tính năng](#-tính-năng) · [Phát triển](#-phát-triển) · [Phát hành](#-phát-hành) · [Giao thức](#-tài-liệu-giao-thức) · [Câu hỏi thường gặp](#-câu-hỏi-thường-gặp)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · **Tiếng Việt** · [Türkçe](README_tr.md) · [العربية](README_ar.md) · [Bahasa Indonesia](README_id.md) · [हिन्दी](README_hi.md)</sub>
 
 </div>
+
+> [!IMPORTANT]
+> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -68,12 +71,7 @@ Tải tệp phù hợp với hệ điều hành của bạn từ [phiên bản m
 
 | Hệ điều hành | Tệp |
 | :--- | :--- |
-| macOS, Apple silicon | `BotArk-<phiên bản>-arm64.dmg` |
-| macOS, Intel | `BotArk-<phiên bản>-x64.dmg` |
-| Windows 10/11 (x64) | `BotArk-Setup-<phiên bản>-x64.exe` |
-
-> [!TIP]
-> **Bản macOS đã được ký số và công chứng (Notarized) bởi Apple Developer ID.** Chỉ cần kéo `BotArk.app` vào `Applications` và mở trực tiếp.
+| Linux (x86_64) | `BotArk-<version>-x86_64.AppImage` |
 
 Sau đó bấm **+** ở thanh bên, chọn nền tảng và đăng nhập. Mỗi bot giữ tài khoản riêng của mình.
 
@@ -113,8 +111,6 @@ npm run dev          # Electron + Vite với tải lại nóng
 | `npm run typecheck` | Kiểm tra kiểu cho Node và web |
 | `npm test` | Kiểm thử đơn vị (Vitest) |
 | `npm run build` | Kiểm tra kiểu và dựng bản production vào `out/` |
-| `npm run dist:mac` / `npm run dist:win` | Đóng gói macOS `dmg` + `zip` (arm64 + x64) / trình cài đặt NSIS cho Windows vào `release/` |
-| `npm run dist:dir` | Ứng dụng macOS arm64 chưa đóng gói để thử nhanh |
 
 Ảnh chụp màn hình trong README được tạo từ dữ liệu hư cấu: `npx -y -p playwright@1.64 node scripts/screenshot/capture.mjs [--dark]`.
 

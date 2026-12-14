@@ -29,26 +29,11 @@ jobs:
       - run: npm run build
       - run: npm run build:site
 
+  # BotArk ships Linux only (AppImage). macOS and Windows builds are retired.
   package:
-    name: Package (${{ matrix.os }})
+    name: Package (Linux AppImage)
     needs: verify
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: --mac
-            update_file: latest-mac.yml
-          - os: windows-latest
-            target: --win
-            update_file: latest.yml
-          - os: ubuntu-latest
-            target: --linux
-            update_file: latest-linux.yml
-    runs-on: ${{ matrix.os }}
-    env:
-      # No signing in CI checks; release.yml signs when secrets exist.
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -56,31 +41,23 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
       - run: npx electron-vite build
       - name: Install AppImage tooling
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfuse2t64 \
             || sudo apt-get install -y --no-install-recommends libfuse2
-      - name: Build installers (no publish)
-        run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never
+      - name: Build AppImage (no publish)
+        run: npx electron-builder --config electron-builder.config.cjs --linux --publish never
       - name: Check the auto-update manifest exists
-        shell: bash
         run: |
-          test -f "release/${{ matrix.update_file }}" || { echo "::error::release/${{ matrix.update_file }} missing"; ls release; exit 1; }
-          cat "release/${{ matrix.update_file }}"
+          test -f release/latest-linux.yml || { echo "::error::release/latest-linux.yml missing"; ls release; exit 1; }
+          cat release/latest-linux.yml
       - uses: actions/upload-artifact@v7
         with:
-          name: botark-${{ matrix.os }}
+          name: botark-linux
           retention-days: 3
           if-no-files-found: error
           path: |
-            release/*.dmg
-            release/*.zip
-            release/*.exe
             release/*.AppImage
-            release/*.blockmap
-            release/latest*.yml
+            release/latest-linux.yml

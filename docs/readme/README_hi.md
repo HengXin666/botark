@@ -10,17 +10,20 @@
 
 [![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%E0%A4%B0%E0%A4%BF%E0%A4%B2%E0%A5%80%E0%A4%9C%E0%A4%BC&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/%E0%A4%AA%E0%A5%8D%E0%A4%B2%E0%A5%87%E0%A4%9F%E0%A4%AB%E0%A4%BC%E0%A5%89%E0%A4%B0%E0%A5%8D%E0%A4%AE-macOS_%7C_Windows-6e56cf?style=flat-square)](#-जल्दी-शुरू-करें)
+[![Platform](https://img.shields.io/badge/%E0%A4%AA%E0%A5%8D%E0%A4%B2%E0%A5%87%E0%A4%9F%E0%A4%AB%E0%A4%BC%E0%A5%89%E0%A4%B0%E0%A5%8D%E0%A4%AE-Linux-6e56cf?style=flat-square)](#-जल्दी-शुरू-करें)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/%E0%A4%B2%E0%A4%BE%E0%A4%87%E0%A4%B8%E0%A5%87%E0%A4%82%E0%A4%B8-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ macOS के लिए डाउनलोड करें](https://github.com/qybaihe/botark/releases/latest) · [⬇️ Windows के लिए डाउनलोड करें](https://github.com/qybaihe/botark/releases/latest) · [📦 सभी रिलीज़](https://github.com/qybaihe/botark/releases) · [🐛 समस्या बताएँ](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 सभी रिलीज़](https://github.com/qybaihe/botark/releases) · [🐛 समस्या बताएँ](https://github.com/qybaihe/botark/issues)**
 
 [जल्दी शुरू करें](#-जल्दी-शुरू-करें) · [प्लेटफ़ॉर्म](#-समर्थित-प्लेटफ़ॉर्म) · [सुविधाएँ](#-सुविधाएँ) · [डेवलपमेंट](#-डेवलपमेंट) · [रिलीज़ प्रक्रिया](#-रिलीज़-प्रक्रिया) · [प्रोटोकॉल](#-प्रोटोकॉल-दस्तावेज़) · [अक्सर पूछे जाने वाले सवाल](#-अक्सर-पूछे-जाने-वाले-सवाल)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · [Tiếng Việt](README_vi.md) · [Türkçe](README_tr.md) · [العربية](README_ar.md) · [Bahasa Indonesia](README_id.md) · **हिन्दी**</sub>
 
 </div>
+
+> [!IMPORTANT]
+> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -68,12 +71,7 @@ Muse, Grok Bot, Hark और Dot के बॉट साइडबार में
 
 | सिस्टम | फ़ाइल |
 | :--- | :--- |
-| macOS, Apple silicon | `BotArk-<संस्करण>-arm64.dmg` |
-| macOS, Intel | `BotArk-<संस्करण>-x64.dmg` |
-| Windows 10/11 (x64) | `BotArk-Setup-<संस्करण>-x64.exe` |
-
-> [!TIP]
-> **macOS बिल्ड Apple Developer ID द्वारा हस्ताक्षरित और नोटराइज़्ड (Notarized) हैं।** बस `BotArk.app` को `Applications` में ड्रैग करें और सीधे खोलें।
+| Linux (x86_64) | `BotArk-<version>-x86_64.AppImage` |
 
 इसके बाद साइडबार में **+** पर क्लिक करें, प्लेटफ़ॉर्म चुनें और साइन इन करें। हर बॉट अपना खाता रखता है।
 
@@ -113,8 +111,6 @@ npm run dev          # Electron + Vite, हॉट रीलोड के सा�
 | `npm run typecheck` | Node और वेब टारगेट की टाइप जाँच |
 | `npm test` | यूनिट टेस्ट (Vitest) |
 | `npm run build` | टाइप जाँच करके प्रोडक्शन बंडल `out/` में बनाता है |
-| `npm run dist:mac` / `npm run dist:win` | macOS `dmg` + `zip` (arm64 + x64) / Windows NSIS इंस्टॉलर को `release/` में पैकेज करता है |
-| `npm run dist:dir` | जल्दी जाँच के लिए बिना पैकेज किया macOS arm64 ऐप |
 
 README का स्क्रीनशॉट काल्पनिक डेटा से बनाया जाता है: `npx -y -p playwright@1.64 node scripts/screenshot/capture.mjs [--dark]`।
 

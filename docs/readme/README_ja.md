@@ -14,15 +14,18 @@
 
 [![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/%E5%AF%BE%E5%BF%9COS-macOS_%7C_Windows-6e56cf?style=flat-square)](#-クイックスタート)
+[![Platform](https://img.shields.io/badge/%E5%AF%BE%E5%BF%9COS-Linux-6e56cf?style=flat-square)](#-クイックスタート)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ macOS 版をダウンロード](https://github.com/qybaihe/botark/releases/latest) · [⬇️ Windows 版をダウンロード](https://github.com/qybaihe/botark/releases/latest) · [📦 すべてのリリース](https://github.com/qybaihe/botark/releases) · [🐛 問題を報告](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 すべてのリリース](https://github.com/qybaihe/botark/releases) · [🐛 問題を報告](https://github.com/qybaihe/botark/issues)**
 
 [クイックスタート](#-クイックスタート) · [対応プラットフォーム](#-対応プラットフォーム) · [主な機能](#-主な機能) · [開発](#-開発) · [リリース手順](#-リリース手順) · [プロトコル資料](#-プロトコル資料) · [よくある質問](#-よくある質問)
 
 </div>
+
+> [!IMPORTANT]
+> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -70,12 +73,7 @@ Muse・Grok Bot・Hark・Dot の Bot をサイドバーにグループごとに�
 
 | OS | ファイル |
 | :--- | :--- |
-| macOS（Apple シリコン） | `BotArk-<バージョン>-arm64.dmg` |
-| macOS（Intel） | `BotArk-<バージョン>-x64.dmg` |
-| Windows 10/11（x64） | `BotArk-Setup-<バージョン>-x64.exe` |
-
-> [!TIP]
-> **macOS 版は Apple Developer ID による署名・公証（Notarized）済みです。** `BotArk.app` を `Applications` フォルダにドラッグしてそのまま起動できます。
+| Linux (x86_64) | `BotArk-<version>-x86_64.AppImage` |
 
 インストール後、サイドバーの **+** をクリックしてプラットフォームを選び、サインインします。Bot ごとに個別のアカウントを使います。
 
@@ -115,8 +113,6 @@ npm run dev          # Electron + Vite（ホットリロード）
 | `npm run typecheck` | Node と Web の両方を型チェック |
 | `npm test` | ユニットテスト（Vitest） |
 | `npm run build` | 型チェックして `out/` に本番ビルド |
-| `npm run dist:mac` / `npm run dist:win` | macOS の `dmg` + `zip`（arm64 + x64）/ Windows の NSIS インストーラーを `release/` に作成 |
-| `npm run dist:dir` | 動作確認用に未パッケージの macOS arm64 アプリを作成 |
 
 README のスクリーンショットは架空のデータから生成しています：`npx -y -p playwright@1.64 node scripts/screenshot/capture.mjs [--dark]`。
 

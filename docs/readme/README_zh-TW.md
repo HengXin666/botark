@@ -11,18 +11,13 @@
 
 <p>
   <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb" alt="最新版本" /></a>
-  <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/badge/macOS-%E8%98%8B%E6%9E%9C%E7%B0%BD%E7%AB%A0%E8%88%87%E5%85%AC%E8%AD%89-16a34a?style=flat-square&logo=apple&logoColor=white" alt="蘋果簽章與公證" /></a>
-  <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/badge/Windows-10%2F11_x64-0078d4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" /></a>
+  <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/badge/Linux-x64_AppImage-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux AppImage" /></a>
   <a href="https://github.com/qybaihe/botark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 狀態" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/%E6%8E%88%E6%AC%8A-MIT-0ea5e9?style=flat-square" alt="MIT 授權" /></a>
 </p>
 
 <h4>
-  <a href="https://github.com/qybaihe/botark/releases/latest">🍎 下載 macOS 版 (Apple 晶片)</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/qybaihe/botark/releases/latest">💻 下載 macOS 版 (Intel)</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/qybaihe/botark/releases/latest">🪟 下載 Windows 版</a>
+  <a href="https://github.com/HengXin666/botark/releases/latest">🐧 Linux (AppImage)</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/qybaihe/botark/discussions">💬 社群討論</a>
 </h4>
@@ -56,6 +51,9 @@
     <img src="../assets/botark-light.webp" alt="BotArk 三欄原生桌面工作台" width="100%" />
   </picture>
 </div>
+
+> [!IMPORTANT]
+> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -133,8 +131,7 @@
 
 前往 [**GitHub Releases 最新版本**](https://github.com/qybaihe/botark/releases/latest) 下載安裝包：
 
-- **macOS（Apple 晶片 / Intel）**：`BotArk-<版本號>-arm64.dmg` / `x64.dmg`（✅ **Apple Developer ID 官方簽章與公證**，拖入「應用程式」即可直接開啟）
-- **Windows 10 / 11（64 位元）**：`BotArk-Setup-<版本號>-x64.exe`
+- **Linux（x86_64）**：`BotArk-<版本號>-x86_64.AppImage`（單檔 AppImage，`chmod +x` 後直接執行）
 
 ---
 

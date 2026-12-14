@@ -10,17 +10,20 @@
 
 [![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/%ED%94%8C%EB%9E%AB%ED%8F%BC-macOS_%7C_Windows-6e56cf?style=flat-square)](#-빠른-시작)
+[![Platform](https://img.shields.io/badge/%ED%94%8C%EB%9E%AB%ED%8F%BC-Linux-6e56cf?style=flat-square)](#-빠른-시작)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ macOS용 다운로드](https://github.com/qybaihe/botark/releases/latest) · [⬇️ Windows용 다운로드](https://github.com/qybaihe/botark/releases/latest) · [📦 전체 릴리스](https://github.com/qybaihe/botark/releases) · [🐛 문제 신고](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 전체 릴리스](https://github.com/qybaihe/botark/releases) · [🐛 문제 신고](https://github.com/qybaihe/botark/issues)**
 
 [빠른 시작](#-빠른-시작) · [지원 플랫폼](#-지원-플랫폼) · [주요 기능](#-주요-기능) · [개발](#-개발) · [릴리스](#-릴리스) · [프로토콜 문서](#-프로토콜-문서) · [FAQ](#-자주-묻는-질문)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · **한국어** · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · [Tiếng Việt](README_vi.md) · [Türkçe](README_tr.md) · [العربية](README_ar.md) · [Bahasa Indonesia](README_id.md) · [हिन्दी](README_hi.md)</sub>
 
 </div>
+
+> [!IMPORTANT]
+> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -68,12 +71,7 @@ Muse, Grok Bot, Hark, Dot 봇이 사이드바에 그룹별로 나란히 놓이�
 
 | 운영체제 | 파일 |
 | :--- | :--- |
-| macOS, Apple 실리콘 | `BotArk-<버전>-arm64.dmg` |
-| macOS, Intel | `BotArk-<버전>-x64.dmg` |
-| Windows 10/11 (x64) | `BotArk-Setup-<버전>-x64.exe` |
-
-> [!TIP]
-> **macOS 빌드는 Apple Developer ID 서명 및 공증(Notarized)이 완료되어 있습니다.** `BotArk.app`을 `Applications` 폴더로 드래그해 바로 실행하세요.
+| Linux (x86_64) | `BotArk-<version>-x86_64.AppImage` |
 
 설치 후 사이드바의 **+**를 눌러 플랫폼을 고르고 로그인하면 됩니다. 봇마다 각자의 계정을 사용합니다.
 
@@ -113,8 +111,6 @@ npm run dev          # Electron + Vite, 핫 리로드
 | `npm run typecheck` | Node와 웹 대상 타입 검사 |
 | `npm test` | 단위 테스트(Vitest) |
 | `npm run build` | 타입 검사 후 `out/`에 프로덕션 빌드 |
-| `npm run dist:mac` / `npm run dist:win` | macOS `dmg` + `zip`(arm64 + x64) / Windows NSIS 설치 파일을 `release/`에 패키징 |
-| `npm run dist:dir` | 간단한 동작 확인용 macOS arm64 앱(패키징 전) |
 
 README 스크린샷은 가상의 데이터로 생성합니다: `npx -y -p playwright@1.64 node scripts/screenshot/capture.mjs [--dark]`.
 
