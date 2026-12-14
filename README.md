@@ -7,12 +7,10 @@
 **All your personal AI agents, in one native desktop workspace.**
 
 Stop juggling five separate apps and a dozen incognito browser profiles.<br />
-Run **Grok Bot**, **ChatGPT Dot**, **Meta Muse**, **Hark**, and open-source **Hermes** side by side on macOS, Windows & Linux.
+Run **Grok Bot**, **ChatGPT Dot**, **Meta Muse**, **Hark**, and open-source **Hermes** side by side on Linux.
 
 <p>
   <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=Release&color=2563eb" alt="Latest Release" /></a>
-  <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/badge/macOS-Signed_%26_Notarized-16a34a?style=flat-square&logo=apple&logoColor=white" alt="Apple Signed & Notarized" /></a>
-  <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/badge/Windows-10%2F11_x64-0078d4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" /></a>
   <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/badge/Linux-x64_AppImage-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux AppImage" /></a>
   <a href="https://github.com/HengXin666/botark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0ea5e9?style=flat-square" alt="MIT License" /></a>
@@ -20,12 +18,6 @@ Run **Grok Bot**, **ChatGPT Dot**, **Meta Muse**, **Hark**, and open-source **He
 
 <h4>
   <a href="https://qybaihe.github.io/botark/">🌐 Official Website</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/HengXin666/botark/releases/latest">🍎 Download for Mac (Apple Silicon)</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/HengXin666/botark/releases/latest">💻 Download for Mac (Intel)</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/HengXin666/botark/releases/latest">🪟 Download for Windows</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/HengXin666/botark/releases/latest">🐧 Download for Linux</a>
   &nbsp;·&nbsp;
@@ -175,13 +167,10 @@ Take all 5 platforms with you on **iPhone & Android** — **without deploying or
 
 ### 1. Install BotArk
 
-Download the latest installer from [**GitHub Releases**](https://github.com/HengXin666/botark/releases/latest):
+BotArk ships **Linux only**. Download the latest AppImage from [**GitHub Releases**](https://github.com/HengXin666/botark/releases/latest):
 
 | Platform | Package | Notes |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon M1–M4)** | `BotArk-<version>-arm64.dmg` | ✅ **Apple Developer ID signed & notarized** — drag into `Applications` and open directly |
-| **macOS (Intel x64)** | `BotArk-<version>-x64.dmg` | ✅ **Apple Developer ID signed & notarized** — no Gatekeeper prompts |
-| **Windows 10 / 11 (64-bit)** | `BotArk-Setup-<version>-x64.exe` | One-click NSIS installer (preserves local data across upgrades) |
 | **Linux (x86_64)** | `BotArk-<version>-x86_64.AppImage` | Single-file AppImage — `chmod +x` and run; needs FUSE 2 or `--appimage-extract-and-run` |
 
 ### 2. Add Your First Agent
@@ -196,7 +185,7 @@ Download the latest installer from [**GitHub Releases**](https://github.com/Heng
 
 ## ⌨️ Keyboard Shortcuts
 
-| Shortcut (macOS / Windows) | Action |
+| Shortcut | Action |
 | :--- | :--- |
 | `⌘K` / `Ctrl+K` | Open **Command Palette** to search bots, groups, messages, and actions |
 | `⌘N` / `Ctrl+N` | Add a new bot or connect an account |
@@ -225,7 +214,6 @@ npm run dev
 | `npm run build:web` | Build the browser-only renderer into `dist/web` |
 | `npm run start:web` | Run the headless web gateway after `build` + `build:web` (Linux/Xvfb) |
 | `npm run web:hash-password` | Generate a scrypt hash for `BOTARK_WEB_PASSWORD_HASH` |
-| `npm run dist:mac` / `npm run dist:win` | Package macOS `.dmg` + `.zip` or Windows `.exe` installers |
 | `npm run dist:linux` | Package a single-file Linux `.AppImage` into `release/` |
 
 ### Linux notes
@@ -258,16 +246,9 @@ No. BotArk is an independent, MIT-licensed open-source client. You sign in with 
 </details>
 
 <details>
-<summary><b>Will macOS block the app or show Gatekeeper warnings?</b></summary>
-
-No — official macOS `.dmg` releases are signed with an **Apple Developer ID** certificate and **notarized by Apple**, so `BotArk.app` opens right away.
-
-</details>
-
-<details>
 <summary><b>How are my tokens and sessions stored? What if I'm upgrading from BotHub?</b></summary>
 
-Everything stays locally on your computer (`~/Library/Application Support/botark` on macOS, `%APPDATA%\botark` on Windows) encrypted via OS Keychain / DPAPI (`safeStorage`). If you previously used `BotHub`, BotArk automatically detects and inherits your existing local data directory with zero account loss.
+Everything stays locally on your computer (`~/.config/botark`) encrypted via the system keyring (`safeStorage`). If you previously used `BotHub`, BotArk automatically detects and inherits your existing local data directory with zero account loss.
 
 </details>
 

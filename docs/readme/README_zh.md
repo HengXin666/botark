@@ -7,12 +7,11 @@
 **把你常用的所有 Personal Agent，收进同一个原生桌面客户端。**
 
 告别满桌面的独立应用与十几个无痕浏览器窗口，<br />
-在一个干净顺手的 macOS / Windows 窗口里并排使用 **Grok Bot**、**ChatGPT Dot**、**Meta Muse**、**Hark** 与开源 **Hermes**。
+在一个干净顺手的 Linux 窗口里并排使用 **Grok Bot**、**ChatGPT Dot**、**Meta Muse**、**Hark** 与开源 **Hermes**。
 
 <p>
   <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb" alt="最新版本" /></a>
-  <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/badge/macOS-%E8%8B%B9%E6%9E%9C%E7%AD%BE%E5%90%8D%E4%B8%8E%E5%85%AC%E8%AF%81-16a34a?style=flat-square&logo=apple&logoColor=white" alt="苹果签名与公证" /></a>
-  <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/badge/Windows-10%2F11_x64-0078d4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" /></a>
+  <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/badge/Linux-x64_AppImage-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux AppImage" /></a>
   <a href="https://github.com/qybaihe/botark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-0ea5e9?style=flat-square" alt="MIT 许可证" /></a>
 </p>
@@ -20,11 +19,7 @@
 <h4>
   <a href="https://qybaihe.github.io/botark/">🌐 官方网站</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/qybaihe/botark/releases/latest">🍎 下载 macOS 版 (Apple 芯片)</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/qybaihe/botark/releases/latest">💻 下载 macOS 版 (Intel)</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/qybaihe/botark/releases/latest">🪟 下载 Windows 版</a>
+  <a href="https://github.com/HengXin666/botark/releases/latest">🐧 下载 Linux 版 (AppImage)</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/qybaihe/botark/discussions">💬 社区讨论</a>
 </h4>
@@ -176,9 +171,7 @@ BotArk 不是简单的网页套壳，右侧操作台（`⌘I`）会根据每个�
 
 | 系统平台 | 安装包 | 说明 |
 | :--- | :--- | :--- |
-| **macOS（Apple 芯片 M1–M4）** | `BotArk-<版本号>-arm64.dmg` | ✅ **Apple Developer ID 签名与官方公证**，拖入「应用程序」双击直开，无拦截提示 |
-| **macOS（Intel 芯片）** | `BotArk-<版本号>-x64.dmg` | ✅ **Apple Developer ID 签名与官方公证**，安装即用 |
-| **Windows 10 / 11（64 位）** | `BotArk-Setup-<版本号>-x64.exe` | NSIS 安装向导（版本升级或卸载均自动保留本地账号数据） |
+| **Linux（x86_64）** | `BotArk-<版本号>-x86_64.AppImage` | 单文件 AppImage，`chmod +x` 后直接运行；需要 FUSE 2，或用 `--appimage-extract-and-run` |
 
 ### 2. 添加首个账号
 
@@ -192,7 +185,7 @@ BotArk 不是简单的网页套壳，右侧操作台（`⌘I`）会根据每个�
 
 ## ⌨️ 常用快捷键
 
-| 快捷键（macOS / Windows） | 功能 |
+| 快捷键 | 功能 |
 | :--- | :--- |
 | `⌘K` / `Ctrl+K` | 打开**全局指令面板**，秒搜 Bot、分组、历史消息与快捷命令 |
 | `⌘N` / `Ctrl+N` | 新建 Bot 或接入新账号 |
@@ -218,7 +211,7 @@ npm run dev
 | `npm run typecheck` | 运行 Node 与前端 TypeScript 类型检查 |
 | `npm test` | 运行 Vitest 单元测试套件 |
 | `npm run build` | 构建生产产物至 `out/` |
-| `npm run dist:mac` / `npm run dist:win` | 打包 macOS `.dmg` + `.zip` 或 Windows `.exe` 安装包 |
+| `npm run dist:linux` | 打包单文件 Linux `.AppImage` 到 `release/` |
 
 想参与贡献或接入新的 Agent 平台？欢迎查看 [**贡献指南 (CONTRIBUTING.md)**](../../CONTRIBUTING.md) 与 [**`docs/` 协议文档**](../README.md)。
 
@@ -242,16 +235,9 @@ npm run dev
 </details>
 
 <details>
-<summary><b>macOS 打开时会提示「无法验证开发者」吗？</b></summary>
-
-不会。官方发布的 macOS `.dmg` 安装包均已完成 **Apple Developer ID 签名与苹果官方公证（Notarized）**，拖入「应用程序」即可正常打开。
-
-</details>
-
-<details>
 <summary><b>账号凭据保存在哪里？从旧版 BotHub 升级会丢账号吗？</b></summary>
 
-所有会话与凭据仅加密保存在你自己的电脑本地（macOS 为 `~/Library/Application Support/botark`，Windows 为 `%APPDATA%\botark`）。如果你此前装过旧版 `BotHub`，BotArk 启动时会自动识别并无缝继承原有本地目录，无需重新登录。
+所有会话与凭据仅加密保存在你自己的电脑本地（`~/.config/botark`）。如果你此前装过旧版 `BotHub`，BotArk 启动时会自动识别并无缝继承原有本地目录，无需重新登录。
 
 </details>
 

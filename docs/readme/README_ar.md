@@ -12,17 +12,20 @@
 
 [![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%D8%A7%D9%84%D8%A5%D8%B5%D8%AF%D8%A7%D8%B1&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/%D8%A7%D9%84%D9%85%D9%86%D8%B5%D8%A9-macOS_%7C_Windows-6e56cf?style=flat-square)](#-البدء-السريع)
+[![Platform](https://img.shields.io/badge/%D8%A7%D9%84%D9%85%D9%86%D8%B5%D8%A9-Linux-6e56cf?style=flat-square)](#-البدء-السريع)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/%D8%A7%D9%84%D8%AA%D8%B1%D8%AE%D9%8A%D8%B5-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ تنزيل لنظام macOS](https://github.com/qybaihe/botark/releases/latest) · [⬇️ تنزيل لنظام Windows](https://github.com/qybaihe/botark/releases/latest) · [📦 كل الإصدارات](https://github.com/qybaihe/botark/releases) · [🐛 الإبلاغ عن مشكلة](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 كل الإصدارات](https://github.com/qybaihe/botark/releases) · [🐛 الإبلاغ عن مشكلة](https://github.com/qybaihe/botark/issues)**
 
 [البدء السريع](#-البدء-السريع) · [المنصات](#-المنصات-المدعومة) · [الميزات](#-الميزات) · [التطوير](#-التطوير) · [إصدار النسخ](#-إصدار-النسخ) · [البروتوكولات](#-توثيق-البروتوكولات) · [الأسئلة الشائعة](#-الأسئلة-الشائعة)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · [Tiếng Việt](README_vi.md) · [Türkçe](README_tr.md) · **العربية** · [Bahasa Indonesia](README_id.md) · [हिन्दी](README_hi.md)</sub>
 
 </div>
+
+> [!IMPORTANT]
+> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -74,14 +77,9 @@
 
 | النظام | الملف |
 | :--- | :--- |
-| macOS، شرائح Apple | `BotArk-<الإصدار>-arm64.dmg` |
-| macOS، Intel | `BotArk-<الإصدار>-x64.dmg` |
-| Windows 10/11 (x64) | `BotArk-Setup-<الإصدار>-x64.exe` |
+| Linux (x86_64) | `BotArk-<version>-x86_64.AppImage` |
 
 </div>
-
-> [!TIP]
-> **إصدارات macOS موقّعة وموثّقة رسميًا (Notarized) بشهادة Apple Developer ID.** اسحب `BotArk.app` إلى مجلد `Applications` وافتحه مباشرةً.
 
 <div dir="rtl">
 
@@ -131,8 +129,6 @@ npm run dev          # Electron + Vite مع إعادة التحميل الفور
 | `npm run typecheck` | يفحص الأنواع لهدفي Node والويب |
 | `npm test` | اختبارات الوحدات (Vitest) |
 | `npm run build` | يفحص الأنواع ويبني حزم الإنتاج في `out/` |
-| `npm run dist:mac` / `npm run dist:win` | يحزم macOS `dmg` + `zip` (arm64 + x64) / مثبّت Windows NSIS في `release/` |
-| `npm run dist:dir` | تطبيق macOS arm64 غير محزوم لاختبار سريع |
 
 تُنشأ لقطة شاشة README من بيانات خيالية: `npx -y -p playwright@1.64 node scripts/screenshot/capture.mjs [--dark]`.
 
