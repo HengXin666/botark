@@ -21,8 +21,10 @@ import {
   parseHarkNarration,
   readHarkActiveWork,
   readHarkNarrationState,
-  type HarkActiveWork
+  type HarkActiveWork,
+  type HarkNarrationState
 } from '@shared/harkActivity'
+import { applyNarrationToTools, readNarrationLine } from '@shared/harkSubagents'
 
 export const HARK_ORIGIN = 'https://app.hark.com'
 export const HARK_API_BASE = `${HARK_ORIGIN}/api`
@@ -728,6 +730,10 @@ export type HarkChatMessage = {
     isChildAgent?: boolean
     /** Hark's active_work entry for this dispatch, when the task is in flight. */
     work?: HarkActiveWork
+    /** Recent specific steps of this subagent, oldest first. */
+    steps?: string[]
+    /** Time of the last progress line, epoch ms. */
+    stepAt?: number
   }>
   actions?: Array<{
     kind: string
@@ -744,6 +750,8 @@ export type HarkChatMessage = {
     sizeBytes?: number
   }>
 }
+
+type HarkToolCall = NonNullable<HarkChatMessage['toolCalls']>[number]
 
 export interface HarkActivityPanel {
   dispatchId: string
@@ -885,6 +893,47 @@ export class HarkConversationSyncState {
     return changed
   }
 
+  /** Bind one narration line to the subagent chip that produced it, so every chip keeps its own progress. */
+  private applyNarration(messageId: string, narration: HarkNarrationState | null): void {
+    const msg = this.messages.get(messageId)
+    if (!msg?.toolCalls?.length || !narration?.text) return
+    const line = readNarrationLine(narration.text, narration.handle, narration.generic, narration.at)
+    const tools = applyNarrationToTools(msg.toolCalls, line)
+    if (tools) this.messages.set(messageId, { ...msg, toolCalls: tools })
+  }
+
+  /** Per-dispatch progress, kept across a reconnect snapshot that only carries the latest line. */
+  private toolProgress(): Map<string, Pick<HarkToolCall, 'detail' | 'handle' | 'steps' | 'stepAt'>> {
+    const out = new Map<string, Pick<HarkToolCall, 'detail' | 'handle' | 'steps' | 'stepAt'>>()
+    for (const message of this.messages.values()) {
+      for (const tool of message.toolCalls ?? []) {
+        if (tool.detail || tool.handle || tool.steps) {
+          out.set(tool.dispatchId, { detail: tool.detail, handle: tool.handle, steps: tool.steps, stepAt: tool.stepAt })
+        }
+      }
+    }
+    return out
+  }
+
+  private restoreToolProgress(prior: ReturnType<HarkConversationSyncState['toolProgress']>): void {
+    if (prior.size === 0) return
+    for (const [id, message] of this.messages) {
+      if (!message.toolCalls?.some((tool) => prior.has(tool.dispatchId))) continue
+      const tools = message.toolCalls.map((tool) => {
+        const kept = prior.get(tool.dispatchId)
+        if (!kept) return tool
+        return {
+          ...tool,
+          ...(!tool.detail && kept.detail ? { detail: kept.detail } : {}),
+          ...(!tool.handle && kept.handle ? { handle: kept.handle } : {}),
+          ...(!tool.steps && kept.steps ? { steps: kept.steps } : {}),
+          ...(tool.stepAt === undefined && kept.stepAt !== undefined ? { stepAt: kept.stepAt } : {})
+        }
+      })
+      this.messages.set(id, { ...message, toolCalls: tools })
+    }
+  }
+
   /** Current displayable activity, preferring root narration over tool labels. */
   activityText(): string | null {
     const messageNarration = [...this.messages.values()]
@@ -932,6 +981,7 @@ export class HarkConversationSyncState {
 
     if (type === 'snapshot') {
       const data = (parsed['data'] ?? {}) as Record<string, unknown>
+      const priorProgress = this.toolProgress()
       this.messages.clear()
       this.windows.clear()
       this.asks.clear()
@@ -988,24 +1038,20 @@ export class HarkConversationSyncState {
           this.order.push(m.id)
         }
       }
-      if (snapshotNarration?.messageId && snapshotNarration.text) {
-        const msg = this.messages.get(snapshotNarration.messageId)
-        if (msg) {
-          const tools = msg.toolCalls ? [...msg.toolCalls] : undefined
-          if (tools?.length) {
-            const running = tools
-              .map((tc, i) => ({ tc, i }))
-              .filter(({ tc }) => /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status))
-            const index = tools.length === 1 ? 0 : running.length > 0 ? running[running.length - 1]!.i : -1
-            if (index >= 0) tools[index] = { ...tools[index]!, detail: snapshotNarration.text }
-          }
-          this.messages.set(snapshotNarration.messageId, {
-            ...msg,
-            narration: snapshotNarration.text,
-            lastNarration: snapshotNarration.text,
-            ...(tools ? { toolCalls: tools } : {})
-          })
+      this.restoreToolProgress(priorProgress)
+      for (const message of [...this.messages.values()]) {
+        if (message.narration && message.id !== snapshotNarration?.messageId) {
+          this.applyNarration(message.id, readHarkNarrationState(message.narration))
         }
+      }
+      const narratedMessage = snapshotNarration?.messageId ? this.messages.get(snapshotNarration.messageId) : undefined
+      if (narratedMessage && snapshotNarration?.text) {
+        this.messages.set(narratedMessage.id, {
+          ...narratedMessage,
+          narration: snapshotNarration.text,
+          lastNarration: snapshotNarration.text
+        })
+        this.applyNarration(narratedMessage.id, snapshotNarration)
       }
       this.applyActiveWorkToTools()
       // A snapshot replaces the transcript (initial watch or reconnect). Send
@@ -1173,6 +1219,7 @@ export class HarkConversationSyncState {
             delete updated.narration
           }
           this.messages.set(id, updated)
+          if (narrationState?.text) this.applyNarration(id, narrationState)
           this.touchedMessageId = id
           this.changedMessageIds.add(id)
           changed = true
@@ -1292,38 +1339,12 @@ export class HarkConversationSyncState {
               if (messageId) {
                 const msg = this.messages.get(messageId)
                 if (msg) {
-                  let next: HarkChatMessage = {
+                  this.messages.set(messageId, {
                     ...msg,
                     narration: narration.text,
                     lastNarration: narration.text
-                  }
-                  const text = narration.text
-                  if (msg.toolCalls?.length) {
-                    const lower = text.toLowerCase()
-                    let index = msg.toolCalls.findIndex((tc) => {
-                      const handle = tc.handle?.trim()
-                      return Boolean(handle && lower.startsWith(handle.toLowerCase() + ':'))
-                    })
-                    if (index < 0) {
-                      index = msg.toolCalls.findIndex((tc) => {
-                        const handle = tc.handle?.trim()
-                        return Boolean(handle && lower.includes(handle.toLowerCase() + ':'))
-                      })
-                    }
-                    if (index < 0 && msg.toolCalls.length === 1) index = 0
-                    if (index < 0) {
-                      const running = msg.toolCalls
-                        .map((tc, i) => ({ tc, i }))
-                        .filter(({ tc }) => /^(running|pending|active|started|waiting_for_input|awaiting_input)$/i.test(tc.status))
-                      if (running.length > 0) index = running[running.length - 1]!.i
-                    }
-                    if (index >= 0) {
-                      const tools = [...msg.toolCalls]
-                      tools[index] = { ...tools[index]!, detail: text }
-                      next = { ...next, toolCalls: tools }
-                    }
-                  }
-                  this.messages.set(messageId, next)
+                  })
+                  this.applyNarration(messageId, narration)
                   this.touchedMessageId = messageId
                   this.changedMessageIds.add(messageId)
                 }

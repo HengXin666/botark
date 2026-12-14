@@ -142,13 +142,19 @@ export interface HarkNarrationState {
   working: boolean | null
   /** Assistant message this narration belongs to (Hark's per-message progress). */
   messageId: string | null
+  /** Subagent that produced the line (Hark's lineHandle). */
+  handle: string | null
+  /** Generic class line with a lineKey, such as "Using my computer". */
+  generic: boolean
+  /** Hark's since timestamp, epoch ms. */
+  at?: number
 }
 
 /** Read every field of a narration value, including status-only patches. */
 export function readHarkNarrationState(value: unknown): HarkNarrationState | null {
   if (typeof value === 'string') {
     const text = value.trim()
-    return text ? { text, visible: true, working: null, messageId: null } : null
+    return text ? { text, visible: true, working: null, messageId: null, handle: null, generic: false } : null
   }
   const record = asRecord(value)
   if (!record) return null
@@ -160,7 +166,12 @@ export function readHarkNarrationState(value: unknown): HarkNarrationState | nul
       : typeof record['live'] === 'boolean'
         ? record['live']
         : null
-  if (record['visible'] === false) return { text: null, visible: false, working, messageId }
+  const rawHandle = record['lineHandle'] ?? record['line_handle']
+  const handle = typeof rawHandle === 'string' && rawHandle.trim() ? rawHandle.trim() : null
+  const generic = typeof record['lineKey'] === 'string' && Boolean(record['lineKey'])
+  const at = readNumber(record['since'])
+  const meta = { messageId, handle, generic, ...(at !== undefined ? { at } : {}) }
+  if (record['visible'] === false) return { text: null, visible: false, working, ...meta }
   const line = firstString(record, [
     'line',
     'narration',
@@ -175,7 +186,7 @@ export function readHarkNarrationState(value: unknown): HarkNarrationState | nul
     text: line ? appendLineArgs(line, record['lineArgs']) : null,
     visible: true,
     working,
-    messageId
+    ...meta
   }
 }
 

@@ -88,6 +88,12 @@ export interface ChatToolCall {
   toolType?: string
   status: 'running' | 'completed' | 'errored'
   summary?: string
+  /** Latest specific step when the summary is a generic line. */
+  lastStep?: string
+  /** Lines shown when the chip is expanded (recent steps, status, result). */
+  details?: string[]
+  /** Time of the last progress line, epoch ms. */
+  stepAt?: number
 }
 
 /** Inbound image/file part from Muse transcript / resources (path may be VM-local). */

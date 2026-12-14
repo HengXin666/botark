@@ -413,5 +413,9 @@ export const ZH: Record<string, string> = {
   'Load earlier messages': '加载更早的消息',
   'Could not load earlier messages. Tap to retry.': '加载更早的消息失败，点击重试',
   'Sync interrupted': '同步中断',
-  'Background sync interrupted': '后台同步失败，页面可能已断开连接'
+  'Background sync interrupted': '后台同步失败，页面可能已断开连接',
+  'Show steps': '展开步骤',
+  'Hide steps': '收起步骤',
+  'Last step': '上一步',
+  Updated: '更新于'
 }

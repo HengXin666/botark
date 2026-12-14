@@ -40,6 +40,9 @@ describe('Hark activity normalization', () => {
       readHarkNarrationState({
         messageId: 'msg_sub',
         line: 'ux-entity-card: Now the Android component',
+        lineHandle: 'ux-entity-card',
+        lineKey: 'narration.shell.command',
+        since: 7,
         working: true,
         visible: true
       })
@@ -47,7 +50,10 @@ describe('Hark activity normalization', () => {
       text: 'ux-entity-card: Now the Android component',
       visible: true,
       working: true,
-      messageId: 'msg_sub'
+      messageId: 'msg_sub',
+      handle: 'ux-entity-card',
+      generic: true,
+      at: 7
     })
   })
 
