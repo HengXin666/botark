@@ -26,6 +26,8 @@ const BROWSER_UA =
 interface SyncFile extends AccountSyncConfig {
   pushedSeq: number
   pulledSeq: number
+  primaryNodeId: string
+  pushAllUntil: number
 }
 
 export interface ReplicaHooks {
@@ -58,6 +60,7 @@ export class AccountReplica {
   private generation = 0
   private pushing: Promise<void> = Promise.resolve()
   private pushAgain = false
+  private resets = 0
   private abort: AbortController | null = null
 
   constructor(
@@ -81,11 +84,21 @@ export class AccountReplica {
         token: text(doc.token),
         enabled: doc.enabled !== false,
         pushedSeq: count(doc.pushedSeq),
-        pulledSeq: count(doc.pulledSeq)
+        pulledSeq: count(doc.pulledSeq),
+        primaryNodeId: text(doc.primaryNodeId),
+        pushAllUntil: count(doc.pushAllUntil)
       }
     } catch {
       const fallback = this.hooks.fallbackConfig()
-      return { url: text(fallback.url), token: text(fallback.token), enabled: true, pushedSeq: 0, pulledSeq: 0 }
+      return {
+        url: text(fallback.url),
+        token: text(fallback.token),
+        enabled: true,
+        pushedSeq: 0,
+        pulledSeq: 0,
+        primaryNodeId: '',
+        pushAllUntil: 0
+      }
     }
   }
 
@@ -129,7 +142,9 @@ export class AccountReplica {
       token,
       enabled: config.enabled,
       pushedSeq: target ? 0 : this.file.pushedSeq,
-      pulledSeq: target ? 0 : this.file.pulledSeq
+      pulledSeq: target ? 0 : this.file.pulledSeq,
+      primaryNodeId: target ? '' : this.file.primaryNodeId,
+      pushAllUntil: target ? 0 : this.file.pushAllUntil
     }
     this.save()
     this.restart()
@@ -190,15 +205,19 @@ export class AccountReplica {
 
   private async pushOnce(): Promise<void> {
     for (;;) {
+      const resets = this.resets
       const window = this.log.since(this.file.pushedSeq, PUSH_BATCH * 4)
       if (window.length === 0) return
-      const pending = window.filter((op) => op.origin === this.log.nodeId).slice(0, PUSH_BATCH)
+      const pending = window
+        .filter((op) => op.origin === this.log.nodeId || op.seq <= this.file.pushAllUntil)
+        .slice(0, PUSH_BATCH)
       if (pending.length > 0) {
         const live = new Set(this.log.entries().map((entry) => entry.account))
         const credentials = await credentialsFor(pending, (account) => live.has(account), this.localIds)
         await this.call('/api/v1/account-ops', { method: 'POST', body: { ops: pending, credentials }, timeoutMs: 60_000 })
         this.ok()
       }
+      if (resets !== this.resets) continue
       this.file.pushedSeq = (pending.length === PUSH_BATCH ? pending[pending.length - 1]! : window[window.length - 1]!).seq
       this.save()
     }
@@ -212,8 +231,9 @@ export class AccountReplica {
         const body = (await this.call('/api/v1/account-ops' + query, {
           method: 'GET',
           timeoutMs: POLL_WAIT_S * 1000 + REQUEST_SLACK_MS
-        })) as { ops?: unknown; credentials?: unknown }
+        })) as { ops?: unknown; credentials?: unknown; nodeId?: unknown }
         if (generation !== this.generation) return
+        if (this.primaryChanged(text(body.nodeId))) continue
         await this.applyPage(body)
         backoff = BACKOFF_MIN_MS
         this.ok()
@@ -224,6 +244,27 @@ export class AccountReplica {
         backoff = Math.min(BACKOFF_MAX_MS, backoff * 2)
       }
     }
+  }
+
+  /**
+   * A primary that answers with a different nodeId has a log this replica's
+   * cursors do not point into (for example a fresh data dir). Start reading it
+   * from the beginning and push every op this node holds once more; the
+   * primary drops ids it already has, and nothing is deleted by the switch.
+   */
+  private primaryChanged(nodeId: string): boolean {
+    if (!nodeId || nodeId === this.file.primaryNodeId) return false
+    const known = this.file.primaryNodeId !== ''
+    this.file.primaryNodeId = nodeId
+    if (known) {
+      this.resets += 1
+      this.file.pulledSeq = 0
+      this.file.pushedSeq = 0
+      this.file.pushAllUntil = this.log.head()
+    }
+    this.save()
+    if (known) this.schedulePush()
+    return known
   }
 
   private async applyPage(body: { ops?: unknown; credentials?: unknown }): Promise<void> {
