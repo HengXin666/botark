@@ -270,6 +270,17 @@ Send a Hark message to a specific account and project.
 {"text":"Give me the project status"}
 ```
 
+Images can ride along in an optional `media` array; each item is uploaded to
+the project as a Hark attachment and sent with the message. Only `image/*`,
+at most 9 items, each at most 10MB of decoded bytes; `text` may be empty when
+`media` is present, but not both. Any violation returns `400` (`text_required`,
+`media_not_image`, `too_many_media`, `media_too_large`, `invalid_media`).
+Clients that never send `media` are unaffected.
+
+```json
+{"text":"What is in this screenshot?","media":[{"name":"shot.png","mimeType":"image/png","data":"<base64>"}]}
+```
+
 Response:
 
 ```json
@@ -324,6 +335,10 @@ project/session when `projectId` is omitted.
 ```json
 {"text":"Continue","projectId":"project_123"}
 ```
+
+Accepts the same optional `media` array and limits as the project endpoint.
+When the bot has no active project, the main conversation is resolved first
+and the images are uploaded into it.
 
 ## Quota
 

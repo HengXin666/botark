@@ -328,6 +328,31 @@ describe('rest api v1', () => {
     expect(calls.some((call) => call.channel === 'bothub:hark:rpc' && (call.args[0] as any).op === 'sendMessage')).toBe(true)
   })
 
+  it('sends images as Hark attachments, resolving a new conversation first', async () => {
+    const png = { name: 'a.png', mimeType: 'image/png', data: Buffer.from('png-bytes').toString('base64') }
+    const bot = snapshot.bots[0] as unknown as Record<string, unknown>
+    bot.activeSessionId = ''
+    calls.length = 0
+    const sent = await json('/api/v1/bots/bot1/messages', auth({ method: 'POST', body: JSON.stringify({ media: [png] }) }))
+    bot.activeSessionId = 'p1'
+    expect(sent.status).toBe(200)
+    const ops = calls.map((call) => (call.args[0] as Record<string, unknown>).op)
+    expect(ops.indexOf('mainConversation')).toBeLessThan(ops.indexOf('sendMessage'))
+    const request = calls.find((call) => (call.args[0] as any).op === 'sendMessage')!.args[0]
+    expect(request).toMatchObject({ conversationId: 'p1', text: '', attachments: [{ name: 'a.png', mimeType: 'image/png', dataBase64: png.data }] })
+  })
+
+  it.each([
+    ['empty text and media', { text: ' ', media: [] }, 'text_required'],
+    ['non-image media', { media: [{ name: 'a.pdf', mimeType: 'application/pdf', data: 'AAAA' }] }, 'media_not_image'],
+    ['more than 9 images', { media: Array.from({ length: 10 }, () => ({ name: 'a.png', mimeType: 'image/png', data: 'AAAA' })) }, 'too_many_media'],
+    ['an image over 10MB', { media: [{ name: 'a.png', mimeType: 'image/png', data: 'A'.repeat(14_000_004) }] }, 'media_too_large'],
+    ['bad base64', { media: [{ name: 'a.png', mimeType: 'image/png', data: 'not base64!' }] }, 'invalid_media']
+  ])('rejects %s with 400', async (_label, body, code) => {
+    const res = await json('/api/v1/accounts/h1/projects/p1/messages', auth({ method: 'POST', body: JSON.stringify(body) }))
+    expect(res).toMatchObject({ status: 400, body: { error: { code } } })
+  })
+
   it('reads and rotates an account proxy without credentials', async () => {
     const view = await json('/api/v1/accounts/h1/proxy', auth())
     expect(view.status).toBe(200)
