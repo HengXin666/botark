@@ -1,6 +1,8 @@
 import type { WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
+import { withoutRecording } from './accountOpsRecorder'
+import { reconcileWithAccountLog } from './accountOpsApplier'
 
 export interface WorkspaceMetadataResult {
   groupsCreated: number
@@ -101,13 +103,19 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
   }
 }
 
+/**
+ * A metadata patch is a replay of names that were recorded where they were
+ * typed, so it is not recorded again; the account log then has the last word
+ * on names.
+ */
 function applySafely(detail: WorkspaceMetadataPayload): void {
   if (!detail || typeof detail !== 'object') return
   try {
-    applyWorkspaceMetadata(detail)
+    withoutRecording(() => applyWorkspaceMetadata(detail))
   } catch (error) {
     console.warn('[workspace-metadata] apply failed', error)
   }
+  void reconcileWithAccountLog().catch(() => undefined)
 }
 
 /** Fetch the last metadata patch saved by the server and merge it. */

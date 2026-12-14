@@ -18,6 +18,7 @@ import { useGlobalShortcuts } from '@/lib/shortcuts'
 import { startAdapterBridge } from '@/services/adapterBridge'
 import { startMobileSyncBridge } from '@/services/mobileSyncBridge'
 import { startAccountOpsRecorder } from '@/services/accountOpsRecorder'
+import { startAccountOpsApplier } from '@/services/accountOpsApplier'
 import { useBotStore } from '@/store/botStore'
 import { startPrefsSync, usePrefsStore } from '@/store/prefsStore'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
@@ -91,6 +92,8 @@ export default function App() {
   useEffect(() => startWorkspaceMetadataBridge(), [])
 
   useEffect(() => startAccountOpsRecorder(), [])
+
+  useEffect(() => startAccountOpsApplier(), [])
 
   useEffect(() => {
     const moved = restoreAutoGroupedBots()

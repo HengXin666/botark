@@ -130,3 +130,13 @@ export async function importRemoteHarkAccount(input: RemoteHarkImportInput): Pro
   writeFile({ version: 1, accounts: next })
   return record
 }
+
+/** Forget an imported account so the Web UI does not materialise it again. */
+export function removeRemoteHarkImport(email: string): boolean {
+  const needle = emailOf(email)
+  const doc = readFile()
+  const next = doc.accounts.filter((row) => row.email.toLowerCase() !== needle)
+  if (next.length === doc.accounts.length) return false
+  writeFile({ version: 1, accounts: next })
+  return true
+}

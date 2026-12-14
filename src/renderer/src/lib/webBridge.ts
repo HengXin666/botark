@@ -307,7 +307,9 @@ export function installWebBridge(): void {
     },
     accountOps: {
       ...namespaceFromChannels(ACCOUNT_OPS_CHANNELS),
-      onAppended: (listener: Listener) => subscribe(ACCOUNT_OPS_CHANNELS.appended, listener)
+      onAppended: (listener: Listener) => subscribe(ACCOUNT_OPS_CHANNELS.appended, listener),
+      onApply: (listener: Listener) => subscribe(ACCOUNT_OPS_CHANNELS.apply, listener),
+      onSyncChanged: (listener: Listener) => subscribe(ACCOUNT_OPS_CHANNELS.syncChanged, listener)
     },
     apiKeys: {
       list: () => invoke(API_KEY_CHANNELS.list, []) as Promise<ApiKeyView[]>,

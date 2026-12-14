@@ -25,7 +25,7 @@ import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
 import { captureIpcHandlers, startWebGateway, stopWebGateway } from './web/webGateway'
 import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
-import { registerAccountLogIpc } from './accountLog/accountLogIpc'
+import { registerAccountLogIpc, stopAccountSync } from './accountLog/accountLogIpc'
 import { closeFloatingWindow, ensureFloatingWindow, registerFloatingWindow } from './floatingWindow'
 import { raiseWindow, setMainWindowFocuser } from './mainWindowFocus'
 import { appIconPath, installDesktopIntegration } from './desktopIntegration'
@@ -268,6 +268,7 @@ function sendFloatingTaskToMain(target: FloatingTaskTarget): void {
 app.on('before-quit', () => {
   quitting = true
   closeFloatingWindow()
+  stopAccountSync()
   stopGrokAccountWatch('*')
   closeCelsiusWatcher('*')
   cancelHarkWatch('*')
