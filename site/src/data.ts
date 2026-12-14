@@ -9,14 +9,9 @@ export type Lang = 'zh' | 'en'
 export type PlatformKey = 'grok' | 'muse' | 'dot' | 'hark' | 'hermes'
 
 export const RELEASE_URLS = {
-  latest: 'https://github.com/qybaihe/botark/releases/latest',
-  macArm: 'https://github.com/qybaihe/botark/releases/download/v0.9.0/BotArk-0.9.0-arm64.dmg',
-  macIntel: 'https://github.com/qybaihe/botark/releases/download/v0.9.0/BotArk-0.9.0-x64.dmg',
-  winX64: 'https://github.com/qybaihe/botark/releases/download/v0.9.0/BotArk-Setup-0.9.0-x64.exe',
-  androidApk: 'https://github.com/qybaihe/botark/releases/download/v0.9.0/BotArk-0.9.0-android.apk',
-  iosRepo: 'https://github.com/qybaihe/botark/tree/main/ios/BotArk',
-  repo: 'https://github.com/qybaihe/botark',
-  discussions: 'https://github.com/qybaihe/botark/discussions'
+  latest: 'https://github.com/HengXin666/botark/releases/latest',
+  repo: 'https://github.com/HengXin666/botark',
+  issues: 'https://github.com/HengXin666/botark/issues'
 } as const
 
 export const PLATFORM_ICONS: Record<PlatformKey, string> = {

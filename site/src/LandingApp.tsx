@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Apple,
   Check,
   Copy,
   Download,
@@ -8,7 +7,6 @@ import {
   Globe,
   KeyRound,
   Lock,
-  Monitor,
   PanelRight,
   Play,
   RefreshCw,
@@ -242,15 +240,10 @@ export function LandingApp() {
   // Copy git clone snippet
   const [copiedClone, setCopiedClone] = useState(false)
   const copyCloneCmd = () => {
-    void navigator.clipboard?.writeText('git clone https://github.com/qybaihe/botark.git')
+    void navigator.clipboard?.writeText('git clone https://github.com/HengXin666/botark.git')
     setCopiedClone(true)
     window.setTimeout(() => setCopiedClone(false), 2000)
   }
-
-  const isWin = useMemo(
-    () => typeof navigator !== 'undefined' && /win/i.test(navigator.userAgent),
-    []
-  )
 
   const L = (zh: string, en: string) => (lang === 'zh' ? zh : en)
 
@@ -348,7 +341,7 @@ export function LandingApp() {
               )}
             </span>
             <span className="hidden rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 sm:inline">
-              {L('Apple 公证直装', 'Apple Notarized')}
+              {L('Linux AppImage', 'Linux AppImage')}
             </span>
           </div>
 
@@ -364,54 +357,29 @@ export function LandingApp() {
 
           <p className="mx-auto mt-5 max-w-2xl text-[16px] leading-relaxed text-slate-300/90 sm:text-[18px]">
             {L(
-              '告别十几个串号的无痕浏览器窗口。在一个轻快克制的 macOS / Windows 原生工作台里，同时驾驭 Grok Bot、Meta Muse、ChatGPT Dot、Hark 与开源 Hermes —— 多号隔离、单号多 Bot 自动展开、右侧操作台随叫随到。',
-              'Ditch the dozen incognito browser profiles. Run Grok Bot, Meta Muse, ChatGPT Dot, Hark, and open-source Hermes side by side on macOS & Windows with sandboxed multi-account isolation and a tailored right-side workbench.'
+              '告别十几个串号的无痕浏览器窗口。在一个轻快克制的 Linux 原生工作台里，同时驾驭 Grok Bot、Meta Muse、ChatGPT Dot、Hark 与开源 Hermes —— 多号隔离、单号多 Bot 自动展开、右侧操作台随叫随到。',
+              'Ditch the dozen incognito browser profiles. Run Grok Bot, Meta Muse, ChatGPT Dot, Hark, and open-source Hermes side by side on Linux with sandboxed multi-account isolation and a tailored right-side workbench.'
             )}
           </p>
 
           {/* Primary Download CTAs */}
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a
-              href={isWin ? RELEASE_URLS.winX64 : RELEASE_URLS.macArm}
+              href={RELEASE_URLS.latest}
               onMouseEnter={() => setCtaHovered(true)}
               onMouseLeave={() => setCtaHovered(false)}
               className="group inline-flex h-12 items-center gap-2.5 rounded-2xl bg-gradient-to-b from-blue-500 to-blue-600 px-6 text-[15px] font-semibold text-white shadow-[0_12px_32px_-8px_rgba(37,99,235,0.65),inset_0_1px_0_rgba(255,255,255,0.3)] transition hover:-translate-y-0.5 hover:from-blue-400 hover:to-blue-500"
             >
-              {isWin ? <Monitor className="size-4.5" /> : <Apple className="size-4.5" />}
-              <span>
-                {isWin
-                  ? L('下载 Windows 安装包 (x64)', 'Download for Windows (x64)')
-                  : L('下载 macOS 版 (Apple 芯片)', 'Download for Mac (Apple Silicon)')}
-              </span>
+              <Terminal className="size-4.5" />
+              <span>{L('下载 Linux 版 (x86_64 AppImage)', 'Download for Linux (x86_64 AppImage)')}</span>
               <Download className="size-4 opacity-80 transition group-hover:translate-y-0.5" />
             </a>
-
-            <a
-              href={isWin ? RELEASE_URLS.macArm : RELEASE_URLS.macIntel}
-              className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/14 bg-white/[0.05] px-5 text-[14px] font-semibold text-slate-200 transition hover:border-white/25 hover:bg-white/10"
-            >
-              <span>
-                {isWin
-                  ? L('macOS Apple 芯片 (.dmg)', 'macOS Apple Silicon (.dmg)')
-                  : L('macOS Intel 版 (.dmg)', 'macOS Intel (.dmg)')}
-              </span>
-            </a>
-
-            {!isWin && (
-              <a
-                href={RELEASE_URLS.winX64}
-                className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/14 bg-white/[0.05] px-5 text-[14px] font-semibold text-slate-200 transition hover:border-white/25 hover:bg-white/10"
-              >
-                <Monitor className="size-4 text-sky-400" />
-                <span>{L('Windows 版 (.exe)', 'Windows (.exe)')}</span>
-              </a>
-            )}
           </div>
 
           <p className="mt-3 text-[12px] text-slate-400">
             {L(
-              'MIT 开源免费 · macOS 双架构均通过 Apple Developer ID 官方签名与公证 · 纯本地钥匙串加密零遥测',
-              '100% MIT Open Source · Signed & Notarized by Apple · Local OS Keychain Vault · Zero Telemetry'
+              'MIT 开源免费 · Linux x86_64 AppImage · 系统密钥环本地加密 · 零遥测',
+              '100% MIT Open Source · Linux x86_64 AppImage · Local System Keyring Vault · Zero Telemetry'
             )}
           </p>
         </section>
@@ -1423,85 +1391,29 @@ export function LandingApp() {
               </h2>
               <p className="mt-2 max-w-xl text-[15px] text-slate-300">
                 {L(
-                  '立即下载 BotArk v0.9.0（支持 macOS / Windows 桌面端 + 原生 iOS & Android 零服务器扫码同步）。',
-                  'Download BotArk v0.9.0 for macOS, Windows & Android APK + native SwiftUI iOS — zero-server QR sync, MIT-licensed.'
+                  '立即下载最新版 BotArk Linux 桌面端（x86_64 AppImage），MIT 开源。',
+                  'Download the latest BotArk for Linux (x86_64 AppImage), MIT-licensed.'
                 )}
               </p>
 
-              <div className="mt-8 grid w-full max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <a
-                  href={RELEASE_URLS.macArm}
-                  className="flex flex-col items-center gap-1 rounded-2xl border border-blue-400/40 bg-blue-500/18 p-4 text-white transition hover:-translate-y-0.5 hover:bg-blue-500/28"
-                >
-                  <div className="flex items-center gap-1.5 text-[13.5px] font-bold">
-                    <Apple className="size-4" />
-                    <span>macOS (M 芯片)</span>
-                  </div>
-                  <span className="font-mono text-[10.5px] text-blue-200">
-                    BotArk-0.9.0-arm64.dmg
-                  </span>
-                </a>
-
-                <a
-                  href={RELEASE_URLS.macIntel}
-                  className="flex flex-col items-center gap-1 rounded-2xl border border-white/12 bg-white/[0.05] p-4 text-white transition hover:-translate-y-0.5 hover:bg-white/10"
-                >
-                  <div className="flex items-center gap-1.5 text-[13.5px] font-bold">
-                    <Apple className="size-4" />
-                    <span>macOS (Intel)</span>
-                  </div>
-                  <span className="font-mono text-[10.5px] text-slate-400">
-                    BotArk-0.9.0-x64.dmg
-                  </span>
-                </a>
-
-                <a
-                  href={RELEASE_URLS.winX64}
-                  className="flex flex-col items-center gap-1 rounded-2xl border border-white/12 bg-white/[0.05] p-4 text-white transition hover:-translate-y-0.5 hover:bg-white/10"
-                >
-                  <div className="flex items-center gap-1.5 text-[13.5px] font-bold">
-                    <Monitor className="size-4 text-sky-400" />
-                    <span>Windows</span>
-                  </div>
-                  <span className="font-mono text-[10.5px] text-slate-400">
-                    BotArk-Setup-0.9.0.exe
-                  </span>
-                </a>
-
-                <a
-                  href={RELEASE_URLS.androidApk}
-                  className="flex flex-col items-center gap-1 rounded-2xl border border-emerald-400/35 bg-emerald-500/14 p-4 text-white transition hover:-translate-y-0.5 hover:bg-emerald-500/24"
-                >
-                  <div className="flex items-center gap-1.5 text-[13.5px] font-bold">
-                    <Download className="size-4 text-emerald-300" />
-                    <span>{L('Android APK', 'Android APK')}</span>
-                  </div>
-                  <span className="font-mono text-[10.5px] text-emerald-200">
-                    BotArk-0.9.0-android.apk
-                  </span>
-                </a>
-
-                <a
-                  href={RELEASE_URLS.iosRepo}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex flex-col items-center gap-1 rounded-2xl border border-white/12 bg-white/[0.05] p-4 text-white transition hover:-translate-y-0.5 hover:bg-white/10"
-                >
-                  <div className="flex items-center gap-1.5 text-[13.5px] font-bold">
-                    <Apple className="size-4 text-slate-200" />
-                    <span>{L('iOS (SwiftUI)', 'iOS (SwiftUI)')}</span>
-                  </div>
-                  <span className="font-mono text-[10.5px] text-slate-400">
-                    ios/BotArk · Xcode
-                  </span>
-                </a>
-              </div>
+              <a
+                href={RELEASE_URLS.latest}
+                className="mt-8 flex flex-col items-center gap-1 rounded-2xl border border-blue-400/40 bg-blue-500/18 px-8 py-4 text-white transition hover:-translate-y-0.5 hover:bg-blue-500/28"
+              >
+                <div className="flex items-center gap-1.5 text-[13.5px] font-bold">
+                  <Terminal className="size-4" />
+                  <span>Linux (x86_64)</span>
+                </div>
+                <span className="font-mono text-[10.5px] text-blue-200">
+                  BotArk-&lt;version&gt;-x86_64.AppImage
+                </span>
+              </a>
 
               {/* Copyable Git Clone Bar */}
               <div className="mt-6 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#05070c]/90 px-4 py-2.5 font-mono text-[12px] text-slate-300">
                 <span className="flex items-center gap-2 truncate">
                   <Terminal className="size-3.5 shrink-0 text-emerald-400" />
-                  <span className="truncate">git clone https://github.com/qybaihe/botark.git</span>
+                  <span className="truncate">git clone https://github.com/HengXin666/botark.git</span>
                 </span>
                 <button
                   type="button"
@@ -1553,7 +1465,7 @@ export function LandingApp() {
               Releases
             </a>
             <a
-              href={RELEASE_URLS.discussions}
+              href={RELEASE_URLS.issues}
               target="_blank"
               rel="noreferrer"
               className="transition hover:text-white"

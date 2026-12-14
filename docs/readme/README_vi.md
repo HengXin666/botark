@@ -6,24 +6,21 @@
 
 ### **Tập hợp mọi agent cá nhân của bạn và dùng chúng trong một ứng dụng duy nhất, giống như Grok Bot**
 
-**Ứng dụng cho macOS và Windows gom các bot Meta Muse, Grok Bot, Hark và Dot của bạn vào một cửa sổ, mỗi bot đăng nhập bằng một tài khoản riêng, tách biệt.**
+**Ứng dụng Linux gom các bot Meta Muse, Grok Bot, Hark và Dot của bạn vào một cửa sổ, mỗi bot đăng nhập bằng tài khoản riêng được cô lập.**
 
-[![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=Phi%C3%AAn%20b%E1%BA%A3n&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=Phi%C3%AAn%20b%E1%BA%A3n&color=2563eb)](https://github.com/HengXin666/botark/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/HengXin666/botark/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/N%E1%BB%81n_t%E1%BA%A3ng-Linux-6e56cf?style=flat-square)](#-bắt-đầu-nhanh)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Tất cả phiên bản](https://github.com/qybaihe/botark/releases) · [🐛 Báo lỗi](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Tất cả phiên bản](https://github.com/HengXin666/botark/releases) · [🐛 Báo lỗi](https://github.com/HengXin666/botark/issues)**
 
 [Bắt đầu nhanh](#-bắt-đầu-nhanh) · [Nền tảng](#-nền-tảng-được-hỗ-trợ) · [Tính năng](#-tính-năng) · [Phát triển](#-phát-triển) · [Phát hành](#-phát-hành) · [Giao thức](#-tài-liệu-giao-thức) · [Câu hỏi thường gặp](#-câu-hỏi-thường-gặp)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · **Tiếng Việt** · [Türkçe](README_tr.md) · [العربية](README_ar.md) · [Bahasa Indonesia](README_id.md) · [हिन्दी](README_hi.md)</sub>
 
 </div>
-
-> [!IMPORTANT]
-> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -67,7 +64,7 @@ Tin nhắn hiển thị *đang gửi*, *đã gửi tới · đang trả lời*, 
 
 ## ⚡ Bắt đầu nhanh
 
-Tải tệp phù hợp với hệ điều hành của bạn từ [phiên bản mới nhất](https://github.com/qybaihe/botark/releases/latest):
+Tải tệp phù hợp với hệ điều hành của bạn từ [phiên bản mới nhất](https://github.com/HengXin666/botark/releases/latest):
 
 | Hệ điều hành | Tệp |
 | :--- | :--- |
@@ -75,7 +72,7 @@ Tải tệp phù hợp với hệ điều hành của bạn từ [phiên bản m
 
 Sau đó bấm **+** ở thanh bên, chọn nền tảng và đăng nhập. Mỗi bot giữ tài khoản riêng của mình.
 
-**Cập nhật**: trên Windows, BotArk tải phiên bản mới ở chế độ nền và cài đặt chỉ với một cú nhấp. Trên macOS, ứng dụng báo khi có phiên bản mới và mở trang tải xuống.
+**Cập nhật**: BotArk tải phiên bản mới từ GitHub Releases ở chế độ nền và cài đặt chỉ với một cú nhấp.
 
 ## 🤖 Nền tảng được hỗ trợ
 
@@ -94,7 +91,7 @@ Sau đó bấm **+** ở thanh bên, chọn nền tảng và đăng nhập. Mỗ
 - **Trò chuyện với agent đầy đủ**: phát trực tiếp kèm quá trình suy nghĩ và thẻ công cụ, khôi phục tác vụ nền chạy lâu, bảng Markdown, tô sáng mã, xem trước tài liệu và tải tệp đính kèm.
 - **Bảng chi tiết bot**: bảng bên phải hiển thị phiên, tác vụ theo lịch, bộ nhớ, kỹ năng, tệp và thành viên của từng bot, tùy theo nền tảng.
 - **Ảnh đại diện sống động**: mỗi bot có một nhân vật hoạt hình `GrokBotMark` dõi theo con trỏ và phản ứng khi đang làm việc; bạn có thể chọn hình dạng, màu sắc hoặc tải ảnh lên.
-- **An toàn ngay từ đầu**: token và mật khẩu proxy được mã hóa bằng `safeStorage` của Electron (Keychain trên macOS) và lưu với quyền `0600`. Không có bí mật viết cứng trong mã, không có dữ liệu đo lường.
+- **An toàn ngay từ đầu**: token và mật khẩu proxy được mã hóa bằng `safeStorage` của Electron và lưu với quyền `0600`. Không có bí mật viết cứng trong mã, không có dữ liệu đo lường.
 - **Giao diện tiếng Anh và tiếng Trung**, giao diện sáng và tối.
 
 ## 🧰 Phát triển
@@ -116,13 +113,11 @@ npm run dev          # Electron + Vite với tải lại nóng
 
 ## 🚀 Phát hành
 
-Mỗi lần push, CI ([`ci.yml`](../../.github/workflows/ci.yml)) kiểm tra kiểu, chạy kiểm thử, dựng và đóng gói trên macOS và Windows.
+Mỗi lần push, CI ([`ci.yml`](../../.github/workflows/ci.yml)) kiểm tra kiểu, chạy test, build và đóng gói AppImage cho Linux.
 
 1. Tăng `version` trong `package.json` và merge vào `main`.
 2. Push một tag `vX.Y.Z` khớp với phiên bản.
-3. [`release.yml`](../../.github/workflows/release.yml) tạo bản phát hành nháp, dựng macOS (arm64 + x64 `dmg`/`zip`, `latest-mac.yml`) và Windows (NSIS `exe`, `latest.yml`), tải lên tất cả và công bố bản phát hành khi đã đủ tệp.
-
-Mặc định các bản dựng không được ký. Việc ký và công chứng sẽ bật khi các secret sau của kho được thiết lập: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (macOS) hoặc `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (Windows).
+3. [`release.yml`](../../.github/workflows/release.yml) tạo bản nháp release, build AppImage Linux x86_64 (kèm `latest-linux.yml`), tải lên và phát hành khi đã đủ mọi tệp.
 
 ## 📁 Cấu trúc dự án
 
@@ -177,10 +172,10 @@ Phát hành theo [Giấy phép MIT](../../LICENSE).
 ## 📈 Star History
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>

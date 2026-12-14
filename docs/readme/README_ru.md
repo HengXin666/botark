@@ -6,24 +6,21 @@
 
 ### **Соберите всех своих персональных агентов и пользуйтесь ими в одном клиенте — как в Grok Bot**
 
-**Приложение для macOS и Windows, которое собирает ваших ботов Meta Muse, Grok Bot, Hark и Dot в одном окне; каждый бот работает под своим изолированным аккаунтом.**
+**Приложение для Linux, которое собирает ваших ботов Meta Muse, Grok Bot, Hark и Dot в одном окне; каждый бот работает под своим изолированным аккаунтом.**
 
-[![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%D0%92%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=%D0%92%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=2563eb)](https://github.com/HengXin666/botark/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/HengXin666/botark/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-Linux-6e56cf?style=flat-square)](#-быстрый-старт)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/%D0%9B%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Все версии](https://github.com/qybaihe/botark/releases) · [🐛 Сообщить о проблеме](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Все версии](https://github.com/HengXin666/botark/releases) · [🐛 Сообщить о проблеме](https://github.com/HengXin666/botark/issues)**
 
 [Быстрый старт](#-быстрый-старт) · [Платформы](#-поддерживаемые-платформы) · [Возможности](#-возможности) · [Разработка](#-разработка) · [Выпуск версий](#-выпуск-версий) · [Протоколы](#-документация-по-протоколам) · [Вопросы и ответы](#-вопросы-и-ответы)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · **Русский** · [Italiano](README_it.md) · [Tiếng Việt](README_vi.md) · [Türkçe](README_tr.md) · [العربية](README_ar.md) · [Bahasa Indonesia](README_id.md) · [हिन्दी](README_hi.md)</sub>
 
 </div>
-
-> [!IMPORTANT]
-> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -67,7 +64,7 @@
 
 ## ⚡ Быстрый старт
 
-Скачайте файл для своей системы из [последней версии](https://github.com/qybaihe/botark/releases/latest):
+Скачайте файл для своей системы из [последней версии](https://github.com/HengXin666/botark/releases/latest):
 
 | Система | Файл |
 | :--- | :--- |
@@ -75,7 +72,7 @@
 
 Затем нажмите **+** на боковой панели, выберите платформу и войдите. У каждого бота свой аккаунт.
 
-**Обновления**: в Windows BotArk скачивает новые версии в фоне и устанавливает их одним щелчком. В macOS он сообщает о выходе новой версии и открывает страницу загрузки.
+**Обновления**: BotArk скачивает новые версии из GitHub Releases в фоне и устанавливает их одним щелчком.
 
 ## 🤖 Поддерживаемые платформы
 
@@ -94,7 +91,7 @@
 - **Полноценный чат с агентами**: потоковый вывод с ходом рассуждений и карточками инструментов, восстановление долгих фоновых задач, таблицы Markdown, подсветка кода, предпросмотр документов и скачивание вложений.
 - **Панель сведений о боте**: правая панель показывает сессии, запланированные задачи, память, навыки, файлы и участников бота — в зависимости от платформы.
 - **Живые аватары**: у каждого бота есть анимированный персонаж `GrokBotMark`, который следит за курсором и реагирует во время работы; можно выбрать форму и цвет или загрузить фото.
-- **Безопасность по умолчанию**: токены и пароли прокси шифруются через `safeStorage` в Electron (Связка ключей в macOS) и сохраняются с правами `0600`. Никаких секретов в коде и никакой телеметрии.
+- **Безопасность по умолчанию**: токены и пароли прокси шифруются через `safeStorage` в Electron и сохраняются с правами `0600`. Никаких секретов в коде и никакой телеметрии.
 - **Интерфейс на английском и китайском**, светлая и тёмная темы.
 
 ## 🧰 Разработка
@@ -116,13 +113,11 @@ npm run dev          # Electron + Vite с горячей перезагрузк�
 
 ## 🚀 Выпуск версий
 
-При каждом push CI ([`ci.yml`](../../.github/workflows/ci.yml)) проверяет типы, запускает тесты, собирает и упаковывает приложение в macOS и Windows.
+При каждом push CI ([`ci.yml`](../../.github/workflows/ci.yml)) проверяет типы, запускает тесты, собирает приложение и упаковывает его в Linux AppImage.
 
 1. Повысьте `version` в `package.json` и слейте изменения в `main`.
 2. Отправьте тег `vX.Y.Z`, совпадающий с версией.
-3. [`release.yml`](../../.github/workflows/release.yml) создаёт черновик релиза, собирает macOS (arm64 + x64 `dmg`/`zip`, `latest-mac.yml`) и Windows (NSIS `exe`, `latest.yml`), загружает всё и публикует релиз, когда все файлы на месте.
-
-По умолчанию сборки не подписываются. Подпись и нотаризация включаются, если заданы секреты репозитория: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (macOS) или `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (Windows).
+3. [`release.yml`](../../.github/workflows/release.yml) создаёт черновик релиза, собирает Linux AppImage для x86_64 (вместе с `latest-linux.yml`), загружает файлы и публикует релиз, когда все они на месте.
 
 ## 📁 Структура проекта
 
@@ -177,10 +172,10 @@ scripts/screenshot/  Снимок экрана для README на вымышле
 ## 📈 Star History
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>

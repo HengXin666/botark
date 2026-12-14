@@ -39,7 +39,7 @@ A **Kotlin/Compose shell around the exact Linux renderer bundle** (Android 8.0+ 
 ## 🛠️ Install or Build from Source
 
 ### Option 1: Direct APK Install (Fastest)
-Download `BotArk-<version>-android.apk` directly from [**GitHub Releases**](https://github.com/qybaihe/botark/releases/latest) and install on any Android 8.0+ phone.
+Download `BotArk-<version>-android.apk` directly from [**GitHub Releases**](https://github.com/HengXin666/botark/releases/latest) and install on any Android 8.0+ phone.
 
 ### Option 2: Build from Source with Gradle / Android Studio
 Requires Node.js 20+ and npm on the build machine: Gradle's `buildWebRenderer` task runs `npm run build:web` and packages the generated bundle into the APK automatically. On JDK 27 hosts, set `JAVA_HOME` to a JDK 17 installation first (Gradle 8.x does not accept JDK 27).

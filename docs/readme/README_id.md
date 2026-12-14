@@ -6,24 +6,21 @@
 
 ### **Satukan semua agen pribadi Anda dan gunakan dalam satu klien, seperti di Grok Bot**
 
-**Aplikasi macOS dan Windows yang menyatukan bot Meta Muse, Grok Bot, Hark, dan Dot Anda dalam satu jendela, masing-masing masuk dengan akunnya sendiri yang terisolasi.**
+**Aplikasi Linux yang menyatukan bot Meta Muse, Grok Bot, Hark, dan Dot Anda dalam satu jendela, masing-masing masuk dengan akunnya sendiri yang terisolasi.**
 
-[![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=Rilis&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=Rilis&color=2563eb)](https://github.com/HengXin666/botark/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/HengXin666/botark/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Linux-6e56cf?style=flat-square)](#-mulai-cepat)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/Lisensi-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Semua rilis](https://github.com/qybaihe/botark/releases) · [🐛 Laporkan masalah](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 Semua rilis](https://github.com/HengXin666/botark/releases) · [🐛 Laporkan masalah](https://github.com/HengXin666/botark/issues)**
 
 [Mulai cepat](#-mulai-cepat) · [Platform](#-platform-yang-didukung) · [Fitur](#-fitur) · [Pengembangan](#-pengembangan) · [Rilis](#-merilis-versi) · [Protokol](#-dokumentasi-protokol) · [Tanya jawab](#-tanya-jawab)
 
 <sub>[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md) · [Italiano](README_it.md) · [Tiếng Việt](README_vi.md) · [Türkçe](README_tr.md) · [العربية](README_ar.md) · **Bahasa Indonesia** · [हिन्दी](README_hi.md)</sub>
 
 </div>
-
-> [!IMPORTANT]
-> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -67,7 +64,7 @@ Pesan menampilkan status *mengirim*, *terkirim · sedang membalas*, *tidak ada b
 
 ## ⚡ Mulai cepat
 
-Unduh berkas untuk sistem Anda dari [rilis terbaru](https://github.com/qybaihe/botark/releases/latest):
+Unduh berkas untuk sistem Anda dari [rilis terbaru](https://github.com/HengXin666/botark/releases/latest):
 
 | Sistem | Berkas |
 | :--- | :--- |
@@ -75,7 +72,7 @@ Unduh berkas untuk sistem Anda dari [rilis terbaru](https://github.com/qybaihe/b
 
 Setelah itu klik **+** di bilah samping, pilih platform, lalu masuk. Setiap bot memakai akunnya sendiri.
 
-**Pembaruan**: di Windows, BotArk mengunduh versi baru di latar belakang dan memasangnya dengan satu klik. Di macOS, BotArk memberi tahu saat ada versi baru dan membuka halaman unduhan.
+**Pembaruan**: BotArk mengunduh versi baru dari GitHub Releases di latar belakang dan memasangnya dengan satu klik.
 
 ## 🤖 Platform yang didukung
 
@@ -94,7 +91,7 @@ Setelah itu klik **+** di bilah samping, pilih platform, lalu masuk. Setiap bot 
 - **Obrolan agen yang lengkap**: streaming langsung dengan proses berpikir dan kartu alat, pemulihan tugas latar belakang yang panjang, tabel Markdown, penyorotan kode, pratinjau dokumen, dan unduhan lampiran.
 - **Panel detail bot**: panel kanan menampilkan sesi, tugas terjadwal, memori, keterampilan, berkas, dan anggota setiap bot, sesuai platformnya.
 - **Avatar yang hidup**: setiap bot punya karakter animasi `GrokBotMark` yang mengikuti penunjuk dan bereaksi saat bekerja; pilih bentuk dan warna atau unggah foto.
-- **Aman sejak awal**: token dan kata sandi proxy dienkripsi dengan `safeStorage` dari Electron (Keychain di macOS) dan disimpan dengan izin `0600`. Tidak ada rahasia di dalam kode dan tidak ada telemetri.
+- **Aman sejak awal**: token dan kata sandi proxy dienkripsi dengan `safeStorage` dari Electron dan disimpan dengan izin `0600`. Tidak ada rahasia di dalam kode dan tidak ada telemetri.
 - **Antarmuka bahasa Inggris dan Mandarin**, tema terang dan gelap.
 
 ## 🧰 Pengembangan
@@ -116,13 +113,11 @@ Tangkapan layar README dibuat dari data fiktif: `npx -y -p playwright@1.64 node 
 
 ## 🚀 Merilis versi
 
-Setiap kali ada push, CI ([`ci.yml`](../../.github/workflows/ci.yml)) memeriksa tipe, menjalankan uji, membangun, dan mengemas di macOS dan Windows.
+Pada setiap push, CI ([`ci.yml`](../../.github/workflows/ci.yml)) memeriksa tipe, menjalankan pengujian, mem-build, dan memaketkan AppImage Linux.
 
 1. Naikkan `version` di `package.json` lalu gabungkan ke `main`.
 2. Kirim tag `vX.Y.Z` yang sesuai dengan versinya.
-3. [`release.yml`](../../.github/workflows/release.yml) membuat draf rilis, membangun macOS (arm64 + x64 `dmg`/`zip`, `latest-mac.yml`) dan Windows (NSIS `exe`, `latest.yml`), mengunggah semuanya, lalu menerbitkan rilis setelah semua berkas lengkap.
-
-Secara bawaan build tidak ditandatangani. Penandatanganan dan notarisasi aktif jika secret repositori berikut diatur: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (macOS) atau `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (Windows).
+3. [`release.yml`](../../.github/workflows/release.yml) membuat draf rilis, mem-build AppImage Linux x86_64 (beserta `latest-linux.yml`), mengunggahnya, lalu menerbitkan rilis setelah semua berkas tersedia.
 
 ## 📁 Struktur proyek
 
@@ -177,10 +172,10 @@ Dirilis dengan [Lisensi MIT](../../LICENSE).
 ## 📈 Star History
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>

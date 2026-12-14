@@ -5,7 +5,7 @@ import { rendererAlias, rendererPlugins } from './vite.shared.mts'
 /**
  * Official BotArk interactive marketing & showcase website (`site/`).
  * Uses relative `base: './'` so assets work cleanly on both GitHub Pages
- * (`https://qybaihe.github.io/botark/`) and root custom domains.
+ * (`https://hengxin666.github.io/botark/`) and root custom domains.
  */
 export default defineConfig({
   root: resolve('site'),

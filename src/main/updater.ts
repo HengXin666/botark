@@ -12,7 +12,7 @@ const FALLBACK_GITHUB_REPO = 'botark'
 
 /**
  * electron-builder writes app-update.yml into resources from the publish
- * config. Read it back so fork builds query their own releases, not upstream.
+ * config. Read it back so the updater queries the repo this build was published to.
  */
 function bundledGithubRepo(): { owner: string; repo: string } {
   try {
@@ -21,7 +21,7 @@ function bundledGithubRepo(): { owner: string; repo: string } {
     const repo = yaml.match(/^repo:\s*['"]?([^'"\s]+)/m)?.[1]
     if (owner && repo) return { owner, repo }
   } catch {
-    /* unpacked/dev build: no manifest, use the upstream fallback */
+    /* unpacked/dev build: no manifest, use the default repo */
   }
   return { owner: FALLBACK_GITHUB_OWNER, repo: FALLBACK_GITHUB_REPO }
 }

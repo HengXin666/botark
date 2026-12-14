@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.qybaihe.botark"
+    namespace = "com.hengxin666.botark"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.qybaihe.botark"
+        applicationId = "com.hengxin666.botark"
         minSdk = 26
         targetSdk = 35
         versionCode = 8

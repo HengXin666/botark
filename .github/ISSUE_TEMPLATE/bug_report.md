@@ -10,7 +10,7 @@ assignees: []
 <!-- e.g. Grok Bot / ChatGPT Dot / Meta Muse / Hark / General UI -->
 
 ### System & Version / 系统与版本
-- **OS**: <!-- macOS Apple Silicon / macOS Intel / Windows 10-11 -->
+- **OS**: <!-- Linux distro + desktop, e.g. Arch / KDE Plasma (Wayland) -->
 - **BotArk Version**: <!-- e.g. v0.6.0 -->
 
 ### What happened? / 问题描述

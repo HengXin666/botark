@@ -10,18 +10,18 @@
 在一个干净顺手的 Linux 窗口里并排使用 **Grok Bot**、**ChatGPT Dot**、**Meta Muse**、**Hark** 与开源 **Hermes**。
 
 <p>
-  <a href="https://github.com/qybaihe/botark/releases/latest"><img src="https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb" alt="最新版本" /></a>
+  <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb" alt="最新版本" /></a>
   <a href="https://github.com/HengXin666/botark/releases/latest"><img src="https://img.shields.io/badge/Linux-x64_AppImage-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux AppImage" /></a>
-  <a href="https://github.com/qybaihe/botark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
+  <a href="https://github.com/HengXin666/botark/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-0ea5e9?style=flat-square" alt="MIT 许可证" /></a>
 </p>
 
 <h4>
-  <a href="https://qybaihe.github.io/botark/">🌐 官方网站</a>
+  <a href="https://hengxin666.github.io/botark/">🌐 官方网站</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/HengXin666/botark/releases/latest">🐧 下载 Linux 版 (AppImage)</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/qybaihe/botark/discussions">💬 社区讨论</a>
+  <a href="https://github.com/HengXin666/botark/issues">💬 问题反馈</a>
 </h4>
 
 <sub>
@@ -157,9 +157,9 @@ BotArk 不是简单的网页套壳，右侧操作台（`⌘I`）会根据每个�
 
 - **通道一 · 局域网 / 热点 / Tailscale 扫码实时桥接**：点击电脑端左侧栏二维码按钮开启本地同步桥，用原生 SwiftUI iOS 端（`ios/BotArk`）或原生 Jetpack Compose 安卓端（`android/BotArk`，内置离线 CameraX+ZXing 扫码，**免谷歌服务框架**）扫一扫即可点对点同步 Grok Bot、Meta Muse、ChatGPT Dot、Hark 与 Hermes 全部对话与安全审批。
 - **通道二 · 离线加密同步包（`.botark-sync`）**：不在同一 Wi-Fi 时，可从电脑端导出 AES-256-GCM 加密同步包，通过 AirDrop / 互传 / USB 传到手机解密导入。
-- **Hermes 脱机直连（电脑休眠可用）**：扫码时可选将 Hermes 凭据端到端加密转入 **iOS Keychain / Android Keystore**，即使 Mac/PC 关机休眠也能直接流式对话，并支持免电脑添加独立 Hermes 服务器。
+- **Hermes 脱机直连（电脑休眠可用）**：扫码时可选将 Hermes 凭据端到端加密转入 **iOS Keychain / Android Keystore**，即使电脑关机休眠也能直接流式对话，并支持免电脑添加独立 Hermes 服务器。
 
-👉 **iOS 源码编译（2 分钟）**：[**`ios/BotArk/README.md`**](../../ios/BotArk/README.md) · **Android 源码与直接下载 APK**：[**`android/BotArk/README.md`**](../../android/BotArk/README.md) & [**GitHub Releases**](https://github.com/qybaihe/botark/releases/latest)
+👉 **iOS 源码编译（2 分钟）**：[**`ios/BotArk/README.md`**](../../ios/BotArk/README.md) · **Android 源码与直接下载 APK**：[**`android/BotArk/README.md`**](../../android/BotArk/README.md) & [**GitHub Releases**](https://github.com/HengXin666/botark/releases/latest)
 
 ---
 
@@ -167,7 +167,7 @@ BotArk 不是简单的网页套壳，右侧操作台（`⌘I`）会根据每个�
 
 ### 1. 下载安装
 
-前往 [**GitHub Releases 最新版本**](https://github.com/qybaihe/botark/releases/latest) 下载对应系统的安装包：
+前往 [**GitHub Releases 最新版本**](https://github.com/HengXin666/botark/releases/latest) 下载对应系统的安装包：
 
 | 系统平台 | 安装包 | 说明 |
 | :--- | :--- | :--- |
@@ -199,7 +199,7 @@ BotArk 不是简单的网页套壳，右侧操作台（`⌘I`）会根据每个�
 环境要求：**Node.js 22.19+**（推荐 Node 24，详见 [`.nvmrc`](../../.nvmrc)）。
 
 ```bash
-git clone https://github.com/qybaihe/botark.git
+git clone https://github.com/HengXin666/botark.git
 cd botark
 npm ci
 npm run dev
@@ -246,17 +246,17 @@ npm run dev
 ## 🤝 社区与致谢
 
 - 感谢 [**LINUX DO**](https://linux.do/) 社区与各位佬友的交流、反馈与支持 —— 真诚、友善、团结、专业，共建你我引以为荣之社区。
-- 欢迎在 [**GitHub Discussions**](https://github.com/qybaihe/botark/discussions) 分享你的多 Agent 工作流或提议下一个想接入的平台。
+- 欢迎在 [**GitHub Issues**](https://github.com/HengXin666/botark/issues) 分享你的多 Agent 工作流或提议下一个想接入的平台。
 
 ---
 
 ## 📈 Star 增长趋势
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>

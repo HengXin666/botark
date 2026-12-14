@@ -4,7 +4,7 @@
   "private": false,
   "description": "BotArk — all your personal AI agents in one native desktop workspace",
   "main": "./out/main/index.js",
-  "author": "qybaihe",
+  "author": "HengXin666",
   "license": "MIT",
   "desktopName": "botark.desktop",
   "engines": {

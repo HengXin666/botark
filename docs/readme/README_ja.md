@@ -10,22 +10,19 @@
 
 ### **あらゆるパーソナルエージェントを集めて、ひとつのクライアントで Grok Bot のように使いこなす**
 
-**Meta Muse・Grok Bot・Hark・Dot の Bot をひとつのウィンドウにまとめる macOS / Windows アプリ。Bot ごとに分離されたアカウントでサインインします。**
+**Meta Muse・Grok Bot・Hark・Dot の Bot をひとつのウィンドウにまとめる Linux アプリ。Bot ごとに分離されたアカウントでサインインします。**
 
-[![Release](https://img.shields.io/github/v/release/qybaihe/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88&color=2563eb)](https://github.com/qybaihe/botark/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/qybaihe/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/qybaihe/botark/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HengXin666/botark?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88&color=2563eb)](https://github.com/HengXin666/botark/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/HengXin666/botark/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/HengXin666/botark/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/%E5%AF%BE%E5%BF%9COS-Linux-6e56cf?style=flat-square)](#-クイックスタート)
 [![Electron](https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![MIT License](https://img.shields.io/badge/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-MIT-38bdf8?style=flat-square)](../../LICENSE)
 
-**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 すべてのリリース](https://github.com/qybaihe/botark/releases) · [🐛 問題を報告](https://github.com/qybaihe/botark/issues)**
+**[⬇️ Linux AppImage](https://github.com/HengXin666/botark/releases/latest) · [📦 すべてのリリース](https://github.com/HengXin666/botark/releases) · [🐛 問題を報告](https://github.com/HengXin666/botark/issues)**
 
 [クイックスタート](#-クイックスタート) · [対応プラットフォーム](#-対応プラットフォーム) · [主な機能](#-主な機能) · [開発](#-開発) · [リリース手順](#-リリース手順) · [プロトコル資料](#-プロトコル資料) · [よくある質問](#-よくある質問)
 
 </div>
-
-> [!IMPORTANT]
-> **Linux only / 仅 Linux**: BotArk now ships only a Linux x86_64 AppImage (`BotArk-<version>-x86_64.AppImage`) from [GitHub Releases](https://github.com/HengXin666/botark/releases/latest). macOS and Windows builds are discontinued; parts of this translation that mention them are out of date. See the [English README](../../README.md).
 
 ---
 
@@ -69,7 +66,7 @@ Muse・Grok Bot・Hark・Dot の Bot をサイドバーにグループごとに�
 
 ## ⚡ クイックスタート
 
-[最新リリース](https://github.com/qybaihe/botark/releases/latest) からお使いの OS 用のファイルをダウンロードしてください。
+[最新リリース](https://github.com/HengXin666/botark/releases/latest) からお使いの OS 用のファイルをダウンロードしてください。
 
 | OS | ファイル |
 | :--- | :--- |
@@ -77,7 +74,7 @@ Muse・Grok Bot・Hark・Dot の Bot をサイドバーにグループごとに�
 
 インストール後、サイドバーの **+** をクリックしてプラットフォームを選び、サインインします。Bot ごとに個別のアカウントを使います。
 
-**アップデート**：Windows 版は GitHub Releases から新しいバージョンをバックグラウンドでダウンロードし、ワンクリックでインストールします。macOS 版は新しいバージョンを通知し、ダウンロードページを開きます。
+**アップデート**：BotArk は GitHub Releases から新しいバージョンをバックグラウンドでダウンロードし、ワンクリックでインストールします。
 
 ## 🤖 対応プラットフォーム
 
@@ -96,7 +93,7 @@ Muse・Grok Bot・Hark・Dot の Bot をサイドバーにグループごとに�
 - **充実したエージェントチャット**：思考過程やツールカードを含むリアルタイムストリーミング、長時間のバックグラウンドタスクの自動復旧、Markdown の表、コードのハイライト、ドキュメントのプレビュー、添付ファイルのダウンロード。
 - **Bot の詳細パネル**：右側のパネルに、プラットフォームに応じてセッション・定期タスク・メモリー・スキル・ファイル・メンバーを表示します。
 - **動くアバター**：すべての Bot に `GrokBotMark` のキャラクターがあり、ポインターを目で追い、作業中は反応します。形や色を変えたり、写真をアップロードしたりできます。
-- **安全な初期設定**：トークンとプロキシのパスワードは Electron `safeStorage`（macOS ではキーチェーン）で暗号化し、`0600` の権限で保存します。ハードコードされた秘密情報もテレメトリーもありません。
+- **安全な初期設定**：トークンとプロキシのパスワードは Electron `safeStorage`で暗号化し、`0600` の権限で保存します。ハードコードされた秘密情報もテレメトリーもありません。
 - **英語と中国語の UI**、ライトテーマとダークテーマに対応。
 
 ## 🧰 開発
@@ -118,13 +115,11 @@ README のスクリーンショットは架空のデータから生成してい�
 
 ## 🚀 リリース手順
 
-プッシュのたびに CI（[`ci.yml`](../../.github/workflows/ci.yml)）が macOS と Windows で型チェック・テスト・ビルド・パッケージングを行います。
+プッシュのたびに CI（[`ci.yml`](../../.github/workflows/ci.yml)）が型チェック・テスト・ビルドと Linux AppImage のパッケージングを行います。
 
 1. `package.json` の `version` を上げて `main` にマージします。
 2. バージョンと同じタグ `vX.Y.Z` をプッシュします。
-3. [`release.yml`](../../.github/workflows/release.yml) が下書きリリースを作成し、macOS（arm64 + x64 の `dmg`/`zip`、`latest-mac.yml`）と Windows（NSIS `exe`、`latest.yml`）をビルドしてアップロードし、すべてのファイルがそろったら公開します。
-
-既定では署名しません。次のリポジトリシークレットを設定すると署名と公証が有効になります：`CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`（macOS）、または `WIN_CSC_LINK`、`WIN_CSC_KEY_PASSWORD`（Windows）。
+3. [`release.yml`](../../.github/workflows/release.yml) がリリースの下書きを作成し、Linux x86_64 AppImage（`latest-linux.yml` 付き）をビルドしてアップロードし、すべてのファイルがそろった時点でリリースを公開します。
 
 ## 📁 ディレクトリ構成
 
@@ -179,10 +174,10 @@ scripts/screenshot/  架空のデータから README のスクリーンショッ
 ## 📈 Star History
 
 <div align="center">
-  <a href="https://star-history.com/#qybaihe/botark&Date">
+  <a href="https://star-history.com/#HengXin666/botark&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date&theme=dark" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=qybaihe/botark&type=Date" width="100%" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date&theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HengXin666/botark&type=Date" width="100%" />
     </picture>
   </a>
 </div>
