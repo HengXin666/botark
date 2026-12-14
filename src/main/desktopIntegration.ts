@@ -1,4 +1,5 @@
 import { app, nativeImage } from 'electron'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -34,16 +35,29 @@ export function desktopEntry(execPath: string): string {
   ].join('\n')
 }
 
-function writeIfChanged(path: string, data: Buffer | string): void {
+function writeIfChanged(path: string, data: Buffer | string): boolean {
   const next = typeof data === 'string' ? Buffer.from(data) : data
   if (existsSync(path)) {
     const digest = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
-    if (digest(readFileSync(path)) === digest(next)) return
+    if (digest(readFileSync(path)) === digest(next)) return false
   }
   mkdirSync(dirname(path), { recursive: true })
   const tmp = `${path}.${process.pid}.tmp`
   writeFileSync(tmp, next)
   renameSync(tmp, path)
+  return true
+}
+
+/**
+ * A running Plasma caches failed icon and app lookups and does not watch these
+ * folders, so tell it to reload before our first window maps.
+ */
+export function notifyDesktop(run = spawnSync): void {
+  const quiet = { stdio: 'ignore', timeout: 5000 } as const
+  run('kbuildsycoca6', [], quiet)
+  for (let group = 0; group < 6; group++) {
+    run('dbus-send', ['--session', '--type=signal', '/KIconLoader', 'org.kde.KIconLoader.iconChanged', `int32:${group}`], quiet)
+  }
 }
 
 /**
@@ -59,11 +73,13 @@ export function installDesktopIntegration(): void {
     const stable = join(dirname(appImage), 'BotArk.AppImage')
     const execPath = existsSync(stable) ? stable : appImage
     const icon = appIconPath()
+    let changed = false
     if (icon) {
       const png = nativeImage.createFromPath(icon).resize({ width: 512, height: 512, quality: 'best' }).toPNG()
-      writeIfChanged(join(dataHome, 'icons/hicolor/512x512/apps', `${DESKTOP_ID}.png`), png)
+      changed = writeIfChanged(join(dataHome, 'icons/hicolor/512x512/apps', `${DESKTOP_ID}.png`), png)
     }
-    writeIfChanged(join(dataHome, 'applications', `${DESKTOP_ID}.desktop`), desktopEntry(execPath))
+    changed = writeIfChanged(join(dataHome, 'applications', `${DESKTOP_ID}.desktop`), desktopEntry(execPath)) || changed
+    if (changed) notifyDesktop()
   } catch (error) {
     console.warn('[desktop] could not install desktop entry:', error instanceof Error ? error.message : error)
   }
