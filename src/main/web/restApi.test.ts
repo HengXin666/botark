@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
-import { HARK_CHANNELS } from '@shared/ipc'
+import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
 import { RestApi } from './restApi'
 import { decodeHistoryCursor } from '../hark/harkHistory'
 
@@ -119,6 +119,12 @@ const api = new RestApi({
     if (channel === HARK_CHANNELS.remoteImport) {
       return { accountId: 'acc_hark_new', email: String(request.email), displayName: 'New', importedAt: 2 }
     }
+    if (channel === MUSE_CHANNELS.remoteList) {
+      return [{ accountId: 'acc_muse_new', email: 'muse@example.com', displayName: 'muse', status: 'waitlist', importedAt: 1 }]
+    }
+    if (channel === MUSE_CHANNELS.remoteImport) {
+      return { accountId: 'acc_muse_new', email: String(request.email), displayName: 'muse', status: 'waitlist', importedAt: 2 }
+    }
     return { ok: false, status: 404, message: 'not mocked' }
   },
   apiToken: TOKEN,
@@ -195,6 +201,24 @@ describe('rest api v1', () => {
     const listed = await json('/api/v1/accounts/imports', auth())
     expect(listed.status).toBe(200)
     expect(listed.body.accounts[0]).toMatchObject({ accountId: 'acc_hark_new' })
+  })
+
+  it('imports and lists remote Muse accounts without echoing cookies', async () => {
+    const imported = await json('/api/v1/accounts/muse-import', auth({
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'muse@example.com',
+        inboxUrl: 'http://127.0.0.1:28550/inbox/x?token=t',
+        cookies: [{ name: 'hatch_sess', value: 'secret-hatch-sess' }]
+      })
+    }))
+    expect(imported.status).toBe(200)
+    expect(imported.body.account).toMatchObject({ accountId: 'acc_muse_new', email: 'muse@example.com' })
+    expect(JSON.stringify(imported.body)).not.toContain('secret-hatch-sess')
+
+    const listed = await json('/api/v1/accounts/muse-imports', auth())
+    expect(listed.status).toBe(200)
+    expect(listed.body.accounts[0]).toMatchObject({ accountId: 'acc_muse_new' })
   })
 
 

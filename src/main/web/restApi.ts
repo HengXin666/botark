@@ -1067,6 +1067,19 @@ export class RestApi {
         return true
       }
 
+      if (parts[2] === 'accounts' && parts[3] === 'muse-imports' && parts.length === 4 && method === 'GET') {
+        const accounts = await this.invokeIpc(MUSE_CHANNELS.remoteList, [])
+        sendJson(res, 200, { ok: true, accounts })
+        return true
+      }
+
+      if (parts[2] === 'accounts' && parts[3] === 'muse-import' && parts.length === 4 && method === 'POST') {
+        const body = await readJsonBody(req)
+        const account = await this.invokeIpc(MUSE_CHANNELS.remoteImport, [body])
+        sendJson(res, 200, { ok: true, account })
+        return true
+      }
+
       if (parts[2] === 'accounts' && parts[3] === 'import' && parts.length === 4 && method === 'POST') {
         const body = await readJsonBody(req)
         const account = await this.invokeIpc(HARK_CHANNELS.remoteImport, [body])
@@ -1097,6 +1110,26 @@ export class RestApi {
               accounts.push({
                 id,
                 platformId: 'hark',
+                displayName: stringValue(row['displayName']) || email || id,
+                handle: email,
+                status: 'offline'
+              })
+            }
+          }
+        } catch {
+          /* remote registry is optional; the snapshot remains authoritative */
+        }
+        try {
+          const imported = (await this.invokeIpc(MUSE_CHANNELS.remoteList, [])) as Array<Record<string, unknown>>
+          if (Array.isArray(imported)) {
+            const known = new Set(accounts.map((account) => String(account['id'])))
+            for (const row of imported) {
+              const id = stringValue(row['accountId'])
+              const email = stringValue(row['email'])
+              if (!id || known.has(id)) continue
+              accounts.push({
+                id,
+                platformId: 'meta-muse',
                 displayName: stringValue(row['displayName']) || email || id,
                 handle: email,
                 status: 'offline'
