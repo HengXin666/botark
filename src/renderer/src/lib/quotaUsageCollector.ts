@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import type { QuotaSample } from '@shared/quotaUsage'
 import { getBridge } from '@/lib/bridge'
-import { recordQuotaSamples } from '@/lib/quotaUsageHistory'
+import { loadQuotaSamples, recordQuotaSamples } from '@/lib/quotaUsageHistory'
+import { loadQuotaFetchStatus, recordQuotaFetchStatus, type QuotaFetchStatus } from '@/lib/quotaFetchStatus'
 import { samplesFromDotRateLimits, samplesFromHarkSummary, samplesFromMuseSnapshot } from '@/lib/quotaUsageSources'
 import { useBotStore } from '@/store/botStore'
 
@@ -19,12 +20,50 @@ function accountName(account: { displayName?: string; handle?: string; id: strin
   return account.displayName?.trim() || account.handle?.trim() || account.id
 }
 
+interface CollectOptions {
+  /** Skip accounts read (successfully or not) within this window; 0 reads everything. */
+  skipReadWithin?: number
+  /** Called with each account's result as soon as it arrives. */
+  onAccount?: (accountId: string, samples: QuotaSample[], error?: string) => void
+}
+
+function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 160)
+}
+
+async function readAccount(
+  account: { id: string; platformId: string; displayName?: string; handle?: string },
+  now: number
+): Promise<QuotaSample[] | null> {
+  const name = accountName(account)
+  if (account.platformId === 'meta-muse') {
+    const muse = getBridge()?.muse
+    if (!muse?.refreshQuota) return null
+    return samplesFromMuseSnapshot(account.id, name, await muse.refreshQuota(account.id), now)
+  }
+  if (account.platformId === 'hark') {
+    const hark = getBridge()?.hark
+    if (!hark?.rpc) return null
+    const result = await hark.rpc({ accountId: account.id, op: 'call', method: 'GET', path: '/billing/summary' })
+    if (!result.ok) throw new Error(result.message || 'Hark billing unavailable')
+    return samplesFromHarkSummary(account.id, name, result.data, now)
+  }
+  if (account.platformId === 'dot') {
+    const dot = getBridge()?.dot
+    if (!dot?.rpc) return null
+    const result = await dot.rpc({ accountId: account.id, op: 'rateLimits' })
+    if (!result.ok) throw new Error(result.message || 'Dot rate limits unavailable')
+    return samplesFromDotRateLimits(account.id, name, result.data, now)
+  }
+  return null
+}
+
 /**
- * Probe whichever quota APIs the current shell exposes. Desktop has Muse,
- * Hark and Dot bridges; the Android shell exposes Hark directly. Unsupported
- * platforms are skipped rather than reported as errors.
+ * Probe whichever quota APIs the current shell exposes, stalest account first.
+ * Desktop has Muse, Hark and Dot bridges; the Android shell exposes Hark directly.
+ * Unsupported platforms are skipped rather than reported as errors.
  */
-export async function collectQuotaUsage(now = Date.now()): Promise<QuotaCollectReport> {
+export async function collectQuotaUsage(now = Date.now(), options: CollectOptions = {}): Promise<QuotaCollectReport> {
   const state = useBotStore.getState()
   const supported = Object.values(state.accounts).filter(
     (account) =>
@@ -32,56 +71,35 @@ export async function collectQuotaUsage(now = Date.now()): Promise<QuotaCollectR
   )
   // Quota pages must account for every account. Offline rows are reported as
   // offline instead of disappearing; only connected accounts are probed.
-  const accounts = supported.filter(
+  const connected = supported.filter(
     (account) => account.status === 'online' || account.status === 'busy' || account.status === 'attention'
   )
+  const lastRead = new Map<string, number>()
+  for (const sample of loadQuotaSamples()) {
+    lastRead.set(sample.accountId, Math.max(lastRead.get(sample.accountId) ?? 0, sample.capturedAt))
+  }
+  for (const [accountId, status] of Object.entries(loadQuotaFetchStatus())) {
+    lastRead.set(accountId, Math.max(lastRead.get(accountId) ?? 0, status.at))
+  }
+  const skipWithin = options.skipReadWithin ?? 0
+  const accounts = connected
+    .filter((account) => skipWithin <= 0 || now - (lastRead.get(account.id) ?? 0) >= skipWithin)
+    .sort((left, right) => (lastRead.get(left.id) ?? 0) - (lastRead.get(right.id) ?? 0))
   const collected: QuotaSample[] = []
   let attempted = 0
   let failed = 0
 
   const run = async (account: (typeof accounts)[number]): Promise<void> => {
-    const name = accountName(account)
-    if (account.platformId === 'meta-muse') {
-      const muse = getBridge()?.muse
-      if (!muse?.refreshQuota) return
+    try {
+      const samples = await readAccount(account, now)
+      if (samples === null) return
       attempted += 1
-      try {
-        const snapshot = await muse.refreshQuota(account.id)
-        collected.push(...samplesFromMuseSnapshot(account.id, name, snapshot, now))
-      } catch {
-        failed += 1
-      }
-      return
-    }
-    if (account.platformId === 'hark') {
-      const hark = getBridge()?.hark
-      if (!hark?.rpc) return
+      collected.push(...samples)
+      options.onAccount?.(account.id, samples)
+    } catch (error) {
       attempted += 1
-      try {
-        const result = await hark.rpc({
-          accountId: account.id,
-          op: 'call',
-          method: 'GET',
-          path: '/billing/summary'
-        })
-        if (!result.ok) throw new Error(result.message || 'Hark billing unavailable')
-        collected.push(...samplesFromHarkSummary(account.id, name, result.data, now))
-      } catch {
-        failed += 1
-      }
-      return
-    }
-    if (account.platformId === 'dot') {
-      const dot = getBridge()?.dot
-      if (!dot?.rpc) return
-      attempted += 1
-      try {
-        const result = await dot.rpc({ accountId: account.id, op: 'rateLimits' })
-        if (!result.ok) throw new Error(result.message || 'Dot rate limits unavailable')
-        collected.push(...samplesFromDotRateLimits(account.id, name, result.data, now))
-      } catch {
-        failed += 1
-      }
+      failed += 1
+      options.onAccount?.(account.id, [], errorText(error))
     }
   }
 
@@ -99,24 +117,49 @@ export async function collectQuotaUsage(now = Date.now()): Promise<QuotaCollectR
     samples: collected,
     attempted,
     failed,
-    offline: supported.length - accounts.length,
+    offline: supported.length - connected.length,
     unsupported: Object.values(state.accounts).length - supported.length
   }
 }
 
-export async function collectAndRecordQuotaUsage(now = Date.now()): Promise<QuotaCollectReport> {
-  const report = await collectQuotaUsage(now)
-  if (report.samples.length > 0) recordQuotaSamples(report.samples, now)
-  return report
+const FLUSH_MS = 1_000
+let running: Promise<QuotaCollectReport> | null = null
+
+/** Read quotas and persist each account's result within a second of it arriving, one sweep at a time. */
+export function collectAndRecordQuotaUsage(now = Date.now(), skipReadWithin = 0): Promise<QuotaCollectReport> {
+  if (running) return running
+  let samples: QuotaSample[] = []
+  let statuses: Record<string, QuotaFetchStatus> = {}
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const flush = (): void => {
+    if (timer) clearTimeout(timer)
+    timer = null
+    if (samples.length > 0) recordQuotaSamples(samples, Date.now())
+    if (Object.keys(statuses).length > 0) recordQuotaFetchStatus(statuses)
+    samples = []
+    statuses = {}
+  }
+  running = collectQuotaUsage(now, {
+    skipReadWithin,
+    onAccount: (accountId, accountSamples, error) => {
+      samples.push(...accountSamples)
+      statuses[accountId] = error ? { at: Date.now(), ok: false, error } : { at: Date.now(), ok: true }
+      if (!timer) timer = setTimeout(flush, FLUSH_MS)
+    }
+  }).finally(() => {
+    flush()
+    running = null
+  })
+  return running
 }
 
-/** Sample on mount and every few minutes while a shell is open. */
+/** Sample on mount and every few minutes while a shell is open; accounts read recently are not read again. */
 export function useQuotaUsageCollector(intervalMs = 5 * 60_000): void {
   useEffect(() => {
     let disposed = false
     const run = () => {
       if (disposed) return
-      void collectAndRecordQuotaUsage()
+      void collectAndRecordQuotaUsage(Date.now(), intervalMs - 30_000)
     }
     run()
     const timer = window.setInterval(run, intervalMs)
