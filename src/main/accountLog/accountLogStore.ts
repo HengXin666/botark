@@ -53,6 +53,7 @@ export class AccountLog {
   private readonly ops: AccountOp[] = []
   private readonly ids = new Set<string>()
   private readonly table = new Map<string, AccountEntry>()
+  private readonly known = new Set<string>()
   private readonly listeners = new Set<Listener>()
   private readonly now: () => number
   private tornTail = false
@@ -85,6 +86,7 @@ export class AccountLog {
   private keep(op: AccountOp): void {
     this.ops.push(op)
     this.ids.add(op.id)
+    this.known.add(op.account)
     applyAccountOp(this.table, op)
   }
 
@@ -116,6 +118,11 @@ export class AccountLog {
     return [...this.table.values()]
   }
 
+  /** Accounts the log has seen and whose last op was a delete. */
+  deleted(): string[] {
+    return [...this.known].filter((account) => !this.table.has(account))
+  }
+
   since(seq: number, limit = 500): AccountOp[] {
     const start = Math.max(0, Math.floor(seq))
     return this.ops.slice(start, start + limit)
@@ -141,12 +148,13 @@ export class AccountLog {
   }
 
   /**
-   * Record an add for every account the log has never seen. Names are not
-   * reconciled here: a browser with an old cached workspace must not roll
-   * back a newer rename.
+   * Record an add for every account the log has never seen. Known accounts
+   * are left alone: a workspace cached before a remote rename or delete must
+   * not roll the log back.
    */
   seed(entries: AccountEntry[]): AccountOp[] {
-    return this.record(entries.map((entry) => ({ op: 'add' as const, ...entry })))
+    const unseen = entries.filter((entry) => !this.known.has(entry.account))
+    return this.record(unseen.map((entry) => ({ op: 'add' as const, ...entry })))
   }
 
   /** Append ops recorded on another node, keeping their id, origin and time. */

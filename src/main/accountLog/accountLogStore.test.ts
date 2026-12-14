@@ -56,12 +56,16 @@ describe('AccountLog', () => {
     expect(lines).toHaveLength(4)
   })
 
-  it('seeds adds for unknown accounts only and never rolls a name back', () => {
+  it('seeds adds for never-seen accounts only, so stale workspaces cannot undo a rename or delete', () => {
     const log = new AccountLog(freshDir())
-    log.record([{ op: 'add', ...alice }, { op: 'rename', ...alice, name: 'Alice New' }])
-    const seeded = log.seed([{ ...alice, name: 'Alice Old' }, bob])
+    const carol = { account: 'hark:carol@x.io', platformId: 'hark', handle: 'carol@x.io', name: 'Carol' }
+    log.record([{ op: 'add', ...alice }, { op: 'rename', ...alice, name: 'Alice New' }, { op: 'add', ...carol }])
+    log.record([{ op: 'delete', ...carol }])
+    const seeded = log.seed([{ ...alice, name: 'Alice Old' }, bob, carol])
     expect(seeded.map((op) => [op.op, op.account])).toEqual([['add', bob.account]])
     expect(log.entries().find((entry) => entry.account === alice.account)?.name).toBe('Alice New')
+    expect(log.deleted()).toEqual([carol.account])
+    expect(log.record([{ op: 'add', ...carol }]).map((op) => op.op)).toEqual(['add'])
   })
 
   it('ingests foreign ops once, keeping their id and origin', () => {
