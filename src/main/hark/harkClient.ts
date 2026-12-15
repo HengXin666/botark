@@ -543,7 +543,7 @@ export async function uploadHarkAttachment(
   }
 }
 
-function extractPresignedUrl(presigned: unknown, key: string): string {
+export function extractPresignedUrl(presigned: unknown, key: string): string {
   if (!presigned || typeof presigned !== 'object') return ''
   const rec = presigned as Record<string, unknown>
   for (const direct of ['url', 'download_url', 'downloadUrl', 'signedUrl', 'signed_url']) {
@@ -560,8 +560,9 @@ function extractPresignedUrl(presigned: unknown, key: string): string {
     if (typeof map[key] === 'string' && /^https?:\/\//i.test(map[key] as string)) {
       return map[key] as string
     }
-    const firstVal = Object.values(map).find((v) => typeof v === 'string' && /^https?:\/\//i.test(v))
-    if (typeof firstVal === 'string') return firstVal
+    // A map keyed by other objects is not an answer for this key; only a lone URL is.
+    const urls = Object.values(map).filter((v): v is string => typeof v === 'string' && /^https?:\/\//i.test(v))
+    if (urls.length === 1) return urls[0]!
   }
   return ''
 }
@@ -638,6 +639,32 @@ async function downloadHarkArtifactUncached(
   }
 }
 
+// Query parameters that only sign a link (S3 / R2 / GCS / CloudFront); they rotate while the object stays the same.
+const SIGNING_PARAM = /^(x-amz-.*|x-goog-.*|signature|expires|awsaccesskeyid|key-pair-id|policy)$/i
+
+/**
+ * Disk-cache key for an artifact. Signing parameters are dropped so a rotated
+ * signed link hits the cache, but every other query parameter is kept: Hark's
+ * own download URLs identify the file in the query (`/api/files/download?key=`),
+ * and dropping it made every artifact share one cache entry.
+ */
+export function artifactCacheKey(accountId: string, opts: { url?: string; fileId?: string; name?: string }): string {
+  const raw = (opts.url || opts.fileId || '').trim()
+  let reference = raw.replace(/^(harkatt|harkfile):\/\//i, '')
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const url = new URL(raw)
+      for (const name of [...url.searchParams.keys()]) if (SIGNING_PARAM.test(name)) url.searchParams.delete(name)
+      url.searchParams.sort()
+      url.hash = ''
+      reference = url.toString()
+    } catch {
+      /* keep the original reference */
+    }
+  }
+  return [accountId, reference, opts.name || ''].join('|')
+}
+
 export async function downloadHarkArtifact(
   accountId: string,
   opts: { url?: string; fileId?: string; name?: string }
@@ -647,21 +674,7 @@ export async function downloadHarkArtifact(
   filename: string
   text?: string
 }> {
-  const raw = (opts.url || opts.fileId || '').trim()
-  let reference = raw
-  if (/^https?:\/\//i.test(raw)) {
-    try {
-      const url = new URL(raw)
-      // Signed CDN links rotate their query string; the object path is stable.
-      reference = url.origin + url.pathname
-    } catch {
-      /* keep the original reference */
-    }
-  } else {
-    reference = raw.replace(/^(harkatt|harkfile):\/\//i, '')
-  }
-  const cacheKey = [accountId, reference, opts.name || ''].join('|')
-  return getOrLoadCachedMedia('hark-artifact', cacheKey, () =>
+  return getOrLoadCachedMedia('hark-artifact', artifactCacheKey(accountId, opts), () =>
     downloadHarkArtifactUncached(accountId, opts)
   )
 }
