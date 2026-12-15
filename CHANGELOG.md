@@ -2,6 +2,11 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.4] - 2026-12-15
+
+### Fixed
+- **同一会话的 Hark 附件不再全部返回同一张图**: 附件磁盘缓存键原先截掉整个查询串, 而 Hark 附件地址形如 `/api/files/<会话>/artifact?key=<对象>`, 同一会话的附件全撞成一个条目, 取回来都是第一张. 现在只去掉签名参数 (X-Amz-*、X-Goog-* 等), 其余查询串保留并排序; presign 回应里没有所要的 key 时只认唯一的 URL, 不再拿别的文件的. 旧的错条目不会再被读到, 自然失效. (#41, #42)
+
 ## [1.8.3] - 2026-12-15
 
 ### Added
