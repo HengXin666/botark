@@ -2,6 +2,11 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.6] - 2026-12-18
+
+### Fixed
+- **回调覆盖整个回合, 不只首条回复**: 以前每次发送只在第一条回复落定时投一次 `message.completed`, 之后 Agent 再回的几条 (先回 "收到", 做完再回正文) 接收方只能自己定时去取, HX-AIOA 群里桥接的云 Agent 后续回复因此晚到最多 60 秒, 静默 30 分钟后的回复直接丢. 现在首条之后 BotArk 继续盯这个会话 (Hark 同步流, 不占接收方额度), 每条回复落定就投一次 (`replyTo` 不变, `final: false`); 下一条用户消息, Hark 不再跑这个会话, 30 分钟没新回复或盯满 2 小时时再投一次 `final: true` 的结束标记. 回调体新增 `final` 字段. (HengXin666/HX-AIOA#757)
+
 ## [1.8.5] - 2026-12-18
 
 ### Added

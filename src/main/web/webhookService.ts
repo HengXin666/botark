@@ -16,6 +16,8 @@ export type MessageCompletedInfo = {
   error?: string | null
   preview: string
   toolCalls: number
+  // 回合结束标记: 这一回合不会再有回复 (只在首条之后的跟进结束时投一次)
+  final?: boolean
 }
 
 export type DeliveryResult = { statusCode: number | null; durationMs: number; error?: string }
@@ -73,7 +75,8 @@ export class WebhookService {
       status: info.status,
       error: info.error ?? null,
       preview: String(info.preview || '').slice(0, PREVIEW_MAX),
-      toolCalls: Math.max(0, Math.floor(info.toolCalls))
+      toolCalls: Math.max(0, Math.floor(info.toolCalls)),
+      final: Boolean(info.final)
     }
     const body = JSON.stringify(event)
     const hooks = this.store.list(keyId).filter((hook) => hook.disabledAt === undefined && hook.events.includes(WEBHOOK_EVENT_COMPLETED))

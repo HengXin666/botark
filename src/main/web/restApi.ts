@@ -6,6 +6,7 @@
  * accounts/projects/messages and quota endpoints without leaking IPC channels
  * to external clients.
  */
+import { rawId, seenIds, settledAfter, type RawMessage } from './replyFollow'
 import { decodeHistoryCursor, edgeOf, slicePage } from '../hark/harkHistory'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -29,6 +30,10 @@ const REPLY_POLL_MS = 45_000
 const REPLY_WATCH_MAX_MS = 30 * 60_000
 const REPLY_POLL_MAX_ERRORS = 3
 const REPLY_POLL_RETRY_MS = 5_000
+// 首条回复后继续盯后续回复: 这么久没有新回复算回合结束, 整个回合最长盯这么久
+const FOLLOW_QUIET_MS = 30 * 60_000
+const FOLLOW_MAX_MS = 2 * 60 * 60_000
+const PREFIX_HARK = 'hark_'
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
 
@@ -888,35 +893,42 @@ export class RestApi {
     if (!keyId) return
     const hasWebhook = notify && this.webhooks?.hasActive(keyId)
     if (this.sseClients.size === 0 && !hasWebhook) return
+    const bot = botId ?? projectId
+    const finish = (status: 'done' | 'error' | 'interrupted', messageId: string, preview: string, error: string | null, toolCalls: number, final = false): void => {
+      if (!notify) return
+      this.webhooks?.complete(keyId, {
+        botId: bot,
+        accountId,
+        projectId,
+        messageId,
+        replyTo: responseMessageId || '',
+        status,
+        error,
+        preview,
+        toolCalls,
+        final
+      })
+    }
+    const publish = (reply: Record<string, unknown>): void => {
+      const text = stringValue(reply['content']) || stringValue(reply['text'])
+      const messageId = PREFIX_HARK + rawId(stringValue(reply['id']) || 'api-reply')
+      const replyError = stringValue(reply['error'])
+      this.broadcastSse({ type: 'message', botId: bot, message: { id: messageId, botId: bot, accountId, role: 'bot', text, ...mediaOf(reply), createdAt: Date.now() } })
+      const tools = Array.isArray(reply['tools']) ? reply['tools'].length : Array.isArray(reply['toolCalls']) ? reply['toolCalls'].length : 0
+      finish(replyError ? 'error' : 'done', messageId, text.slice(0, 200), replyError || null, tools)
+      const estimated = Math.max(1, Math.ceil(text.length / 4))
+      this.onUsage?.(keyId, { promptTokens: 0, completionTokens: estimated, totalTokens: estimated, estimated: true })
+    }
+    const poll = (extra: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      this.harkRpc({ accountId, op: 'pollReply', conversationId: projectId, ...(botId ? { botId } : {}), timeoutMs: REPLY_POLL_MS, ...extra }) as Promise<Record<string, unknown>>
     void (async () => {
       const deadline = Date.now() + REPLY_WATCH_MAX_MS
       let errors = 0
-      const finish = (status: 'done' | 'error' | 'interrupted', messageId: string, preview: string, error: string | null, toolCalls: number): void => {
-        if (!notify) return
-        this.webhooks?.complete(keyId, {
-          botId: botId ?? projectId,
-          accountId,
-          projectId,
-          messageId,
-          replyTo: responseMessageId || '',
-          status,
-          error,
-          preview,
-          toolCalls
-        })
-      }
       // One pollReply waits up to 45s; keep waiting until the reply settles or the cap hits, never report a partial reply as done
       while (Date.now() < deadline) {
         let data: Record<string, unknown>
         try {
-          data = (await this.harkRpc({
-            accountId,
-            op: 'pollReply',
-            conversationId: projectId,
-            ...(botId ? { botId } : {}),
-            ...(responseMessageId ? { responseMessageId } : {}),
-            timeoutMs: REPLY_POLL_MS
-          })) as Record<string, unknown>
+          data = await poll(responseMessageId ? { responseMessageId } : {})
           errors = 0
         } catch (error) {
           errors += 1
@@ -939,27 +951,62 @@ export class RestApi {
         const media = reply ? mediaOf(reply) : {}
         const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && (text || media.media))
         if (!done || !reply || !(text || media.media)) continue
-        this.broadcastSse({
-          type: 'message',
-          botId: botId ?? projectId,
-          message: {
-            id: messageId,
-            botId: botId ?? projectId,
-            accountId,
-            role: 'bot',
-            text,
-            ...media,
-            createdAt: Date.now()
+        publish(reply)
+        if (!notify || !hasWebhook) return
+        const idle = async (): Promise<boolean> => {
+          try {
+            return parseHarkStatuses(await this.harkRpc({ accountId, op: 'conversationStatus' }))[projectId] !== 'working'
+          } catch {
+            return false
           }
-        })
-        const tools = Array.isArray(reply['tools']) ? reply['tools'].length : 0
-        finish(replyError ? 'error' : 'done', messageId, text.slice(0, 200), replyError || null, tools)
-        const estimated = Math.max(1, Math.ceil(text.length / 4))
-        this.onUsage?.(keyId, { promptTokens: 0, completionTokens: estimated, totalTokens: estimated, estimated: true })
+        }
+        const last = await this.followReplies(poll, publish, idle, messageId, Array.isArray(data['messages']) ? (data['messages'] as RawMessage[]) : [])
+        finish('done', PREFIX_HARK + rawId(last), '', null, 0, true)
         return
       }
       finish('interrupted', 'api-reply', '', '超过 30 分钟仍未回完', 0)
     })()
+  }
+
+  /** 首条之后同一回合的回复: 每条落定就 publish (回调一次), 下一条用户消息, Hark 不再跑这个会话, 静默 30 分钟或盯满 2 小时结束; 返回最后一条的 id, 由调用方投 final。 */
+  private async followReplies(
+    poll: (extra: Record<string, unknown>) => Promise<Record<string, unknown>>,
+    publish: (reply: Record<string, unknown>) => void,
+    idle: () => Promise<boolean>,
+    first: string,
+    messages: RawMessage[]
+  ): Promise<string> {
+    const end = Date.now() + FOLLOW_MAX_MS
+    let cursor = first
+    let seen = messages
+    let quietSince = Date.now()
+    let errors = 0
+    while (Date.now() < end && Date.now() - quietSince < FOLLOW_QUIET_MS) {
+      let data: Record<string, unknown>
+      try {
+        data = await poll({ afterMessageIds: seenIds(seen) })
+        errors = 0
+      } catch {
+        errors += 1
+        if (errors >= REPLY_POLL_MAX_ERRORS) return cursor
+        await new Promise((resolve) => setTimeout(resolve, REPLY_POLL_RETRY_MS))
+        continue
+      }
+      const list = Array.isArray(data['messages']) ? (data['messages'] as RawMessage[]) : []
+      const reply = data['reply'] as Record<string, unknown> | null | undefined
+      const doneId = data['done'] === true && reply ? stringValue(reply['id']) : null
+      const r = settledAfter(list.length ? list : seen, cursor, doneId)
+      for (const m of r.replies) {
+        publish(m)
+        cursor = stringValue(m['id'])
+        quietSince = Date.now()
+      }
+      if (r.user || r.lost) return cursor
+      // 这次没等到新回复且 Hark 已不在跑这个会话: 回合结束, 不必静默 30 分钟
+      if (!r.replies.length && (await idle())) return cursor
+      if (list.length) seen = list.slice(0, list.findIndex((m) => rawId(stringValue(m['id'])) === rawId(cursor)) + 1)
+    }
+    return cursor
   }
 
   private async quotaForAccount(accountId: string): Promise<Record<string, unknown>> {
