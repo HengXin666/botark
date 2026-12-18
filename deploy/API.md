@@ -160,9 +160,20 @@ header contains both signatures, comma-separated, for 24 hours.
   "status": "done",
   "error": null,
   "preview": "回复正文前 200 字",
-  "toolCalls": 3
+  "toolCalls": 3,
+  "final": false
 }
 ```
+
+One event per assistant reply of the turn, not only the first: after the first
+reply settles BotArk keeps watching the conversation and posts
+`message.completed` (same `replyTo`, `final: false`) as soon as each later
+reply settles. When the turn ends (the next user message, Hark no longer working
+on the conversation, 30 minutes without a new reply, or a 2 hour cap) it posts one
+more `message.completed` with `final: true`, `preview: ""` and `messageId`
+set to the last reply. Receivers that ignore `final` see one extra event for the
+last reply; deduplicate by `messageId`. The watching runs on BotArk, so the
+receiver no longer has to poll for later replies.
 
 Send endpoints accept `notify:false` to skip the callback for one message.
 
