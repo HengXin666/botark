@@ -51,3 +51,34 @@ describe('remote mirror transport', () => {
     })
   })
 })
+
+describe('metadata only sync', () => {
+  it('posts groups and names without importing sessions', async () => {
+    const { mirrorMetadata } = await import('./remoteMirror')
+    systemAwareFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, workspace: { groups: [{ id: 'g1', name: 'Old' }], accounts: [] } }), {
+          status: 200
+        })
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, botsUpdated: 1 }), { status: 200 }))
+
+    const result = await mirrorMetadata({
+      url: 'https://vps.example/',
+      token: 'bk_test',
+      groups: [{ id: 'g1', name: 'Renamed' }],
+      bots: [{ email: 'A@B.com', name: 'Bot A', groupId: 'g1' }]
+    })
+
+    expect(systemAwareFetch).toHaveBeenCalledTimes(2)
+    const [url, init] = systemAwareFetch.mock.calls[1] as [string, { body: string }]
+    expect(url).toBe('https://vps.example/api/v1/workspace/metadata')
+    expect(JSON.parse(init.body)).toEqual({
+      groups: [{ id: 'g1', name: 'Renamed', collapsed: false }],
+      bots: [{ matchHandle: 'a@b.com', name: 'Bot A', groupId: 'g1' }]
+    })
+    expect(init.body).not.toMatch(/session|token/i)
+    expect(systemAwareFetch.mock.calls.some((call) => String(call[0]).includes('/accounts/import'))).toBe(false)
+    expect(result.counts?.botsUpdated).toBe(1)
+  })
+})

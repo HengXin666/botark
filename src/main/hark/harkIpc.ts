@@ -36,7 +36,7 @@ import {
   type HarkUploadedAttachment
 } from './harkClient'
 import { cancelHarkLogin, hasOpenHarkLogin, onHarkLoginEvent, openHarkLoginWindow } from './harkLogin'
-import { defaultMirrorSettings, mirrorWorkspace } from './remoteMirror'
+import { defaultMirrorSettings, mirrorMetadata, mirrorWorkspace } from './remoteMirror'
 import { registerHarkFleetIpc } from './fleetGateway'
 import { importRemoteHarkAccount, listRemoteHarkImports } from './remoteHarkStore'
 import { loadAccountProxyUrl } from '../muse/accountProxy'
@@ -444,6 +444,12 @@ export function registerHarkIpc(): void {
       throw new TypeError('Invalid hark mirror request')
     }
     return mirrorWorkspace(request as HarkMirrorRequest)
+  })
+  ipcMain.handle(HARK_CHANNELS.mirrorMetadata, async (_event, request: unknown) => {
+    if (typeof request !== 'object' || request === null) {
+      throw new TypeError('Invalid hark metadata request')
+    }
+    return mirrorMetadata(request as HarkMirrorRequest)
   })
 
   ipcMain.handle(HARK_CHANNELS.remoteImport, async (_event, request: unknown) => {

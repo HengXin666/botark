@@ -12,6 +12,7 @@ export const HARK_CHANNELS = {
   remoteImport: 'bothub:hark:remote-import',
   remoteList: 'bothub:hark:remote-list',
   mirrorWorkspace: 'bothub:hark:mirror-workspace',
+  mirrorMetadata: 'bothub:hark:mirror-metadata',
   mirrorSettings: 'bothub:hark:mirror-settings',
   mirrorPull: 'bothub:hark:mirror-pull',
   fleetPlan: 'bothub:hark:fleet-plan',
@@ -145,6 +146,12 @@ export interface HarkMirrorCounts {
   botsUpdated: number
   botsCreated: number
   botsUnmatched: number
+}
+
+export interface HarkMetadataResult {
+  groups: number
+  bots: number
+  counts: HarkMirrorCounts | null
 }
 
 export interface HarkMirrorResult {

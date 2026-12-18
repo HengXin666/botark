@@ -35,6 +35,7 @@ import type {
   HarkRemoteImportRecord,
   HarkMirrorRequest,
   HarkMirrorResult,
+  HarkMetadataResult,
   HarkAuthStatus,
   HarkRpcRequest,
   HarkRpcResponse,
@@ -228,6 +229,8 @@ export interface HarkBridge {
   remoteImport(request: HarkRemoteImportRequest): Promise<HarkRemoteImportRecord>
   /** Mirror local group names, bot names and assignments to a BotArk VPS. */
   mirrorWorkspace(request: HarkMirrorRequest): Promise<HarkMirrorResult>
+  /** Push only group names, bot names and assignments; no session or credential is sent. */
+  mirrorMetadata(request: HarkMirrorRequest): Promise<HarkMetadataResult>
   /** Pre-provisioned VPS target, so the panel needs no typing. */
   mirrorSettings(): Promise<{ url: string; token: string }>
   /** Read the remote workspace so the panel can diff accounts, names and groups. */
