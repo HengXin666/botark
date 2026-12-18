@@ -2,6 +2,11 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.5] - 2026-12-18
+
+### Added
+- **分组归属与账号名称同步到 VPS BotArk**: 设置与账号里 "同步到 VPS BotArk" 卡片新增 **同步分组与名称** 按钮, 只调用 VPS 已有的 `POST /api/v1/workspace/metadata` (沿用同一个 `bk_` API Key), 发送 `groups[{id,name}]` 和 `bots[{matchHandle,name,groupId}]`, 按账号 handle 匹配远端账号, 本地为准; 不调用 `accounts/import`, 不发送任何 session 或凭据. 本地分组, bot 名称或归属变化后 5 秒自动推送一次 (失败后 60 秒内不重试, 只在桌面端且已填 VPS 地址与 Key 时启用). 远端分组先按 id 再按名称对应, 本地改名的分组在远端就地改名. VPS 端无需改动. (#44)
+
 ## [1.8.4] - 2026-12-15
 
 ### Fixed

@@ -25,6 +25,7 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { getBridge } from '@/lib/bridge'
 import { restoreAutoGroupedBots, syncHarkPool } from '@/lib/harkPoolSync'
 import { syncRemoteHarkAccounts } from '@/lib/remoteHarkSync'
+import { startMetadataAutoSync } from '@/lib/remoteMetaSync'
 import { applySavedWorkspaceMetadata, startWorkspaceMetadataBridge } from '@/services/workspaceMetadataBridge'
 import { collectFloatingTasks } from '@shared/floatingTasks'
 import { focusComposerSoon } from '@/lib/focusComposer'
@@ -107,6 +108,8 @@ export default function App() {
     return s.bots.some((b) => b.id === s.selectedBotId)
   })
   const setAddBotOpen = useBotStore((s) => s.setAddBotOpen)
+
+  useEffect(() => startMetadataAutoSync(), [])
 
   useEffect(() => {
     const hark = getBridge()?.hark

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { getBridge } from '@/lib/bridge'
-import { AlertCircle, CheckCircle2, ServerCog } from 'lucide-react'
+import { AlertCircle, CheckCircle2, FolderSync, ServerCog } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { AccountSyncPanel } from './AccountSyncPanel'
 import {
   loadMirrorSettings,
   mirrorWorkspaceToVps,
   saveMirrorSettings,
+  syncMetadataToVps,
   type RemoteMirrorSettings
 } from '@/lib/remoteMirror'
 
@@ -62,19 +63,42 @@ export function RemoteMirror() {
     }
   }
 
+  const syncMeta = async (): Promise<void> => {
+    setBusy(true)
+    setDone('')
+    setError('')
+    try {
+      const result = await syncMetadataToVps()
+      const unmatched = result.counts?.botsUnmatched ?? 0
+      setDone(`已同步分组与名称: ${result.bots} 个 bot / ${result.groups} 个分组`)
+      if (unmatched > 0) setError(`VPS 上有 ${unmatched} 个账号还没有, 名称与分组暂未生效`)
+    } catch (cause) {
+      setDone('')
+      setError(humanError(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="rounded-2xl border border-line bg-surface p-4 shadow-soft">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="text-[13px] font-medium text-ink">同步到 VPS BotArk</span>
           <p className="mt-0.5 text-[11px] text-ink-secondary">
-            把本地分组名, bot 名称和归属推给远端; 缺失的会话从 Hark 网关导入.
+            同步分组与名称: 只推分组, 账号显示名和归属, 不带凭据, 本地为准, 改动后自动推送; 一键同步还会从 Hark 网关导入缺失的会话.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void syncMeta()}>
+          <FolderSync className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
+          同步分组与名称
+        </Button>
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void sync()}>
           <ServerCog className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
           {busy ? '正在同步...' : '一键同步到 VPS'}
         </Button>
+        </div>
       </div>
       <div className="mt-2 flex flex-col gap-2">
         <input

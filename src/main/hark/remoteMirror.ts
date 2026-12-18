@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { systemAwareFetch } from '../proxyTransport'
 import type { FleetPullRequest, RemoteWorkspaceSnapshot } from '@shared/fleet'
-import type { HarkMirrorCounts } from '@shared/ipc'
+import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
 
 export interface MirrorGroup { id: string; name: string }
 export interface MirrorBot { email: string; name: string; groupId: string }
@@ -129,9 +129,55 @@ function remoteGroupIds(local: MirrorGroup[], remote: MirrorGroup[]): Map<string
     const key = group.name.toLowerCase()
     if (!byName.has(key)) byName.set(key, group.id)
   }
+  const ids = new Set(remote.map((group) => group.id))
   const out = new Map<string, string>()
-  for (const group of local) out.set(group.id, byName.get(group.name.toLowerCase()) ?? group.id)
+  for (const group of local) {
+    const same = ids.has(group.id) ? group.id : undefined
+    out.set(group.id, same ?? byName.get(group.name.toLowerCase()) ?? group.id)
+  }
   return out
+}
+
+interface MetadataPayload {
+  groups: Array<{ id: string; name: string; collapsed: boolean }>
+  bots: Array<{ matchHandle: string; name: string; groupId: string }>
+}
+
+function metadataPayload(groups: MirrorGroup[], bots: MirrorBot[], remote: MirrorGroup[]): MetadataPayload {
+  const mapped = remoteGroupIds(groups, remote)
+  return {
+    groups: groups.map((group) => ({ id: mapped.get(group.id) ?? group.id, name: group.name, collapsed: false })),
+    bots: bots.map((bot) => ({
+      matchHandle: bot.email,
+      name: bot.name,
+      groupId: mapped.get(bot.groupId) ?? bot.groupId
+    }))
+  }
+}
+
+async function postMetadata(base: string, token: string, payload: MetadataPayload): Promise<HarkMirrorCounts | null> {
+  const posted = await call(base, '/api/v1/workspace/metadata', { method: 'POST', token, body: payload })
+  if (posted.status !== HTTP_OK) {
+    throw new Error(`元数据同步返回 ${posted.status}: ${JSON.stringify(posted.body).slice(0, 200)}`)
+  }
+  return mirrorCounts(posted.body)
+}
+
+/**
+ * Post only the metadata patch: group names, bot names and group assignments
+ * matched by account handle. Local values win; no session leaves this machine.
+ */
+export async function mirrorMetadata(request: MirrorRequest): Promise<HarkMetadataResult> {
+  const base = text(request.url).replace(/\/+$/, '')
+  const token = text(request.token)
+  const groups = parseGroups(request.groups)
+  const bots = parseBots(request.bots)
+  if (!base || !token) throw new Error('VPS 地址或 API Key 为空')
+  if (bots.length === 0) throw new Error('没有可同步的 Hark bot')
+  const existing = workspaceOf(await readJson(base, token, '/api/v1/workspace'))
+  const payload = metadataPayload(groups, bots, existing.groups)
+  const counts = await postMetadata(base, token, payload)
+  return { groups: payload.groups.length, bots: payload.bots.length, counts }
 }
 
 async function poolTokens(): Promise<Map<string, string>> {
@@ -204,34 +250,15 @@ export async function mirrorWorkspace(request: MirrorRequest): Promise<MirrorRes
     else failed += 1
   }
 
-  const mapped = remoteGroupIds(groups, existing.groups)
-  const payload = {
-    groups: groups.map((group) => ({
-      id: mapped.get(group.id) ?? group.id,
-      name: group.name,
-      collapsed: false
-    })),
-    bots: bots.map((bot) => ({
-      matchHandle: bot.email,
-      name: bot.name,
-      groupId: mapped.get(bot.groupId) ?? bot.groupId
-    }))
-  }
-  const posted = await call(base, '/api/v1/workspace/metadata', {
-    method: 'POST',
-    token,
-    body: payload
-  })
-  if (posted.status !== HTTP_OK) {
-    throw new Error(`元数据同步返回 ${posted.status}: ${JSON.stringify(posted.body).slice(0, 200)}`)
-  }
+  const payload = metadataPayload(groups, bots, existing.groups)
+  const counts = await postMetadata(base, token, payload)
   return {
     accounts: bots.length,
     imported,
     failed,
     groups: payload.groups.length,
     bots: payload.bots.length,
-    counts: mirrorCounts(posted.body)
+    counts
   }
 }
 
