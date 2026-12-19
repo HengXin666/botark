@@ -24,6 +24,8 @@ import { startPrefsSync, usePrefsStore } from '@/store/prefsStore'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { getBridge } from '@/lib/bridge'
 import { restoreAutoGroupedBots, syncHarkPool } from '@/lib/harkPoolSync'
+import { startHarkPoolWatch } from '@/lib/harkPoolWatch'
+import { startAccountHotReloadWatch } from '@/lib/accountHotReload'
 import { syncRemoteHarkAccounts } from '@/lib/remoteHarkSync'
 import { startMetadataAutoSync } from '@/lib/remoteMetaSync'
 import { syncRemoteMuseAccounts } from '@/lib/remoteMuseSync'
@@ -197,6 +199,9 @@ export default function App() {
       window.clearInterval(timer)
     }
   }, [])
+
+  useEffect(() => startHarkPoolWatch(), [])
+  useEffect(() => startAccountHotReloadWatch(), [])
 
   useEffect(() => {
     const stop = startAdapterBridge()

@@ -86,6 +86,18 @@ describe('syncHarkPool', () => {
     expect(names).toEqual(['Workspace', 'Pro2', 'Pro1', '定时任务'])
   })
 
+  it('only imports the emails named by the pool watcher', async () => {
+    const result = await syncHarkPool(undefined, { emails: ['new@example.com'] })
+    expect(result).toMatchObject({ added: 1, existing: 0 })
+    expect(importMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('serialises overlapping pool syncs without importing the same account twice', async () => {
+    const [first, second] = await Promise.all([syncHarkPool(), syncHarkPool()])
+    expect(first.added + second.added).toBe(1)
+    expect(importMock).toHaveBeenCalledTimes(1)
+  })
+
   it('surfaces a gateway failure instead of pretending success', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) } as Response)))
     await expect(syncHarkPool()).rejects.toThrow('Hark 网关返回 503')

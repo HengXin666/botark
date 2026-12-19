@@ -214,10 +214,27 @@ export function restoreAutoGroupedBots(): number {
 
 export interface HarkPoolSyncOptions {
   sinceMs?: number
+  /** Only import these pool emails (lowercase). Used by the pool watcher. */
+  emails?: string[]
+}
+
+let syncTail: Promise<void> = Promise.resolve()
+
+/** Serialise pool syncs: the registration watcher and the pool watcher can overlap. */
+export function syncHarkPool(
+  onProgress?: HarkPoolSyncProgress,
+  options: HarkPoolSyncOptions = {}
+): Promise<HarkPoolSyncResult> {
+  const run = syncTail.then(() => doSyncHarkPool(onProgress, options))
+  syncTail = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
 }
 
 /** Pull the local Hark pool and import new sessions without moving existing bots. */
-export async function syncHarkPool(
+async function doSyncHarkPool(
   onProgress?: HarkPoolSyncProgress,
   options: HarkPoolSyncOptions = {}
 ): Promise<HarkPoolSyncResult> {
@@ -228,9 +245,13 @@ export async function syncHarkPool(
   if (!exportRes.ok) throw new Error(`Hark 网关返回 ${exportRes.status}`)
   const parsed = parseHarkPoolAccounts(await exportRes.json())
   if (parsed.accounts.length === 0) throw new Error('号池为空或没有可导入的会话')
-  const accounts = options.sinceMs === undefined
+  let accounts = options.sinceMs === undefined
     ? parsed.accounts
     : parsed.accounts.filter((account) => typeof account.startedAt !== 'number' || account.startedAt >= options.sinceMs!)
+  if (options.emails) {
+    const wanted = new Set(options.emails.map((email) => email.trim().toLowerCase()).filter(Boolean))
+    accounts = accounts.filter((account) => wanted.has(account.email))
+  }
 
   const groupId = defaultGroupId()
   let added = 0

@@ -2,6 +2,15 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.12] - 2026-12-20
+
+### Added
+- **账号热更新: 号池和外部导入的新账号不用重启就会出现**: 原来的自动导入只在 `/api/register/status` 的注册作业结束时触发, 通过 `POST /api/accounts/import` 或直接改 Hark 号池 `accounts.json` 加的账号没有通知, 只能重启页面才看得到; 直接写 `remote-hark-accounts.json` / `remote-muse-accounts.json` 也要等下次启动. 现在 Hark 号池每 15 秒读 `/api/accounts/export` 的邮箱快照, 只把新增的邮箱交给现有 `syncHarkPool({emails})` 导入 (首轮记 baseline, 已删除的账号不会复活), 并每 5 秒兜底重扫远程 Hark/Muse 导入表. 设置 → 全局总览与巡检顶部新增「账号热更新」按钮, 一次重扫所有账号来源并显示 新增/已存在/失败 数.
+
+### Validation
+- `npx vitest run` 104 个文件 728 个用例全部通过 (新增 `harkPoolWatch.test.ts` 3 个、`accountHotReload.test.ts` 1 个、`harkPoolSync.test.ts` 增 2 个); `npm run typecheck`, `npm run build` 通过.
+- 隔离数据目录 + xvfb Electron 实测: 号池导出里新增 `e2e-hot-new@example.com` 后 13.1 秒, 页面没刷新 (同页标记仍在) 就出现 `Hark e2e-hot-new` 的新 Bot (控制台 `[hark-pool] hot update {newEmails: Array(1), added: 1, failed: 0}`); 打开 设置 → 全局总览与巡检 点击「账号热更新」, 提示 `账号热更新完成：新增 1 个，已存在 0 个，失败 0 个` 并新增 `Hark e2e-btn-old` 账号. 用户的运行中 BotArk 没有动.
+
 ## [1.8.11] - 2026-12-19
 
 ### Fixed

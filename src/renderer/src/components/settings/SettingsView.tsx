@@ -34,6 +34,7 @@ import { MuseBatchImport } from '@/components/add-bot/MuseBatchImport'
 import { HarkPoolImport } from '@/components/settings/HarkPoolImport'
 import { RemoteMirror } from '@/components/settings/RemoteMirror'
 import { FleetExpansion } from '@/components/settings/FleetExpansion'
+import { hotReloadAccounts } from '@/lib/accountHotReload'
 import { BotAvatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -327,6 +328,21 @@ export function SettingsView() {
       await Promise.all(targets.map((a) => connectAccount(a.id).catch(() => undefined)))
       await refreshDotStoredMeta()
       setHint(`已完成 ${targets.length} 个账号的连接巡检与会话同步`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleAccountHotUpdate = async () => {
+    setBusy(true)
+    setError(undefined)
+    setHint(undefined)
+    try {
+      const result = await hotReloadAccounts()
+      const warning = result.warnings.length > 0 ? `；${result.warnings.join('；')}` : ''
+      setHint(`账号热更新完成：新增 ${result.added} 个，已存在 ${result.existing} 个，失败 ${result.failed} 个${warning}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
@@ -991,6 +1007,15 @@ export function SettingsView() {
                       onClick={() => void handleReconnectAll(true)}
                     >
                       <RefreshCw className="size-3.5" /> 重连离线账号
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      title="重新扫描号池、远程导入和账号日志，把新账号带进来，不用重启"
+                      onClick={() => void handleAccountHotUpdate()}
+                    >
+                      <RefreshCw className="size-3.5" /> 账号热更新
                     </Button>
                     <Button
                       size="sm"
