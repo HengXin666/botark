@@ -5,3 +5,4 @@
 - Linux Wayland 悬浮任务窗用 KWin 脚本设置 `keepAbove` 并通过系统托盘常驻，不依赖 X11/wmctrl
 - 修复/功能通过验证后自动走完发版闭环：同步提升 `package.json`、`package-lock.json`、`CHANGELOG.md` 版本号，commit 并 push，创建并推送 `v<version>` 标签并发布 GitHub Release，无需等待用户提醒
 - 本地 GUI 验证必须用 `xvfb-run` 隔离显示, 并显式清空 `WAYLAND_DISPLAY`、设 `XDG_SESSION_TYPE=x11`、`ELECTRON_OZONE_PLATFORM_HINT=x11`, 确保测试窗口只存在于虚拟显示, 禁止在用户当前桌面弹出任何窗口
+- 每次远程 BotArk 更新之后，把同版本 AppImage 安装到本地 `/home/hx/Apps/`：`BotArk-<version>-x86_64.AppImage`（chmod 755），`BotArk.AppImage` 软链指向新文件

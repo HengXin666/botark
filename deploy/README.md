@@ -1,5 +1,7 @@
 # BotArk Web (VPS, Hark-first)
 
+> 远程 VPS 的上游更新、Muse 补丁重放与重建流程见 [remote-botark-build.md](./remote-botark-build.md)。
+
 This is the browser deployment of BotArk. The React UI is the same bundle as the desktop app; the existing Electron main process runs headless under Xvfb and serves the UI plus a WebSocket IPC bridge.
 
 ## What is intentionally omitted
