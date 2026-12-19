@@ -30,9 +30,10 @@ const REPLY_POLL_MS = 45_000
 const REPLY_WATCH_MAX_MS = 30 * 60_000
 const REPLY_POLL_MAX_ERRORS = 3
 const REPLY_POLL_RETRY_MS = 5_000
-// 首条回复后继续盯后续回复: 这么久没有新回复算回合结束, 整个回合最长盯这么久
+// 首条回复后继续盯后续回复: Hark 还在跑这个会话就一直盯 (长任务回复可能隔很久), 不再跑且没新回复才算回合结束;
+// 取不到会话状态时才退回按静默算; 整个回合最长盯这么久
 const FOLLOW_QUIET_MS = 30 * 60_000
-const FOLLOW_MAX_MS = 2 * 60 * 60_000
+const FOLLOW_MAX_MS = 6 * 60 * 60_000
 const PREFIX_HARK = 'hark_'
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
@@ -836,6 +837,8 @@ export class RestApi {
       targetProject = stringValue(main['conversationId']) || null
     }
     if (!targetProject) throw new ApiError(502, 'project_not_found', '无法确定 Hark 主会话')
+    // 发送前已有的消息: 首条回复只认这之后的, 免得会话里正忙着别的回合时把上一条旧回复当成这次的
+    const before = await this.priorIds(accountId, targetProject)
     const data = (await this.harkRpc({
       accountId,
       op: 'sendMessage',
@@ -859,7 +862,7 @@ export class RestApi {
         createdAt: Date.now()
       }
     })
-    this.scheduleReplyPoll(accountId, targetProject, botId, responseMessageId, keyId, notify)
+    this.scheduleReplyPoll(accountId, targetProject, botId, responseMessageId, keyId, notify, before)
     return {
       ok: true,
       accepted: true,
@@ -882,13 +885,24 @@ export class RestApi {
     })
   }
 
+  /** 会话里已有消息的 id (两种写法), 取不到返回空 (退回旧行为)。 */
+  private async priorIds(accountId: string, conversationId: string): Promise<string[]> {
+    try {
+      const data = (await this.harkRpc({ accountId, op: 'conversationMessages', conversationId })) as Record<string, unknown>
+      return Array.isArray(data['messages']) ? seenIds(data['messages'] as RawMessage[]) : []
+    } catch {
+      return []
+    }
+  }
+
   private scheduleReplyPoll(
     accountId: string,
     projectId: string,
     botId: string | null,
     responseMessageId: string | null,
     keyId?: string,
-    notify = true
+    notify = true,
+    before: string[] = []
   ): void {
     if (!keyId) return
     const hasWebhook = notify && this.webhooks?.hasActive(keyId)
@@ -921,14 +935,29 @@ export class RestApi {
     }
     const poll = (extra: Record<string, unknown>): Promise<Record<string, unknown>> =>
       this.harkRpc({ accountId, op: 'pollReply', conversationId: projectId, ...(botId ? { botId } : {}), timeoutMs: REPLY_POLL_MS, ...extra }) as Promise<Record<string, unknown>>
+    const idle = async (): Promise<boolean | null> => {
+      try {
+        return parseHarkStatuses(await this.harkRpc({ accountId, op: 'conversationStatus' }))[projectId] !== 'working'
+      } catch {
+        return null
+      }
+    }
     void (async () => {
-      const deadline = Date.now() + REPLY_WATCH_MAX_MS
+      const start = Date.now()
+      let deadline = start + REPLY_WATCH_MAX_MS
       let errors = 0
       // One pollReply waits up to 45s; keep waiting until the reply settles or the cap hits, never report a partial reply as done
-      while (Date.now() < deadline) {
+      // 30 分钟还没首条回复但 Hark 仍在跑这个会话: 接着等, 最长 FOLLOW_MAX_MS
+      const more = async (): Promise<boolean> => {
+        if (Date.now() < deadline) return true
+        if (Date.now() - start >= FOLLOW_MAX_MS || (await idle()) !== false) return false
+        deadline = Date.now() + REPLY_WATCH_MAX_MS
+        return true
+      }
+      while (await more()) {
         let data: Record<string, unknown>
         try {
-          data = await poll(responseMessageId ? { responseMessageId } : {})
+          data = await poll({ ...(responseMessageId ? { responseMessageId } : {}), ...(before.length ? { afterMessageIds: before } : {}) })
           errors = 0
         } catch (error) {
           errors += 1
@@ -953,13 +982,6 @@ export class RestApi {
         if (!done || !reply || !(text || media.media)) continue
         publish(reply)
         if (!notify || !hasWebhook) return
-        const idle = async (): Promise<boolean> => {
-          try {
-            return parseHarkStatuses(await this.harkRpc({ accountId, op: 'conversationStatus' }))[projectId] !== 'working'
-          } catch {
-            return false
-          }
-        }
         const last = await this.followReplies(poll, publish, idle, messageId, Array.isArray(data['messages']) ? (data['messages'] as RawMessage[]) : [])
         finish('done', PREFIX_HARK + rawId(last), '', null, 0, true)
         return
@@ -968,11 +990,14 @@ export class RestApi {
     })()
   }
 
-  /** 首条之后同一回合的回复: 每条落定就 publish (回调一次), 下一条用户消息, Hark 不再跑这个会话, 静默 30 分钟或盯满 2 小时结束; 返回最后一条的 id, 由调用方投 final。 */
+  /**
+   * 首条之后同一回合的回复: 每条落定就 publish (回调一次); 下一条用户消息 (交给下一回合), Hark 不再跑这个会话且没新回复, 或盯满 6 小时结束;
+   * Hark 还在跑就不按静默结束 (长任务的回复可能隔几十分钟), 取不到会话状态时才按静默 30 分钟算。返回最后一条的 id, 由调用方投 final。
+   */
   private async followReplies(
     poll: (extra: Record<string, unknown>) => Promise<Record<string, unknown>>,
     publish: (reply: Record<string, unknown>) => void,
-    idle: () => Promise<boolean>,
+    idle: () => Promise<boolean | null>,
     first: string,
     messages: RawMessage[]
   ): Promise<string> {
@@ -981,7 +1006,7 @@ export class RestApi {
     let seen = messages
     let quietSince = Date.now()
     let errors = 0
-    while (Date.now() < end && Date.now() - quietSince < FOLLOW_QUIET_MS) {
+    while (Date.now() < end) {
       let data: Record<string, unknown>
       try {
         data = await poll({ afterMessageIds: seenIds(seen) })
@@ -1002,8 +1027,11 @@ export class RestApi {
         quietSince = Date.now()
       }
       if (r.user || r.lost) return cursor
-      // 这次没等到新回复且 Hark 已不在跑这个会话: 回合结束, 不必静默 30 分钟
-      if (!r.replies.length && (await idle())) return cursor
+      // 这次没等到新回复: Hark 已不在跑这个会话就结束; 还在跑接着盯; 取不到状态才按静默 30 分钟算
+      if (!r.replies.length) {
+        const state = await idle()
+        if (state === true || (state === null && Date.now() - quietSince >= FOLLOW_QUIET_MS)) return cursor
+      }
       if (list.length) seen = list.slice(0, list.findIndex((m) => rawId(stringValue(m['id'])) === rawId(cursor)) + 1)
     }
     return cursor

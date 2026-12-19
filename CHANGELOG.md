@@ -2,6 +2,15 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.8] - 2026-12-19
+
+### Fixed
+- **长任务的后续回复照样回调**: 1.8.6 首条回复之后 30 分钟没新回复就投 `final` 停盯, 不看 Hark 是否还在跑, Agent 做了 47 分钟才写完的正文接收方收不到. 现在 Hark 还在跑这个会话就一直盯 (最长 6 小时), 只有 Hark 不再跑且没新回复才投 `final`; 取不到会话状态时才按 30 分钟静默算. 首条回复 30 分钟还没来但 Hark 仍在跑也接着等. (#51, HengXin666/HX-AIOA#776)
+- **首条回复不再拿到上一回合的旧回复**: 发送前先记下会话里已有消息的 id, 首条 `pollReply` 带 `afterMessageIds` 只认之后的新消息; 以前同一会话正忙别的请求时, 会把最新一条旧回复 (带旧附件) 当成这次的首条回调出去. (#51)
+
+### Validation
+- `npx vitest run src/main/web/` 7 个文件 63 个用例通过 (新增 2 个: 发送前已有的消息不算首条; Hark 仍在跑时没新回复也接着盯), `npm run typecheck` 通过.
+
 ## [1.8.7] - 2026-12-19
 
 ### Changed

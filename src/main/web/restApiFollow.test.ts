@@ -20,7 +20,7 @@ const snapshot = {
 const u = (id: string) => ({ id, role: 'user', content: 'q' })
 const a = (id: string, content: string) => ({ id, role: 'assistant', content })
 
-async function run(replies: Array<Record<string, unknown>>, status: Record<string, string>, want = 99) {
+async function run(replies: Array<Record<string, unknown>>, status: Record<string, string> | (() => Record<string, string>), want = 99, prior: Array<Record<string, unknown>> = []) {
   const events: MessageCompletedInfo[] = []
   const polls: Array<Record<string, unknown>> = []
   const webhooks = { hasActive: () => true, complete: async (_key: string, info: MessageCompletedInfo) => void events.push(info) } as unknown as WebhookService
@@ -34,7 +34,8 @@ async function run(replies: Array<Record<string, unknown>>, status: Record<strin
         polls.push(request)
         return { ok: true, data: replies[Math.min(polls.length - 1, replies.length - 1)] }
       }
-      if (channel === 'bothub:hark:rpc' && request.op === 'conversationStatus') return { ok: true, data: { statuses: status } }
+      if (channel === 'bothub:hark:rpc' && request.op === 'conversationStatus') return { ok: true, data: { statuses: typeof status === 'function' ? status() : status } }
+      if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages') return { ok: true, data: { messages: prior } }
       return { ok: false, status: 404, message: 'not mocked' }
     },
     apiToken: TOKEN,
@@ -94,5 +95,32 @@ describe('reply webhook follow-up', () => {
       ['hark_r1', true]
     ])
     expect(r.polls).toHaveLength(2)
+  })
+
+  it('first poll skips messages that were already in the conversation before the send', async () => {
+    const { polls } = await run([{ done: true, reply: { id: 'hark_r1', content: '好' }, messages: [u('m1'), a('old', '旧回复'), u('m2'), a('r1', '好')] }, { done: false, reply: null, messages: [] }], {}, 99, [u('m1'), a('old', '旧回复')])
+    expect(polls[0]).toMatchObject({ responseMessageId: 'm2' })
+    expect(polls[0]!['afterMessageIds']).toEqual(expect.arrayContaining(['old', 'hark_old', 'm1']))
+  })
+
+  it('keeps following while Hark is still working even with no new reply, ends once it stops', async () => {
+    let n = 0
+    const status = (): Record<string, string> => (++n < 3 ? { p1: 'working' } : {})
+    const { events, polls } = await run(
+      [
+        { done: true, reply: { id: 'hark_r1', content: '收到' }, messages: [u('m2'), a('r1', '收到')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '收到')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '收到')] },
+        { done: true, reply: { id: 'hark_r2', content: '做完了' }, messages: [u('m2'), a('r1', '收到'), a('r2', '做完了')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '收到'), a('r2', '做完了')] }
+      ],
+      status
+    )
+    expect(events.map((e) => [e.messageId, e.final])).toEqual([
+      ['hark_r1', false],
+      ['hark_r2', false],
+      ['hark_r2', true]
+    ])
+    expect(polls.length).toBeGreaterThanOrEqual(5)
   })
 })
