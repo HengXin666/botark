@@ -20,7 +20,7 @@ HXOA_PROFILE=vps hxoa exec 'sleep 240; tail -20 /var/log/botark-upgrade.log; cur
 
 - 只收一行 `vX.Y.Z` (正则 `^v[0-9]+\.[0-9]+\.[0-9]+$`) 且 GitHub 上确有这个 tag; 请求文件不跟符号链接, 最多读 32 字节, 5 秒超时, 读完即删, 内容不合格式时不回显, 也从不当命令执行。
 - 已经是这个版本就只记一行 "跳过"。
-- 备份 `deploy/.env`, `/data` 数据卷 (tar) 和当前镜像 (`botark-web:before-<时间>`) 到 `/var/backups/botark` (只有 root 可读)。
+- 备份 `deploy/.env`, `/data` 数据卷 (tar, BotArk 在跑时数据会变, tar 的 "文件读时有变" 退出码 1 不算失败) 和当前镜像 (`botark-web:before-<时间>`) 到 `/var/backups/botark` (只有 root 可读)。
 - `git checkout` 到 tag 后 `docker compose up -d --build`; 5 分钟内 `/api/v1/health` 的版本对上才算成, 否则换回旧镜像和旧提交。
 - 每一步写 `/var/log/botark-upgrade.log` (所有人可读), Agent 不用 root 就能看结果。
 

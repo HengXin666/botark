@@ -31,7 +31,7 @@ mkdir -p "$BACKUP" && chmod 700 "$BACKUP"
 cp -a deploy/.env "$BACKUP/env-$ts"
 vol=$(docker inspect botark-web --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}')
 img=$(docker inspect botark-web --format '{{.Config.Image}}')
-docker run --rm -u 0 --entrypoint tar -v "$vol":/data:ro -v "$BACKUP":/b "$img" czf "/b/data-$ts.tgz" -C /data .
+docker run --rm -u 0 --entrypoint tar -v "$vol":/data:ro -v "$BACKUP":/b "$img" --warning=no-file-changed -czf "/b/data-$ts.tgz" -C /data . || [ $? -eq 1 ]
 docker tag "$img" "botark-web:before-$ts"
 log "已备份: $BACKUP/env-$ts, $BACKUP/data-$ts.tgz (卷 $vol), 镜像 botark-web:before-$ts"
 
