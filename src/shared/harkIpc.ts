@@ -169,6 +169,8 @@ export interface HarkAuthStatus {
   handle?: string
   displayName?: string
   hasProxy?: boolean
+  /** The probe itself failed (network/proxy/timeout): says nothing about the session. */
+  unavailable?: boolean
   /** Present when the session probe failed; carries the upstream status/code. */
   error?: { status?: number; code?: string; message: string }
 }

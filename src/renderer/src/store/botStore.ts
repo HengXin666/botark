@@ -2305,7 +2305,13 @@ export const useBotStore = create<BotHubState>()(
       patchAccount(accountId, { pending: true, manualOffline: false })
       try {
         const status = await adapter.connect(accountId)
-        patchAccount(accountId, { status, statusDetail: undefined })
+        // Keep the reason the adapter gave (e.g. 需要重新登录, 换 IP 失败) when it ends offline.
+        patchAccount(
+          accountId,
+          status === 'online' || status === 'busy'
+            ? { status, statusDetail: undefined }
+            : { status, statusDetail: get().accounts[accountId]?.statusDetail }
+        )
         if (account.platformId === 'hark' && (status === 'online' || status === 'busy')) {
           const bridge = electronBridge()
           const ownerBot = get().bots.find((b) => b.accountIds.includes(accountId))

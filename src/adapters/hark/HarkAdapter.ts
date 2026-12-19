@@ -2,6 +2,7 @@ import { statusAfterSendFailure } from '../sendFailure'
 import { createId } from '@shared/id'
 import type { HarkMainEvent, HarkRpcRequest, HarkRpcResponse } from '@shared/ipc'
 import { getBotHubBridge } from '../meta-muse/electronBridge'
+import { classifyHarkError, HARK_SIGNED_OUT_DETAIL, resolveHarkConnectivity } from './harkConnectivity'
 import {
   AdapterError,
   type AdapterEvent,
@@ -14,6 +15,9 @@ import {
   type SendReceipt,
   type Unsubscribe
 } from '../types'
+
+/** Re-check interval for an account left offline because no exit reached Hark. */
+const HARK_OFFLINE_RECHECK_MS = 10 * 60_000
 
 async function invokeHarkRpc(request: HarkRpcRequest): Promise<unknown> {
   const bridge = getBotHubBridge()?.hark
@@ -49,6 +53,10 @@ export class HarkAdapter implements PlatformAdapter {
   /** When the account last reported idle, so a stale line is not reused for a new turn. */
   private readonly lastIdleAt = new Map<string, number>()
   private bridgeUnsub: Unsubscribe | null = null
+  /** In-flight connectivity checks, so concurrent connects share one probe/swap run. */
+  private readonly checking = new Map<string, Promise<ConnectionStatus>>()
+  /** Slow re-check for accounts left offline because no exit could reach Hark. */
+  private readonly recheckTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   constructor() {
     this.bindBridgeEvents()
@@ -218,7 +226,7 @@ export class HarkAdapter implements PlatformAdapter {
       signedIn: false,
       windowClosed: event.windowClosed
     })
-    this.setStatus(event.accountId, 'offline')
+    this.setStatus(event.accountId, 'offline', HARK_SIGNED_OUT_DETAIL)
   }
 
   private emit(event: AdapterEvent): void {
@@ -318,10 +326,6 @@ export class HarkAdapter implements PlatformAdapter {
     return Boolean(result?.assigned)
   }
 
-  private harkAuthDetail(status: { error?: { message: string } }): string {
-    return status.error?.message || '未登录 Hark'
-  }
-
   async connect(accountId: string): Promise<ConnectionStatus> {
     this.bindBridgeEvents()
     this.upsert(accountId)
@@ -330,26 +334,63 @@ export class HarkAdapter implements PlatformAdapter {
       this.setStatus(accountId, 'offline', '需要 Electron')
       return 'offline'
     }
-    try {
-      const status = await bridge.authStatus(accountId)
-      if (!status.signedIn) {
-        // Do not probe the whole proxy pool for every account at startup. The
-        // login path rotates automatically; here the detailed 403 message tells
-        // the user this is an egress problem, not a dead account.
-        this.setStatus(accountId, 'offline', this.harkAuthDetail(status))
-        return 'offline'
+    const running = this.checking.get(accountId)
+    if (running) return running
+    const check = this.checkConnectivity(accountId).finally(() => this.checking.delete(accountId))
+    this.checking.set(accountId, check)
+    return check
+  }
+
+  /**
+   * Online = the gateway can reach this account on Hark. A failed probe does
+   * not flip a working account offline: transient failures are re-probed, and
+   * an exit that cannot reach Hark is swapped (bounded, with backoff). Only a
+   * signed-out session or an exhausted swap ends offline, with the reason.
+   */
+  private async checkConnectivity(accountId: string): Promise<ConnectionStatus> {
+    const bridge = getBotHubBridge()?.hark
+    if (!bridge) return this.getStatus(accountId)
+    this.clearRecheck(accountId)
+    const result = await resolveHarkConnectivity({
+      probe: () => bridge.authStatus(accountId),
+      rotate: () => this.rotateHarkProxy(accountId),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      log: (line) => console.info('[hark] connectivity', accountId, line)
+    })
+    if (result.status === 'online') {
+      this.upsert(accountId, { displayName: result.probe.displayName, handle: result.probe.handle })
+      if (result.rotations > 0) {
+        console.info('[hark] connectivity', accountId, `换 IP ${result.rotations} 次后恢复在线`)
       }
-      this.upsert(accountId, { displayName: status.displayName, handle: status.handle })
       this.setStatus(accountId, this.statusAfterWork(accountId))
       return this.getStatus(accountId)
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      this.setStatus(accountId, 'error', detail)
-      return 'error'
     }
+    console.warn('[hark] connectivity', accountId, 'offline:', result.reason, result.detail)
+    this.setStatus(accountId, 'offline', result.detail)
+    if (result.reason !== 'signedOut') this.scheduleRecheck(accountId)
+    return 'offline'
+  }
+
+  /** An exit that could not reach Hark may recover (pool refresh); look again later, slowly. */
+  private scheduleRecheck(accountId: string): void {
+    this.clearRecheck(accountId)
+    const timer = setTimeout(() => {
+      this.recheckTimers.delete(accountId)
+      if (this.getStatus(accountId) === 'offline' && this.accounts.has(accountId)) {
+        void this.connect(accountId).catch(() => undefined)
+      }
+    }, HARK_OFFLINE_RECHECK_MS)
+    this.recheckTimers.set(accountId, timer)
+  }
+
+  private clearRecheck(accountId: string): void {
+    const timer = this.recheckTimers.get(accountId)
+    if (timer) clearTimeout(timer)
+    this.recheckTimers.delete(accountId)
   }
 
   async disconnect(accountId: string): Promise<void> {
+    this.clearRecheck(accountId)
     await invokeHarkRpc({ accountId, op: 'unwatchStatus' }).catch(() => undefined)
     this.workingConversations.delete(accountId)
     this.detailedActivity.delete(accountId)
@@ -396,6 +437,7 @@ export class HarkAdapter implements PlatformAdapter {
   }
 
   async cancelLogin(accountId: string): Promise<void> {
+    this.clearRecheck(accountId)
     const bridge = getBotHubBridge()?.hark
     await invokeHarkRpc({ accountId, op: 'unwatchStatus' }).catch(() => undefined)
     await bridge?.cancelLogin?.(accountId)
@@ -584,8 +626,17 @@ export class HarkAdapter implements PlatformAdapter {
         this.setStatus(message.accountId, this.statusAfterWork(message.accountId))
         return { messageId: createId('msg'), acceptedAt: Date.now(), sessionId: conversationId }
       }
-      const next = statusAfterSendFailure(error)
-      this.setStatus(message.accountId, next, next === 'error' ? detail : undefined)
+      const kind = classifyHarkError(error)
+      if (kind === 'transient' || kind === 'egress') {
+        // One failed send says nothing about the account: stay online. An exit
+        // that cannot reach Hark is checked (and swapped) in the background.
+        this.setStatus(message.accountId, this.statusAfterWork(message.accountId))
+        if (kind === 'egress') void this.connect(message.accountId).catch(() => undefined)
+      } else {
+        const next = statusAfterSendFailure(error)
+        this.setStatus(message.accountId, next, next === 'error' ? detail : undefined)
+        void this.connect(message.accountId).catch(() => undefined)
+      }
       throw error instanceof AdapterError ? error : new AdapterError('network', detail)
     }
   }
