@@ -14,7 +14,14 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run dist:web
+# build/mihomo 不进仓库 (.gitignore), 镜像里要自己取, 否则代理池负载均衡入口起不来 (spawn mihomo ENOENT)
+ARG MIHOMO_VERSION=v1.19.30
+ARG MIHOMO_SHA256=db214c7a2517e63c150d123178d16d102e03a241ccdae4e5e07ffbe9cf56c6f9
+RUN curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz" -o /tmp/mihomo.gz \
+    && echo "${MIHOMO_SHA256}  /tmp/mihomo.gz" | sha256sum -c - \
+    && gunzip -c /tmp/mihomo.gz > build/mihomo && chmod +x build/mihomo && rm /tmp/mihomo.gz
+RUN npm run dist:web \
+    && test -x release/linux-unpacked/resources/mihomo
 
 FROM node:22-bookworm-slim AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
