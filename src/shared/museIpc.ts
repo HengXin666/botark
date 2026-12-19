@@ -14,6 +14,9 @@ export const MUSE_CHANNELS = {
   cancelLogin: 'bothub:muse:cancel-login',
   /** Batch import: drive email one-time-code login in a hidden login window. */
   autoLogin: 'bothub:muse:auto-login',
+  /** Registration service credential import. */
+  remoteImport: 'bothub:muse:remote-import',
+  remoteList: 'bothub:muse:remote-list',
   /** Reveal a hidden (auto) login window for a manual checkpoint. */
   showLogin: 'bothub:muse:show-login',
   getQuota: 'bothub:muse:quota:get',
@@ -71,6 +74,37 @@ export interface MuseEnsureRequest {
   /** When true, attach/show the view for interactive login. */
   show?: boolean
   bounds?: WebViewBounds
+}
+
+export interface MuseRemoteCookie {
+  name: string
+  value: string
+  domain?: string
+  path?: string
+  expires?: number
+  secure?: boolean
+  httpOnly?: boolean
+  sameSite?: string
+}
+
+export interface MuseRemoteImportRequest {
+  accountId?: string
+  email: string
+  inboxUrl: string
+  displayName?: string
+  status?: string
+  jobId?: string
+  cookies?: MuseRemoteCookie[]
+}
+
+export interface MuseRemoteImportRecord {
+  accountId: string
+  email: string
+  inboxUrl: string
+  displayName: string
+  status: string
+  importedAt: number
+  jobId?: string
 }
 
 export interface MuseRpcRequest {

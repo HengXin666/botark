@@ -103,6 +103,11 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 - 并发面板: 40 个账号的模拟数据.
 
 ## [1.7.4] - 2026-12-14
+## [1.7.5] - 2026-12-14
+
+### Added
+- **Muse 注册服务凭据接入**: BotArk REST 新增 `POST /api/v1/accounts/muse-import` / `GET /api/v1/accounts/muse-imports`, 接收 Muse 自动注册服务推送的 email, inboxUrl, cookies; 写入账号自带 Chromium partition 的 `hatch_sess` 等 cookie, 并在 Web UI 自动生成 `Muse · <local>` bot, 无需再次邮箱验证码登录.
+
 
 ### Added
 - **账号操作日志**: 新增只记录 添加 / 删除 / 改名 账号的原子追加日志 (`account-ops.jsonl`, 每条整行写入并 fsync, 崩溃留下的半行加载时跳过). 不改变账号表的重复操作不落盘; 启动补录只为日志里从未出现过的账号补 add, 已删除的账号不会被旧缓存复活. 这是后续 Docker 主从同步的底座.

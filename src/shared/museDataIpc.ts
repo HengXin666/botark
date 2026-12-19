@@ -1,6 +1,6 @@
 // Muse events and renderer-safe account data views
 
-import type { MuseMediaPartView, MuseOptionWidgetView, MuseRichWidgetView, MuseSessionStatus, MuseToolCallView } from './museIpc'
+import type { MuseMediaPartView, MuseOptionWidgetView, MuseRemoteImportRecord, MuseRichWidgetView, MuseSessionStatus, MuseToolCallView } from './museIpc'
 
 export type MuseMainEvent =
   | { type: 'status'; status: MuseSessionStatus }
@@ -46,6 +46,7 @@ export type MuseMainEvent =
   | { type: 'sessions'; accountId: string; sessions: MuseChatSessionView[] }
   | { type: 'files'; accountId: string; files: MuseFileEntryView[] }
   | { type: 'connectors'; accountId: string; connectors: MuseConnectorView[] }
+  | { type: 'remoteImport'; account: MuseRemoteImportRecord }
 
 /** Renderer-safe quota snapshot (no cookies/tokens). */
 export interface MuseQuotaSnapshot {

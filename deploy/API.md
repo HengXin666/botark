@@ -217,6 +217,28 @@ curl -X POST -H "Authorization: Bearer $BOTARK_API_KEY" \
 Lists accounts pushed through the import endpoint (metadata only, no tokens).
 The Web UI materialises a Hark bot for each one on its next load.
 
+### `POST /api/v1/accounts/muse-import`
+
+Push a freshly registered Muse credential from the Muse registration service.
+The service sends the Muse cookies (at least `hatch_sess`) and the local inbox
+link; BotArk writes the cookies into the account's Chromium partition and
+materialises a Muse bot on the next Web UI load. Secrets are never echoed.
+
+```bash
+curl -X POST -H "Authorization: Bearer $BOTARK_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"new@example.com","inboxUrl":"http://127.0.0.1:28550/inbox/...?token=...","cookies":[...]}' \
+  https://your-domain.example.com/api/v1/accounts/muse-import
+```
+
+```json
+{"ok":true,"account":{"accountId":"acc_muse_new_example_com","email":"new@example.com","displayName":"new_example_com","status":"waitlist","importedAt":1790000000000}}
+```
+
+### `GET /api/v1/accounts/muse-imports`
+
+Lists accounts pushed through the Muse import endpoint (metadata only).
+
 ### `GET /api/v1/bots`
 
 Returns bots with `activeAccountId`, `activeSessionId`, `activeSessionTitle`,

@@ -26,6 +26,7 @@ import { getBridge } from '@/lib/bridge'
 import { restoreAutoGroupedBots, syncHarkPool } from '@/lib/harkPoolSync'
 import { syncRemoteHarkAccounts } from '@/lib/remoteHarkSync'
 import { startMetadataAutoSync } from '@/lib/remoteMetaSync'
+import { syncRemoteMuseAccounts } from '@/lib/remoteMuseSync'
 import { applySavedWorkspaceMetadata, startWorkspaceMetadataBridge } from '@/services/workspaceMetadataBridge'
 import { collectFloatingTasks } from '@shared/floatingTasks'
 import { focusComposerSoon } from '@/lib/focusComposer'
@@ -124,6 +125,18 @@ export default function App() {
     // The REST import handler broadcasts this event after each registration
     // machine push, so an already-open Web UI picks up the new account too.
     return hark.onEvent((event) => {
+      if (event.type === 'remoteImport') refresh()
+    })
+  }, [])
+
+  useEffect(() => {
+    const muse = getBridge()?.muse
+    if (!muse?.remoteList) return
+    const refresh = (): void => {
+      void syncRemoteMuseAccounts().catch((error) => console.warn('[muse-remote] sync failed', error))
+    }
+    refresh()
+    return muse.onEvent((event) => {
       if (event.type === 'remoteImport') refresh()
     })
   }, [])

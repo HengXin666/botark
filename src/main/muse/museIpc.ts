@@ -1,4 +1,4 @@
-import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { MUSE_CHANNELS, type MuseEnsureRequest, type MuseRpcRequest, type WebViewBounds } from '@shared/ipc'
 import { WebContentsViewManager } from '../webContentsViewManager'
 import { MuseSessionManager } from './museSessionManager'
@@ -26,6 +26,7 @@ import { mihomoStatus } from '../proxy/mihomoManager'
 import { rebindGrokAccountWatch } from '../grok/grokWatchManager'
 import { rebindDotAccountNetwork } from '../dot/dotClient'
 import { cancelHarkWatch } from '../hark/harkClient'
+import { importRemoteMuseAccount, listRemoteMuseImports, type MuseRemoteImportInput } from './remoteMuseStore'
 
 const managers = new Map<number, MuseSessionManager>()
 
@@ -123,6 +124,19 @@ export function registerMuseIpc(): void {
     if (typeof r['email'] !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(r['email'])) throw new TypeError('Invalid email')
     if (typeof r['inboxUrl'] !== 'string' || !/^https:\/\//.test(r['inboxUrl'])) throw new TypeError('Invalid inbox URL')
     return managerFor(event).autoLogin({ ...req, email: r['email'], inboxUrl: r['inboxUrl'] })
+  })
+
+  ipcMain.handle(MUSE_CHANNELS.remoteList, async () => listRemoteMuseImports())
+
+  ipcMain.handle(MUSE_CHANNELS.remoteImport, async (_event, request: unknown) => {
+    if (typeof request !== 'object' || request === null) throw new TypeError('Invalid muse remote import request')
+    const record = await importRemoteMuseAccount(request as MuseRemoteImportInput)
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send(MUSE_CHANNELS.event, { type: 'remoteImport', account: record })
+      }
+    }
+    return record
   })
 
   ipcMain.handle(MUSE_CHANNELS.showLogin, (event, accountId: unknown) => {

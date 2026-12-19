@@ -10,6 +10,8 @@ import type {
   MuseInviteSnapshot,
   MuseMainEvent,
   MuseQuotaSnapshot,
+  MuseRemoteImportRecord,
+  MuseRemoteImportRequest,
   MuseRpcRequest,
   MuseSchedule,
   MuseSessionMutation,
@@ -120,6 +122,9 @@ export interface MuseBridge {
   cancelLogin(accountId: string): Promise<void>
   /** Batch import: email one-time-code login, code read from the inbox page. */
   autoLogin(request: MuseAutoLoginRequest): Promise<MuseAutoLoginResult>
+  /** Registration service credential import. */
+  remoteList(): Promise<MuseRemoteImportRecord[]>
+  remoteImport(request: MuseRemoteImportRequest): Promise<MuseRemoteImportRecord>
   /** Show the hidden login window (manual checkpoint). False when none is open. */
   showLogin(accountId: string): Promise<boolean>
   getQuota(accountId: string): Promise<MuseQuotaSnapshot | null>
