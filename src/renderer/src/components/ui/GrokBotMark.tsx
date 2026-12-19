@@ -172,7 +172,7 @@ export function GrokBotMark({
       isPlaying: playing,
       isEmphasized,
       isFollowingPointer: followPointer,
-      isStatic: false
+      isStatic: !playing
     })
   }
 
@@ -197,7 +197,8 @@ export function GrokBotMark({
       maxFrameRate: 60,
       isPlaying: playing,
       isEmphasized,
-      isFollowingPointer: followPointer
+      isFollowingPointer: followPointer,
+      isStatic: !playing
     })
   }, [uid, body, state, sizePx, playing, isEmphasized, followPointer])
 

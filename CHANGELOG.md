@@ -2,6 +2,15 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.13] - 2026-12-20
+
+### Fixed
+- **悬浮任务窗内存涨到 20GB**: 「BotArk 任务」悬浮窗里每个小尺寸 GrokBotMark 头像（sizePx<48）只把 isPlaying 设为 false，但 motion engine 的 rAF 循环仍会启动并反复重建 SVG DOM，detached DOM / 事件监听器一路堆积（强制 GC 后 VmRSS 12.3GB→151MB、nodes 3370→975、jsEventListeners 37148→188）。现在小尺寸实例同时设 isStatic: !playing，走静态帧路径，不再启动 rAF。
+
+### Validation
+- `npx vitest run` 104 个文件 728 个用例通过；`npm run typecheck:web`、`npm run build` 通过。
+- 隔离数据目录 + xvfb Electron 新构建实例: 悬浮窗 DOM nodes 408→125、jsEventListeners 168→176、VmRSS 222→153MB，无持续增长；用户运行中的实例未动。
+
 ## [1.8.12] - 2026-12-20
 
 ### Added
