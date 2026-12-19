@@ -50,7 +50,7 @@ export async function syncRemoteMuseAccounts(): Promise<{ added: number; existin
           importKey
         }
       ],
-      group: { kind: 'new', name: 'Muse 自动注册' },
+      group: { kind: 'new', name: 'muse' },
       background: true
     })
     added += 1

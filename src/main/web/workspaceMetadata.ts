@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { HARK_CHANNELS } from '@shared/ipc'
+import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
 import { WORKSPACE_METADATA_CHANNEL } from '@shared/workspaceMetadata'
 import { applyMobileWorkspaceMetadataPatch } from '../mobileSync/mobileSyncIpc'
 
@@ -51,6 +51,25 @@ async function harkImportHints(): Promise<Array<{ accountId: string; handle: str
   }
 }
 
+async function museImportHints(): Promise<Array<{ accountId: string; handle: string; displayName: string; platformId: string }>> {
+  if (!host) return []
+  try {
+    const rows = (await host.invokeIpc(MUSE_CHANNELS.remoteList, [])) as unknown
+    if (!Array.isArray(rows)) return []
+    return rows.flatMap((row) => {
+      if (!row || typeof row !== 'object') return []
+      const record = row as Record<string, unknown>
+      const accountId = typeof record['accountId'] === 'string' ? record['accountId'] : ''
+      const handle = typeof record['email'] === 'string' ? record['email'] : ''
+      if (!accountId || !handle) return []
+      const displayName = typeof record['displayName'] === 'string' ? record['displayName'] : handle
+      return [{ accountId, handle, displayName, platformId: 'meta-muse' }]
+    })
+  } catch {
+    return []
+  }
+}
+
 /**
  * Persist a metadata-only patch, push it to connected browsers, and merge it
  * into the mirrored snapshot that the REST API reads.
@@ -66,7 +85,8 @@ export async function applyWorkspaceMetadataPatch(
   // browser pushes one. Apply the patch to the server copy as well so the
   // names and groups are visible without an open browser tab.
   try {
-    const knownAccounts = await harkImportHints()
+    const [harkHints, museHints] = await Promise.all([harkImportHints(), museImportHints()])
+    const knownAccounts = [...harkHints, ...museHints]
     const result = applyMobileWorkspaceMetadataPatch(payload, { createMissingBots: true, knownAccounts })
     return { ok: true, ...result }
   } catch (error) {

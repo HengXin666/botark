@@ -10,6 +10,7 @@ export interface WorkspaceMetadataAccountHint {
   accountId: string
   handle: string
   displayName?: string
+  platformId?: string
 }
 
 export interface WorkspaceMetadataApplyOptions {
@@ -67,7 +68,7 @@ function accountFromHint(hint: WorkspaceMetadataAccountHint): MobileSyncedAccoun
   const handle = text(hint.handle) || text(hint.displayName)
   return {
     id: text(hint.accountId),
-    platformId: 'hark',
+    platformId: hint.platformId === 'meta-muse' ? 'meta-muse' : 'hark',
     displayName: text(hint.displayName) || handle,
     handle,
     status: 'offline'
@@ -171,7 +172,7 @@ export function applyWorkspaceMetadataPatch(
       }
       const created: MobileSyncedBot = {
         id: botId,
-        platformId: 'hark',
+        platformId: accounts[accountId]?.platformId || 'hark',
         name: patch.name,
         groupId: patch.groupId,
         activeAccountId: accountId,
