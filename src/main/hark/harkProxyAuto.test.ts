@@ -4,19 +4,23 @@ const hoisted = vi.hoisted(() => ({
   loadProxyConfig: vi.fn(),
   probeHarkProxyNode: vi.fn(),
   assignOneUnusedProxy: vi.fn(),
-  applyProxyToPartition: vi.fn()
+  applyProxyToPartition: vi.fn(),
+  closePartitionConnections: vi.fn()
 }))
 
 vi.mock('../proxy/accountProxy', () => ({
   loadProxyConfig: hoisted.loadProxyConfig,
   probeHarkProxyNode: hoisted.probeHarkProxyNode,
   assignOneUnusedProxy: hoisted.assignOneUnusedProxy,
-  applyProxyToPartition: hoisted.applyProxyToPartition
+  applyProxyToPartition: hoisted.applyProxyToPartition,
+  closePartitionConnections: hoisted.closePartitionConnections
 }))
 
 import {
   ensureHarkAutoProxy,
   getHarkProxyAutoDiagnostics,
+  isHarkEgressFailure,
+  withHarkEgressRetry,
   noteHarkNetworkFailure,
   noteHarkNetworkSuccess,
   stopAllHarkAutoProxy
@@ -36,6 +40,7 @@ beforeEach(() => {
     removed: 0
   })
   hoisted.applyProxyToPartition.mockResolvedValue(undefined)
+  hoisted.closePartitionConnections.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -83,5 +88,54 @@ describe('Hark proxy self-healing', () => {
     noteHarkNetworkFailure('acc-reset', 'stream')
     await flush()
     expect(hoisted.assignOneUnusedProxy).not.toHaveBeenCalled()
+  })
+
+  it('classifies upstream egress failures', () => {
+    expect(isHarkEgressFailure(new Error('net::ERR_PROXY_CONNECTION_FAILED'))).toBe(true)
+    expect(isHarkEgressFailure(Object.assign(new Error('timeout'), { name: 'TimeoutError' }))).toBe(true)
+    expect(isHarkEgressFailure({ status: 403 })).toBe(true)
+    expect(isHarkEgressFailure({ status: 429 })).toBe(true)
+    expect(isHarkEgressFailure({ status: 503 })).toBe(true)
+    expect(isHarkEgressFailure({ status: 401 })).toBe(false)
+    expect(isHarkEgressFailure({ status: 404 })).toBe(false)
+    expect(isHarkEgressFailure(Object.assign(new Error('x'), { name: 'ProxyConfigUnreadableError' }))).toBe(false)
+  })
+
+  it('read retry works without a live watcher and only once per read', async () => {
+    const read = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+    await expect(withHarkEgressRetry('acc-read', 'messages', read)).rejects.toThrow('fetch failed')
+    await expect(withHarkEgressRetry('acc-read', 'messages', read)).rejects.toThrow('fetch failed')
+    // rotated once on the second failure, retried once, then gave up
+    expect(hoisted.assignOneUnusedProxy).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('concurrent failing reads share one rotation and both retry', async () => {
+    let release: (() => void) | undefined
+    hoisted.assignOneUnusedProxy.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ assigned: true, view: { mode: 'http', host: '3.3.3.3', port: 1, hasPassword: false }, probed: 1, removed: 0 })
+        })
+    )
+    let calls = 0
+    const read = vi.fn(async () => {
+      calls += 1
+      if (calls <= 3) throw new Error('fetch failed')
+      return 'ok'
+    })
+    await expect(withHarkEgressRetry('acc-conc', 'messages', read)).rejects.toThrow()
+    const a = withHarkEgressRetry('acc-conc', 'messages', read)
+    const b = withHarkEgressRetry('acc-conc', 'quota', read)
+    await flush()
+    release?.()
+    await expect(a).resolves.toBe('ok')
+    await expect(b).resolves.toBe('ok')
+    expect(hoisted.assignOneUnusedProxy).toHaveBeenCalledTimes(1)
   })
 })

@@ -15,7 +15,7 @@ import { guessMediaMimeFromName, inferMediaMime } from '../mediaMime'
 import { partitionForAccount } from '../webContentsViewManager'
 import { HarkWatchRegistry } from './watchRegistry'
 import { getOrLoadCachedMedia } from '../mediaDiskCache'
-import { ensureHarkAutoProxy, noteHarkNetworkFailure, noteHarkNetworkSuccess } from './harkProxyAuto'
+import { ensureHarkAutoProxy, noteHarkNetworkFailure, noteHarkNetworkSuccess, withHarkEgressRetry } from './harkProxyAuto'
 import {
   parseHarkActiveActivity,
   parseHarkNarration,
@@ -230,11 +230,15 @@ export async function callHarkApi(
 ): Promise<unknown> {
   const cleanPath = opts.path.startsWith('/') ? opts.path : `/${opts.path}`
   const ses = await preparedSessionForAccount(accountId)
-  return harkFetch(ses, cleanPath, {
-    method: opts.method,
-    query: opts.query,
-    body: opts.body
-  })
+  const run = () =>
+    harkFetch(ses, cleanPath, {
+      method: opts.method,
+      query: opts.query,
+      body: opts.body
+    })
+  // Reads (quota /billing/summary, ...) may swap a failing exit and retry; writes never repeat.
+  const isRead = (opts.method ?? (opts.body !== undefined ? 'POST' : 'GET')) === 'GET'
+  return isRead ? withHarkEgressRetry(accountId, 'GET ' + cleanPath.split('?')[0], run) : run()
 }
 
 export async function getAuthSession(accountId: string): Promise<HarkAuthSession> {
@@ -373,17 +377,21 @@ export async function fetchConversationSnapshotSummary(
   let loaded = false
   let older: HarkHistoryEdge = { cursor: null, hasMore: false }
   try {
-    const pollRes = (await harkFetch(ses, '/sync/poll', {
-      method: 'GET',
-      query: {
-        conversationId,
-        v: '2',
-        manager: managerId,
-        mode: 'in_tab',
-        dial: 'initial',
-        first: '1'
-      }
-    })) as { frames?: string[] } | null
+    // This used to swallow every failure silently ("messages won't load"); a
+    // failing exit now gets swapped and the snapshot read retried once.
+    const pollRes = (await withHarkEgressRetry(accountId, 'messages', () =>
+      harkFetch(ses, '/sync/poll', {
+        method: 'GET',
+        query: {
+          conversationId,
+          v: '2',
+          manager: managerId,
+          mode: 'in_tab',
+          dial: 'initial',
+          first: '1'
+        }
+      })
+    )) as { frames?: string[] } | null
     if (pollRes && Array.isArray(pollRes.frames)) {
       loaded = true
       for (const frame of pollRes.frames) {
@@ -418,10 +426,12 @@ export async function fetchConversationHistory(
   before: HarkHistoryCursor
 ): Promise<{ messages: HarkChatMessage[]; older: HarkHistoryEdge }> {
   const ses = await preparedSessionForAccount(accountId)
-  const page = await harkFetch(ses, '/messages/history', {
-    method: 'GET',
-    query: { conversationId, v: '2', before: before.id, beforeCreatedAt: before.createdAt }
-  })
+  const page = await withHarkEgressRetry(accountId, 'history', () =>
+    harkFetch(ses, '/messages/history', {
+      method: 'GET',
+      query: { conversationId, v: '2', before: before.id, beforeCreatedAt: before.createdAt }
+    })
+  )
   return historyPage(page)
 }
 
@@ -453,16 +463,18 @@ export async function getProfile(accountId: string): Promise<unknown> {
 }
 
 export async function listConversations(accountId: string): Promise<unknown> {
-  return harkFetch(await preparedSessionForAccount(accountId), '/conversations')
+  const ses = await preparedSessionForAccount(accountId)
+  return withHarkEgressRetry(accountId, 'conversations', () => harkFetch(ses, '/conversations'))
 }
 
 export async function getMainConversation(
   accountId: string,
   timezone = timezoneName()
 ): Promise<unknown> {
-  return harkFetch(await preparedSessionForAccount(accountId), '/conversations/main', {
-    query: { timezone }
-  })
+  const ses = await preparedSessionForAccount(accountId)
+  return withHarkEgressRetry(accountId, 'main conversation', () =>
+    harkFetch(ses, '/conversations/main', { query: { timezone } })
+  )
 }
 
 export async function getConversationStatuses(accountId: string): Promise<unknown> {
