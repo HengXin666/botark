@@ -1,0 +1,9 @@
+[Unit]
+Description=BotArk 升级请求 (hxoad 写 ~loli/.botark-upgrade/request)
+
+[Path]
+PathExists=/home/loli/.botark-upgrade/request
+Unit=botark-upgrade.service
+
+[Install]
+WantedBy=multi-user.target

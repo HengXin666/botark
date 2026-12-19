@@ -1,0 +1,11 @@
+[Unit]
+Description=按请求把 BotArk 升到指定发布 tag (备份, 重建, 核健康, 失败回退)
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=BOTARK_UPGRADE_REQ=/home/loli/.botark-upgrade/request
+ExecStart=/usr/local/sbin/botark-upgrade
+TimeoutStartSec=1800
+UMask=0077
+PrivateTmp=yes
