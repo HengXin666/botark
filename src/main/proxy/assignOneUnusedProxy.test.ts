@@ -26,7 +26,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../webContentsViewManager', () => ({ partitionForAccount: (id: string) => `persist:test-${id}` }))
 
-const { assignOneUnusedProxy, purgeBlockedProxyPool } = await import('./accountProxy')
+const { assignOneUnusedProxy, purgeBlockedProxyPool, clearProxyCooldowns } = await import('./accountProxy')
 
 const enc = (cfg: object) => Buffer.from('enc:' + JSON.stringify(cfg)).toString('base64')
 const poolPath = () => join(dir, 'muse-proxy-pool.json')
@@ -35,6 +35,8 @@ const readPool = () => JSON.parse(readFileSync(poolPath(), 'utf8')) as Array<{ i
 const readAccounts = () => JSON.parse(readFileSync(accountPath(), 'utf8')) as Record<string, { enc: string }>
 
 beforeEach(() => {
+  vi.restoreAllMocks()
+  clearProxyCooldowns()
   probe.mockReset()
   harkProbe.mockReset()
   setProxy.mockClear()
@@ -154,5 +156,60 @@ describe('assignOneUnusedProxy', () => {
     expect(result).toMatchObject({ assigned: false, probed: 0, removed: 0 })
     expect(probe).not.toHaveBeenCalled()
     expect(readPool().map((s) => s.id)).toEqual(['busy'])
+  })
+
+  it('Hark swap picks a random live node instead of always the first', async () => {
+    harkProbe.mockImplementation(async () => ({ ok: true, reachable: true }))
+    writeFileSync(poolPath(), JSON.stringify([
+      { id: 'n1', enc: enc({ mode: 'http', host: '10.1.0.1', port: 8080 }) },
+      { id: 'n2', enc: enc({ mode: 'http', host: '10.1.0.2', port: 8080 }) },
+      { id: 'n3', enc: enc({ mode: 'http', host: '10.1.0.3', port: 8080 }) }
+    ]))
+    vi.spyOn(Math, 'random').mockReturnValue(0.999)
+    const result = await assignOneUnusedProxy('acc1', 'hark')
+    if (!result.assigned) throw new Error('expected a successful assignment')
+    expect(result.view.host).toBe('10.1.0.3')
+  })
+
+  it('Hark swap cools down the failing old exit and blocked nodes', async () => {
+    harkProbe.mockImplementation(async (cfg: { host?: string }) => ({
+      ok: cfg.host !== '10.2.0.9',
+      reachable: true
+    }))
+    writeFileSync(poolPath(), JSON.stringify([
+      { id: 'old', enc: enc({ mode: 'http', host: '10.2.0.1', port: 8080 }), assignedAccountId: 'acc1' },
+      { id: 'cf', enc: enc({ mode: 'http', host: '10.2.0.9', port: 8080 }) },
+      { id: 'a', enc: enc({ mode: 'http', host: '10.2.0.2', port: 8080 }) }
+    ]))
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const first = await assignOneUnusedProxy('acc1', 'hark')
+    if (!first.assigned) throw new Error('expected a successful assignment')
+    expect(first.view.host).toBe('10.2.0.2')
+    // a 交给别人; 'old' 已经释放成空闲, 但在冷却里不能被再挑回来; 'cf' 被拦过也在冷却
+    harkProbe.mockClear()
+    writeFileSync(poolPath(), JSON.stringify([
+      ...readPool().map((s) => (s.id === 'a' ? { ...s, assignedAccountId: 'other' } : s)),
+      { id: 'b', enc: enc({ mode: 'http', host: '10.2.0.3', port: 8080 }) }
+    ]))
+    const second = await assignOneUnusedProxy('acc2', 'hark')
+    if (!second.assigned) throw new Error('expected a successful assignment')
+    expect(second.view.host).toBe('10.2.0.3')
+    const probedHosts = harkProbe.mock.calls.map((c) => (c[0] as { host: string }).host)
+    expect(probedHosts).not.toContain('10.2.0.1')
+    expect(probedHosts).not.toContain('10.2.0.9')
+  })
+
+  it('never cools the shared load-balance slot (mihomo rotates per connection)', async () => {
+    harkProbe.mockImplementation(async () => ({ ok: true, reachable: true }))
+    writeFileSync(poolPath(), JSON.stringify([
+      { id: 'px_mihomo_lb', enc: enc({ mode: 'socks5', host: '127.0.0.1', port: 18800 }), source: 'mihomo', shared: true }
+    ]))
+    writeFileSync(accountPath(), JSON.stringify({ acc1: { enc: enc({ mode: 'socks5', host: '127.0.0.1', port: 18800 }) } }))
+    const first = await assignOneUnusedProxy('acc1', 'hark')
+    const second = await assignOneUnusedProxy('acc1', 'hark')
+    expect(first.assigned).toBe(true)
+    expect(second.assigned).toBe(true)
+    // 共享的负载均衡口不绑给任何账号, 也不进冷却 (第二次照样能挑到)
+    expect(readPool().map((s) => [s.id, s.assignedAccountId])).toEqual([['px_mihomo_lb', undefined]])
   })
 })

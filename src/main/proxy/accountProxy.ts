@@ -584,6 +584,50 @@ export async function applyAllStoredProxies(log: (msg: string, err: unknown) => 
  * (with probe/removal counts) when the pool has no free working node, so the UI
  * can offer a recovery action instead of silently falling back to a direct connection.
  */
+/**
+ * Exits that just failed Hark (the account's old slot, Cloudflare-blocked
+ * nodes) are skipped for a while, so a swap never lands back on them. The
+ * shared load-balance slot is never cooled: mihomo picks another upstream per
+ * connection, so it is still a fresh exit after a reconnect.
+ */
+const PROXY_COOLDOWN_MS = 10 * 60_000
+const proxyCooldownUntil = new Map<string, number>()
+
+function coolDownSlot(slot: StoredPoolItem | undefined): void {
+  if (slot && !slot.shared) proxyCooldownUntil.set(slot.id, Date.now() + PROXY_COOLDOWN_MS)
+}
+
+function coolingDown(slot: StoredPoolItem): boolean {
+  const until = proxyCooldownUntil.get(slot.id)
+  if (until === undefined) return false
+  if (until > Date.now()) return true
+  proxyCooldownUntil.delete(slot.id)
+  return false
+}
+
+/** Test helper. */
+export function clearProxyCooldowns(): void {
+  proxyCooldownUntil.clear()
+}
+
+/** Random order, then the user's own (ur) nodes first; sort is stable. */
+function shuffledPreferUr<T extends { source?: string }>(slots: T[]): T[] {
+  const out = [...slots]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[out[i], out[j]] = [out[j]!, out[i]!]
+  }
+  return out.sort((left, right) => Number(right.source === 'ur') - Number(left.source === 'ur'))
+}
+
+/** Drop the account's pooled HTTP sockets so the next request uses the new exit. */
+export async function closePartitionConnections(accountId: string): Promise<void> {
+  const ses = electronSession.fromPartition(partitionForAccount(accountId)) as {
+    closeAllConnections?: () => Promise<void>
+  }
+  await ses.closeAllConnections?.()
+}
+
 export async function assignOneUnusedProxy(
   accountId: string,
   platformId?: string,
@@ -592,20 +636,22 @@ export async function assignOneUnusedProxy(
   return withProxyStoreLock(async () => {
     const pool = readPoolStore()
     const harkOnly = platformId === 'hark'
-    // Free slots are always preferred. The slot currently held by this account
-    // is released (not re-picked) so a broken proxy is swapped.
-    const freeSlots = pool
-      .filter((s) => !s.assignedAccountId)
-      .sort((left, right) => Number(right.source === 'ur') - Number(left.source === 'ur'))
+    // A Hark swap means the current exit failed Hark: don't come back to it soon.
+    if (harkOnly) for (const slot of pool) if (slot.assignedAccountId === accountId) coolDownSlot(slot)
+    // Free slots are always preferred, picked at random (not always the first)
+    // and skipping exits still cooling down. The slot currently held by this
+    // account is released (not re-picked) so a broken proxy is swapped.
+    const freeSlots = shuffledPreferUr(pool.filter((s) => !s.assignedAccountId && !coolingDown(s)))
     const reclaimable = new Set(reclaimAccountIds)
-    const reclaimSlots = pool
-      .filter(
+    const reclaimSlots = shuffledPreferUr(
+      pool.filter(
         (s) =>
           s.assignedAccountId &&
           s.assignedAccountId !== accountId &&
-          reclaimable.has(s.assignedAccountId)
+          reclaimable.has(s.assignedAccountId) &&
+          !coolingDown(s)
       )
-      .sort((left, right) => Number(right.source === 'ur') - Number(left.source === 'ur'))
+    )
     const probeSlots = async (slots: typeof freeSlots, deadIds: Set<string>) => {
       const urCount = slots.filter((slot) => slot.source === 'ur').length
       // Hark needs a node that can actually reach app.hark.com. Keep the search
@@ -634,11 +680,17 @@ export async function assignOneUnusedProxy(
         for (const r of results) {
           if (r.ok) liveIds.add(r.id)
           else if (!r.reachable) deadIds.add(r.id)
-          else if (r.blocked) blocked += 1
+          else if (r.blocked) {
+            blocked += 1
+            coolDownSlot(slots.find((slot) => slot.id === r.id))
+          }
         }
         if (liveIds.size > 0) break // one working node is enough for a single account
       }
-      return { liveIds, blocked, probed }
+      // Several nodes in the batch may work: take one at random, not pool order.
+      const live = [...liveIds]
+      const picked = live.length > 1 ? new Set([live[Math.floor(Math.random() * live.length)]!]) : liveIds
+      return { liveIds: picked, blocked, probed }
     }
 
     const deadIds = new Set<string>()
