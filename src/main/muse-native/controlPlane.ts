@@ -107,6 +107,7 @@ export class MuseControlPlane {
 
   async leaseVm(): Promise<{ vmId: string; vmName: string; gatewayUrl: string }> {
     let last: unknown
+    let firstError: unknown
     for (const vmType of ['standard', 'hatch_vm']) {
       try {
         const d = await this.post('/api/hatch/lease-vm', { vmType })
@@ -120,10 +121,12 @@ export class MuseControlPlane {
         last = new MuseControlPlaneError(`lease-vm: status ${String(d['status'] ?? 'unknown')}`, undefined, 'vm_unavailable')
       } catch (e) {
         if (e instanceof MuseControlPlaneError && e.code === 'signed_out') throw e
+        if (firstError === undefined) firstError = e
         last = e
       }
     }
-    throw last instanceof Error ? last : new MuseControlPlaneError('lease-vm failed', undefined, 'vm_unavailable')
+    const primary = firstError ?? last
+    throw primary instanceof Error ? primary : new MuseControlPlaneError('lease-vm failed', undefined, 'vm_unavailable')
   }
 
   /** Full credential fetch for a Noise connect. */
