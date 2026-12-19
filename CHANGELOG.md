@@ -2,6 +2,11 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.10] - 2026-12-19
+
+### Fixed
+- **Docker 镜像里没有 mihomo, 代理池负载均衡入口一直起不来**: `build/mihomo` 在 `.gitignore` 里, VPS 从源码 `docker build` 时打不进去, 1.8.7 起日志一直 `[mihomo] spawn error spawn mihomo ENOENT`; 迁到共享入口 `127.0.0.1:18800` 的账号出口不通 (`ERR_TUNNEL_CONNECTION_FAILED`), AIOA 发消息拿到 502. 现在 Dockerfile 构建阶段按固定版本 (v1.19.30, linux-amd64-compatible) 下载并校验 sha256 放进 `build/mihomo`, 打包后检查 `resources/mihomo` 存在, 缺了直接构建失败. (#55)
+
 ## [1.8.9] - 2026-12-19
 
 ### Fixed
