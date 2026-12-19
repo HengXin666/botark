@@ -25,7 +25,7 @@ import {
   buildWorkspaceUploadPath
 } from '../muse-native/fs'
 import { inferMediaMime } from '../mediaMime'
-import { applyProxyToPartition, createProxyAgent, releaseProxyPoolAccount } from './accountProxy'
+import { applyProxyToPartition, createProxyAgent, releaseProxyPoolAccount } from '../proxy/accountProxy'
 import {
   cleanMuseChromeUserAgent,
   hasNonEmptyHatchSession,

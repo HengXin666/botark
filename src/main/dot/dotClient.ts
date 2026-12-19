@@ -3,11 +3,11 @@ import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'nod
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import WebSocket from 'ws'
-import { proxyFetch, proxyWsAgent } from '../proxyTransport'
+import { proxyFetch, proxyWsAgent } from '../proxy/proxyTransport'
 import { guessMediaMimeFromName, inferMediaMime } from '../mediaMime'
 import { readJsonFile } from '../jsonFile'
-import { requireValidProxyUrl } from '../proxyUrl'
-import { applyProxyToPartition, loadAccountProxyUrl, ProxyConfigUnreadableError } from '../muse/accountProxy'
+import { requireValidProxyUrl } from '../proxy/proxyUrl'
+import { applyProxyToPartition, loadAccountProxyUrl, ProxyConfigUnreadableError } from '../proxy/accountProxy'
 import type {
   DotAuthStatus,
   MuseMediaPartView,

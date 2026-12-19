@@ -9,7 +9,7 @@ import {
   type AccountSyncRole,
   type AccountSyncStatus
 } from '@shared/accountOps'
-import { systemAwareFetch } from '../proxyTransport'
+import { systemAwareFetch } from '../proxy/proxyTransport'
 import type { AccountLocalIds } from './accountLocalIds'
 import { writeFileDurable, type AccountLog } from './accountLogStore'
 import { credentialsFor, materializeOps } from './accountCredentials'

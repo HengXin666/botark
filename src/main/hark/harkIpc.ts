@@ -39,7 +39,7 @@ import { cancelHarkLogin, hasOpenHarkLogin, onHarkLoginEvent, openHarkLoginWindo
 import { defaultMirrorSettings, mirrorMetadata, mirrorWorkspace } from './remoteMirror'
 import { registerHarkFleetIpc } from './fleetGateway'
 import { importRemoteHarkAccount, listRemoteHarkImports } from './remoteHarkStore'
-import { loadAccountProxyUrl } from '../muse/accountProxy'
+import { loadAccountProxyUrl } from '../proxy/accountProxy'
 import { probeHarkSession } from './harkSession'
 import { currentHarkBrowser } from '@shared/harkBrowserPreview'
 import {

@@ -1,5 +1,5 @@
 import { BrowserWindow, session as electronSession, shell, type WebContents } from 'electron'
-import { applyProxyToPartition } from '../muse/accountProxy'
+import { applyProxyToPartition } from '../proxy/accountProxy'
 import { partitionForAccount } from '../webContentsViewManager'
 import { setGrokMainAuth } from './grokAuthStore'
 import { getOrCreateGrokMachineId } from './grokMachineId'

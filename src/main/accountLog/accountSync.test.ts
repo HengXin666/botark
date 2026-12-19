@@ -17,7 +17,7 @@ vi.mock('./accountCredentials', () => ({
   credentialsFor: async () => ({}),
   materializeOps: async () => ({})
 }))
-vi.mock('../proxyTransport', () => ({ systemAwareFetch: (url: string, init: RequestInit) => fetch(url, init) }))
+vi.mock('../proxy/proxyTransport', () => ({ systemAwareFetch: (url: string, init: RequestInit) => fetch(url, init) }))
 
 const { accountLog } = await import('./accountLogIpc')
 const { handleAccountOpsRoute } = await import('../web/restApiAccountOps')

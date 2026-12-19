@@ -1,5 +1,5 @@
 import { BrowserWindow, session as electronSession, shell } from 'electron'
-import { applyProxyToPartition } from '../muse/accountProxy'
+import { applyProxyToPartition } from '../proxy/accountProxy'
 import { partitionForAccount } from '../webContentsViewManager'
 import { DOT_ORIGIN, getStoredDotAccount, trySyncFromElectronPartition } from './dotClient'
 

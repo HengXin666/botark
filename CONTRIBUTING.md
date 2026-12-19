@@ -42,7 +42,7 @@ npm run build
 ## Adding or Extending a Platform
 
 1. **Keep secrets in Main**: Never expose raw OAuth access/refresh tokens to the renderer process or commit any real tokens, cookies, or user identifiers in tests or sample JSON files.
-2. **Honor Account Isolation & Proxy Routing**: Route HTTP/WebSocket traffic through `proxyFetch` / `proxyWsAgent` (`src/main/proxyTransport.ts`) and partition sessions via `applyProxyToPartition` (`src/main/muse/accountProxy.ts`).
+2. **Honor Account Isolation & Proxy Routing**: Route HTTP/WebSocket traffic through `proxyFetch` / `proxyWsAgent` (`src/main/proxy/proxyTransport.ts`) and partition sessions via `applyProxyToPartition` (`src/main/proxy/accountProxy.ts`).
 3. **Tailor the Right-Side Workbench**: Register only real, working tabs and panels in `src/renderer/src/components/info/platformInspector.ts` and `InfoPanel.tsx` — avoid placeholder buttons.
 4. **Add Unit Tests**: Place `<module>.test.ts` alongside new parsers, protocol clients, or store logic so `npm test` covers edge cases.
 

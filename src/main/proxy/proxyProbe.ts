@@ -3,7 +3,7 @@ import * as net from 'node:net'
 import * as tls from 'node:tls'
 import { SocksProxyAgent } from 'socks-proxy-agent'
 
-import { proxyFetch } from '../proxyTransport'
+import { proxyFetch } from './proxyTransport'
 import type { MuseProxyConfig } from './accountProxy'
 
 export function buildAccountProxyUrl(cfg: MuseProxyConfig): string | null {

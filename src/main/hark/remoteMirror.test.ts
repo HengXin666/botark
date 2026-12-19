@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const systemAwareFetch = vi.fn()
 
-vi.mock('../proxyTransport', () => ({
+vi.mock('../proxy/proxyTransport', () => ({
   systemAwareFetch: (...args: unknown[]) => systemAwareFetch(...args)
 }))
 

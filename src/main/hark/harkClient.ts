@@ -10,7 +10,7 @@
 import { edgeOf, snapshotHistoryEdge, type HarkHistoryCursor, type HarkHistoryEdge } from './harkHistory'
 import { randomUUID } from 'node:crypto'
 import { session as electronSession, type Session } from 'electron'
-import { applyProxyToPartition } from '../muse/accountProxy'
+import { applyProxyToPartition } from '../proxy/accountProxy'
 import { guessMediaMimeFromName, inferMediaMime } from '../mediaMime'
 import { partitionForAccount } from '../webContentsViewManager'
 import { HarkWatchRegistry } from './watchRegistry'

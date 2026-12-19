@@ -2,6 +2,16 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.7] - 2026-12-19
+
+### Changed
+- **内置 mihomo 改为单端口多代理负载均衡**: 以前每个 vless 协议节点各占一个 127.0.0.1 SOCKS 监听端口，实测 519 个上游就有 519 个监听端口。现在所有节点放进一个 `load-balance` 代理组（round-robin），只开一个共享 SOCKS 入口 `127.0.0.1:18800`；节点存活改用 mihomo controller socket 的 delay 接口逐条验证，不再为每个候选节点开端口。手机中转的 87 个鉴权监听端口也合并成一个 `0.0.0.0:29800` 的负载均衡入口。旧的 per-port 账户配置和代理池条目在升级时自动迁移到共享入口。
+- **代理模块从 Muse 目录移到通用 `src/main/proxy/`**: `accountProxy` / `mihomoManager` / `protocolNodes` / `proxyProbe` / `proxySubscription` / `nodeMaint` / `urPool` / `subscription` / `proxyCredentials` 以及 `proxyHealthCheck` / `proxyTransport` / `proxyUrl` 统一归到通用 proxy 模块，跨平台引用改走新路径（仅移动，无行为变化）。
+
+### Validation
+- `npx vitest run` 100 个文件 699 个用例全部通过，`npm run typecheck`、`npm run build` 通过。
+- 真实 mihomo 1.19.30：519 个上游的新配置只生成 1 个 listener 和 1 个 load-balance 组；经单端口 8 次请求返回 7 个不同出口 IP，round-robin 生效。
+
 ## [1.8.6] - 2026-12-18
 
 ### Fixed

@@ -21,8 +21,8 @@ import type {
   MuseMediaPartView,
   MuseToolCallView
 } from '@shared/ipc'
-import { loadAccountProxyUrl } from '../muse/accountProxy'
-import { proxyFetch } from '../proxyTransport'
+import { loadAccountProxyUrl } from '../proxy/accountProxy'
+import { proxyFetch } from '../proxy/proxyTransport'
 import { getHermesAccount, normalizeHermesBaseUrl } from './hermesStore'
 
 export class HermesApiError extends Error {

@@ -51,7 +51,7 @@ export async function fetchSubscriptionText(url: string): Promise<string> {
   if (validated.protocol !== 'http:' && validated.protocol !== 'https:') {
     throw new Error(`[subscription] unsupported protocol for ${maskSubscriptionUrl(target)}`)
   }
-  const { systemAwareFetch } = await import('../proxyTransport')
+  const { systemAwareFetch } = await import('./proxyTransport')
   let res: Response
   try {
     res = await systemAwareFetch(target, {

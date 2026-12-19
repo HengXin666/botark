@@ -10,7 +10,7 @@
 
 import { session as electronSession } from 'electron'
 import type { AntigravityMainEvent } from '@shared/ipc'
-import { applyProxyToPartition } from '../muse/accountProxy'
+import { applyProxyToPartition } from '../proxy/accountProxy'
 import { partitionForAccount } from '../webContentsViewManager'
 import {
   ANTIGRAVITY_API_KEY,

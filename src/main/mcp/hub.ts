@@ -28,7 +28,7 @@ import {
 } from '@shared/workspace'
 import { createMutex } from '@shared/proxyPool'
 import * as hermesStore from '../hermes/hermesStore'
-import { proxyFetch } from '../proxyTransport'
+import { proxyFetch } from '../proxy/proxyTransport'
 import {
   allocateToolPrefix,
   normalizeServerInput,

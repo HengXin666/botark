@@ -8,7 +8,7 @@
 import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { systemAwareFetch } from '../proxyTransport'
+import { systemAwareFetch } from '../proxy/proxyTransport'
 import type { FleetPullRequest, RemoteWorkspaceSnapshot } from '@shared/fleet'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
 

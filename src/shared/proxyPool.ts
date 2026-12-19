@@ -3,6 +3,8 @@
 export interface PoolSlot {
   id: string
   assignedAccountId?: string
+  /** Shared load-balance endpoint; any number of accounts may use it. */
+  shared?: boolean
 }
 
 /** Default idle window before a proxy slot held by an unused account may be reclaimed. */
@@ -65,7 +67,8 @@ export function reclaimableProxyAccountIds(args: {
 }
 
 /**
- * Give every account in `accountIds` one pool slot (1-to-1, never shared).
+ * Give every account in `accountIds` a pool slot. Ordinary slots are 1-to-1,
+ * while a `shared` slot (the mihomo load-balance endpoint) may serve them all.
  *
  * A slot is released only when its account is neither listed nor kept
  * alive by `keep` (e.g. a login still in flight). Callers used to pass
@@ -87,9 +90,10 @@ export function planPoolAssignment<T extends PoolSlot>(
   const assigned: Array<{ accountId: string; slot: T }> = []
   for (const accountId of new Set(accountIds)) {
     let slot = next.find((s) => s.assignedAccountId === accountId)
-    if (!slot) slot = next.find((s) => !s.assignedAccountId)
+    if (!slot) slot = next.find((s) => !s.assignedAccountId && !s.shared)
+    if (!slot) slot = next.find((s) => s.shared)
     if (!slot) continue // pool exhausted: this account stays on its current setting
-    slot.assignedAccountId = accountId
+    if (!slot.shared) slot.assignedAccountId = accountId
     assigned.push({ accountId, slot })
   }
   return { pool: next, assigned }
@@ -138,7 +142,7 @@ export function planSinglePoolSwap<T extends PoolSlot>(
   // current config and slot — never silently fall back to direct.
   if (!chosenId) return { pool: survivors }
   const poolWithSwap = survivors.map((s) => {
-    if (s.id === chosenId) return { ...s, assignedAccountId: accountId }
+    if (s.id === chosenId) return s.shared ? s : { ...s, assignedAccountId: accountId }
     if (s.assignedAccountId === accountId || (reclaimedFrom && s.assignedAccountId === reclaimedFrom)) {
       return { ...s, assignedAccountId: undefined }
     }

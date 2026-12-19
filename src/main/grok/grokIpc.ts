@@ -7,7 +7,7 @@ import {
   type GrokRpcRequest,
   type GrokSetAccessTokenRequest
 } from '@shared/ipc'
-import { loadAccountProxyUrl } from '../muse/accountProxy'
+import { loadAccountProxyUrl } from '../proxy/accountProxy'
 import { clearGrokMainAuth, getGrokMainAuth, setGrokMainAuth } from './grokAuthStore'
 import { cancelGrokLogin, onGrokAuthCaptured, openGrokLoginWindow } from './grokLogin'
 import { getOrCreateGrokMachineId } from './grokMachineId'

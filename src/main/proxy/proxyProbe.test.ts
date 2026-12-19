@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const hoisted = vi.hoisted(() => ({ fetch: vi.fn() }))
-vi.mock('../proxyTransport', () => ({ proxyFetch: hoisted.fetch }))
+vi.mock('./proxyTransport', () => ({ proxyFetch: hoisted.fetch }))
 
 const { buildAccountProxyUrl, probeHarkProxyNode } = await import('./proxyProbe')
 

@@ -8,7 +8,7 @@
  */
 
 import { BrowserWindow, session as electronSession, shell } from 'electron'
-import { applyProxyToPartition } from '../muse/accountProxy'
+import { applyProxyToPartition } from '../proxy/accountProxy'
 import { partitionForAccount } from '../webContentsViewManager'
 import { listAntigravityCookieNames, probeAntigravitySession } from './antigravityClient'
 import {

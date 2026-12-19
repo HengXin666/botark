@@ -8,7 +8,7 @@ import {
   type HermesRpcRequest,
   type HermesRpcResponse
 } from '@shared/ipc'
-import { loadAccountProxyUrl } from '../muse/accountProxy'
+import { loadAccountProxyUrl } from '../proxy/accountProxy'
 import {
   cancelAllHermesRuns,
   createHermesSession,

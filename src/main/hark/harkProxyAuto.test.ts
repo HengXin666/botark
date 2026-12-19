@@ -7,7 +7,7 @@ const hoisted = vi.hoisted(() => ({
   applyProxyToPartition: vi.fn()
 }))
 
-vi.mock('../muse/accountProxy', () => ({
+vi.mock('../proxy/accountProxy', () => ({
   loadProxyConfig: hoisted.loadProxyConfig,
   probeHarkProxyNode: hoisted.probeHarkProxyNode,
   assignOneUnusedProxy: hoisted.assignOneUnusedProxy,

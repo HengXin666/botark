@@ -9,7 +9,7 @@ import { readJsonFile, writeJsonAtomic } from "../jsonFile"
 import { createMutex, planPoolAssignment, planSinglePoolSwap, releasePoolSlot } from "@shared/proxyPool"
 import { isBlockedProxyHost } from "@shared/proxyBlocklist"
 import type { AssignNextProxyResult, MuseProxyTestResult } from "@shared/ipc"
-import { probeProxyUrl, runWithConcurrency, type ProxyProbeOptions } from "../proxyHealthCheck"
+import { probeProxyUrl, runWithConcurrency, type ProxyProbeOptions } from "./proxyHealthCheck"
 import { syncNodeMaintLiveNodes, type NodeMaintLiveNode } from './nodeMaint'
 import { buildAccountProxyUrl, probeHarkProxyNode, probeProxyNode } from './proxyProbe'
 export { buildAccountProxyUrl, probeHarkProxyNode, probeProxyNode } from './proxyProbe'
@@ -225,6 +225,8 @@ export interface MuseProxyPoolItemView {
   username?: string
   hasPassword: boolean
   assignedAccountId?: string
+  /** Shared load-balance endpoint: many accounts may use it at the same time. */
+  shared?: boolean
 }
 
 interface StoredPoolItem {
@@ -232,6 +234,7 @@ interface StoredPoolItem {
   enc: string
   assignedAccountId?: string
   source?: string
+  shared?: boolean
 }
 
 function poolStorePath(): string {
@@ -271,7 +274,8 @@ export async function listProxyPool(): Promise<MuseProxyPoolItemView[]> {
       port: cfg.port,
       username: cfg.username,
       hasPassword: Boolean(cfg.password),
-      assignedAccountId: item.assignedAccountId
+      assignedAccountId: item.assignedAccountId,
+      ...(item.shared ? { shared: true } : {})
     })
   }
   return out
@@ -280,13 +284,14 @@ export async function listProxyPool(): Promise<MuseProxyPoolItemView[]> {
 export async function importProxyPool(
   rawText: string,
   defaultMode: Exclude<MuseProxyMode, "direct"> = "socks5",
-  source?: string
+  source?: string,
+  options?: { shared?: boolean }
 ): Promise<{ added: number; total: number; items: MuseProxyPoolItemView[] }> {
   const available = await safeStorage.isAsyncEncryptionAvailable()
   if (!available) {
     throw new Error("safeStorage encryption unavailable")
   }
-  const added = await withProxyStoreLock(() => importIntoPoolUnlocked(rawText, defaultMode, source))
+  const added = await withProxyStoreLock(() => importIntoPoolUnlocked(rawText, defaultMode, source, options?.shared === true))
   const items = await listProxyPool()
   return { added, total: items.length, items }
 }
@@ -294,7 +299,8 @@ export async function importProxyPool(
 async function importIntoPoolUnlocked(
   rawText: string,
   defaultMode: Exclude<MuseProxyMode, "direct">,
-  source?: string
+  source?: string,
+  shared = false
 ): Promise<number> {
   const existing = readPoolStore()
   const existingConfigs = await Promise.all(existing.map(decryptPoolItem))
@@ -317,6 +323,7 @@ async function importIntoPoolUnlocked(
     const existingItem = existingByKey.get(key)
     if (existingItem && !promotedIds.has(existingItem.id)) {
       if (source) existingItem.source = source
+      if (shared) existingItem.shared = true
       promotedItems.push(existingItem)
       promotedIds.add(existingItem.id)
       continue
@@ -327,7 +334,8 @@ async function importIntoPoolUnlocked(
     newItems.push({
       id: `px_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
       enc: enc.toString("base64"),
-      ...(source ? { source } : {})
+      ...(source ? { source } : {}),
+      ...(shared ? { shared: true } : {})
     })
     added += 1
   }
@@ -671,6 +679,60 @@ export async function assignOneUnusedProxy(
     const view = await saveProxyConfigUnlocked(accountId, cfg)
     return { assigned: true as const, view, probed, removed: deadIds.size, blocked, reclaimedFrom }
   })
+}
+
+/**
+ * One-time migration for bindings created before the single-port load balancer:
+ * per-account configs and per-node localhost pool items carried one old
+ * listener port each. Repoint them at the shared load-balance endpoint and
+ * collapse the stale local pool entries into one shared pool item.
+ */
+export async function migrateLegacyMihomoProxySettings(
+  legacyPorts: readonly number[],
+  newPort: number
+): Promise<{ accounts: number; pool: number }> {
+  const ports = new Set(legacyPorts)
+  if (ports.size === 0) return { accounts: 0, pool: 0 }
+  const changedAccounts: Array<{ id: string; cfg: MuseProxyConfig }> = []
+  const result = await withProxyStoreLock(async () => {
+    const store = readStore()
+    let accounts = 0
+    for (const [id, entry] of Object.entries(store)) {
+      try {
+        const dec = await safeStorage.decryptStringAsync(Buffer.from(entry.enc, 'base64'))
+        const cfg = JSON.parse(dec.result) as MuseProxyConfig
+        if ((cfg.host === '127.0.0.1' || cfg.host === 'localhost') && cfg.port && ports.has(Number(cfg.port))) {
+          const next = { ...cfg, port: newPort }
+          store[id] = { enc: (await safeStorage.encryptStringAsync(JSON.stringify(next))).toString('base64') }
+          proxyConfigCache.set(id, next)
+          changedAccounts.push({ id, cfg: next })
+          accounts += 1
+        }
+      } catch {
+        /* unreadable entries keep the fail-closed startup path */
+      }
+    }
+    if (accounts > 0) writeStore(store)
+    const pool = readPoolStore()
+    const kept: StoredPoolItem[] = []
+    let poolRemoved = 0
+    for (const item of pool) {
+      const cfg = await decryptPoolItem(item)
+      if (cfg?.host && (cfg.host === '127.0.0.1' || cfg.host === 'localhost') && cfg.port && ports.has(Number(cfg.port))) {
+        poolRemoved += 1
+        continue
+      }
+      kept.push(item)
+    }
+    if (poolRemoved > 0) {
+      const enc = await safeStorage.encryptStringAsync(JSON.stringify({ mode: 'socks5', host: '127.0.0.1', port: newPort }))
+      kept.unshift({ id: 'px_mihomo_lb', enc: enc.toString('base64'), source: 'mihomo', shared: true })
+      writePoolStore(kept)
+    }
+    return { accounts, pool: poolRemoved }
+  })
+  for (const { id, cfg } of changedAccounts) await applyProxyToPartition(id, cfg).catch(() => undefined)
+  return result
 }
 
 export interface ImportedProxyNode {

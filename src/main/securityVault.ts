@@ -23,7 +23,7 @@ import {
   type VaultStatusRequest
 } from '@shared/ipc'
 import { readJsonFile, writeJsonAtomic } from './jsonFile'
-import { getProxyView, ProxyConfigUnreadableError } from './muse/accountProxy'
+import { getProxyView, ProxyConfigUnreadableError } from './proxy/accountProxy'
 import { partitionForAccount } from './webContentsViewManager'
 
 const VAULT_FILE = 'bothub-vault.json'

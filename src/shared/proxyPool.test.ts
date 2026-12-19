@@ -27,6 +27,13 @@ describe('planPoolAssignment', () => {
     planPoolAssignment(input, ['y'])
     expect(input[0]!.assignedAccountId).toBe('x')
   })
+
+  it('gives every account the shared load-balance slot without claiming it', () => {
+    const shared = { id: 'lb', shared: true, assignedAccountId: undefined as string | undefined }
+    const { pool: next, assigned } = planPoolAssignment([shared], ['a', 'b', 'c'])
+    expect(assigned.map((x) => [x.accountId, x.slot.id])).toEqual([['a', 'lb'], ['b', 'lb'], ['c', 'lb']])
+    expect(next.find((s) => s.id === 'lb')?.assignedAccountId).toBeUndefined()
+  })
 })
 
 describe('releasePoolSlot', () => {
@@ -121,6 +128,14 @@ describe('planSinglePoolSwap', () => {
     )
     expect(chosen?.id).toBe('free')
     expect(reclaimedFrom).toBeUndefined()
+  })
+
+  it('uses a shared load-balance slot without assigning it to one account', () => {
+    const poolWithShared = [...p(['own', 'acc']), { id: 'lb', shared: true, assignedAccountId: undefined as string | undefined }]
+    const { pool: next, chosen } = planSinglePoolSwap(poolWithShared, 'acc', new Set(['lb']), new Set())
+    expect(chosen?.id).toBe('lb')
+    expect(next.find((s) => s.id === 'lb')?.assignedAccountId).toBeUndefined()
+    expect(next.find((s) => s.id === 'own')?.assignedAccountId).toBeUndefined()
   })
 })
 

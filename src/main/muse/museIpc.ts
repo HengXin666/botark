@@ -19,10 +19,10 @@ import {
   testProxyPoolItems,
   type MuseProxyConfig,
   type MuseProxyMode
-} from './accountProxy'
-import { saveSyncedProtocolNodes, syncProtocolNodes } from './protocolNodes'
-import { syncUrPool } from './urPool'
-import { mihomoStatus } from './mihomoManager'
+} from '../proxy/accountProxy'
+import { saveSyncedProtocolNodes, syncProtocolNodes } from '../proxy/protocolNodes'
+import { syncUrPool } from '../proxy/urPool'
+import { mihomoStatus } from '../proxy/mihomoManager'
 import { rebindGrokAccountWatch } from '../grok/grokWatchManager'
 import { rebindDotAccountNetwork } from '../dot/dotClient'
 import { cancelHarkWatch } from '../hark/harkClient'
@@ -45,7 +45,7 @@ function rebindNonMuseAccountStreams(accountId: string): void {
 async function fillPoolFromMihomoBindings(): Promise<number> {
   const ports = mihomoStatus().ports
   if (ports.length === 0) return 0
-  await importProxyPool(ports.map((port) => 'socks5://127.0.0.1:' + port).join('\n'), 'socks5')
+  await importProxyPool(ports.map((port) => 'socks5://127.0.0.1:' + port).join('\n'), 'socks5', 'mihomo', { shared: true })
   return ports.length
 }
 
@@ -353,7 +353,7 @@ export function registerMuseIpc(): void {
     if (live.length > 0) {
       await saveSyncedProtocolNodes(live)
       const lines = live.map((n) => 'socks5://127.0.0.1:' + n.localPort).join('\n')
-      await importProxyPool(lines, 'socks5')
+      await importProxyPool(lines, 'socks5', 'mihomo', { shared: true })
     }
     if (!event.sender.isDestroyed()) event.sender.send(MUSE_CHANNELS.event, { type: 'proxy-assign-progress', probed: live.length, live: live.length, total: live.length, batch: 1, removed: 0, done: true })
     return { live: live.length }

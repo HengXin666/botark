@@ -19,9 +19,9 @@ import {
 } from '@shared/mobileSync'
 import { getHermesAccount, listHermesAccountRecords } from '../hermes/hermesStore'
 import { partitionForAccount } from '../webContentsViewManager'
-import { getProxyPoolItemSecret, listProxyPool } from '../muse/accountProxy'
-import { ensureProxyRelays, relayAuth } from '../muse/mihomoManager'
-import { listSyncedProtocolNodes } from '../muse/protocolNodes'
+import { getProxyPoolItemSecret, listProxyPool } from '../proxy/accountProxy'
+import { ensureProxyRelays, relayAuth } from '../proxy/mihomoManager'
+import { listSyncedProtocolNodes } from '../proxy/protocolNodes'
 import { defaultMobileSyncDevicesPath, MobileSyncServer } from './mobileSyncServer'
 
 let syncServer: MobileSyncServer | null = null

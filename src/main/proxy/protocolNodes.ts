@@ -1,9 +1,8 @@
 import * as http from 'node:http'
-import * as https from 'node:https'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
-import { ensureNodesPorts, type MihomoNode } from './mihomoManager'
+import { probeMihomoNodeDelay, replaceLoadBalanceNodes, type MihomoNode } from './mihomoManager'
 
 interface NodeMaintItem {
   server?: string
@@ -103,34 +102,6 @@ function parseVless(uri: string): MihomoNode | null {
   }
 }
 
-function probeLocal(port: number, timeoutMs: number): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    let done = false
-    const fin = (v?: string): void => {
-      if (!done) {
-        done = true
-        resolve(v)
-      }
-    }
-    try {
-      const agent = new (require('socks-proxy-agent').SocksProxyAgent)('socks5h://127.0.0.1:' + port)
-      const req = https.get('https://api.ipify.org', { agent, timeout: timeoutMs }, (res) => {
-        let b = ''
-        res.on('data', (c) => (b += c))
-        res.on('end', () => fin(res.statusCode === 200 && b.includes('.') ? b.trim() : undefined))
-      })
-      req.on('error', () => fin())
-      req.on('timeout', () => {
-        req.destroy()
-        fin()
-      })
-    } catch {
-      fin()
-    }
-    setTimeout(() => fin(), timeoutMs + 500)
-  })
-}
-
 function protocolNodesFile(): string {
   return join(app.getPath('userData'), 'synced-protocol-nodes.enc')
 }
@@ -198,21 +169,24 @@ export async function syncProtocolNodes(limit = 4000, onProgress?: (p: { done: n
   }
   const total = candidates.length
   if (total === 0) return []
-  const ports = await ensureNodesPorts(candidates.map((c) => c.node), { replace: true })
+  // One shared load-balance listener for every candidate: mihomo answers its
+  // controller socket per-proxy delay probes, so no per-node listening port is
+  // ever opened (the old design opened one SOCKS listener per candidate).
+  const { port, names } = await replaceLoadBalanceNodes(candidates.map((c) => c.node))
   const live: ProtocolLiveNode[] = []
+  const liveNodes: MihomoNode[] = []
   const CONC = 80
   let idx = 0
   let done = 0
   const worker = async (): Promise<void> => {
     while (idx < candidates.length) {
       const i = idx++
-      const port = ports[i] || 0
       const cand = candidates[i]
-      let egress: string | undefined
-      if (port > 0) egress = await probeLocal(port, 8000)
+      const delay = names[i] ? await probeMihomoNodeDelay(names[i], 8000) : undefined
       done++
-      if (port > 0 && egress) {
-        live.push({ server: cand.node.server, port: cand.node.port, score: cand.score, uri: cand.uri, localPort: port, egressIp: egress })
+      if (delay !== undefined) {
+        live.push({ server: cand.node.server, port: cand.node.port, score: cand.score, uri: cand.uri, localPort: port })
+        liveNodes.push(cand.node)
       }
       if (onProgress && done % 20 === 0) onProgress({ done, alive: live.length, total })
     }
@@ -220,5 +194,7 @@ export async function syncProtocolNodes(limit = 4000, onProgress?: (p: { done: n
   await Promise.all(Array.from({ length: CONC }, () => worker()))
   if (onProgress) onProgress({ done, alive: live.length, total })
   live.sort((a, b) => b.score - a.score)
+  // Keep only working upstreams in the active load-balance group.
+  await replaceLoadBalanceNodes(liveNodes)
   return live
 }

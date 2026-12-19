@@ -4,7 +4,7 @@ const { fetch } = vi.hoisted(() => ({ fetch: vi.fn() }))
 
 vi.mock('electron', () => ({ session: { fromPartition: () => ({ fetch }) } }))
 vi.mock('../webContentsViewManager', () => ({ partitionForAccount: (id: string) => id }))
-vi.mock('../muse/accountProxy', () => ({ applyProxyToPartition: vi.fn() }))
+vi.mock('../proxy/accountProxy', () => ({ applyProxyToPartition: vi.fn() }))
 vi.mock('../mediaDiskCache', () => ({
   getOrLoadCachedMedia: (_namespace: string, _key: string, loader: () => Promise<unknown>) => loader()
 }))

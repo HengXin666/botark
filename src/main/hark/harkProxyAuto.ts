@@ -15,7 +15,7 @@
  * free working node exists the old proxy is kept (never falls back to direct).
  */
 
-import type { MuseProxyConfig } from '../muse/accountProxy'
+import type { MuseProxyConfig } from '../proxy/accountProxy'
 
 const CHECK_INTERVAL_MS = 90_000
 const FAILURE_WINDOW_MS = 60_000
@@ -39,8 +39,8 @@ function log(message: string, error?: unknown): void {
   else console.warn('[hark-proxy]', message, error instanceof Error ? error.message : String(error))
 }
 
-async function harkProxyDeps(): Promise<typeof import('../muse/accountProxy')> {
-  return import('../muse/accountProxy')
+async function harkProxyDeps(): Promise<typeof import('../proxy/accountProxy')> {
+  return import('../proxy/accountProxy')
 }
 
 /** Start the per-account watchdog. Idempotent. Pass immediate=true after an auth failure. */

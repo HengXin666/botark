@@ -35,7 +35,7 @@ vi.mock('../webContentsViewManager', () => ({
   partitionForAccount: (id: string) => `persist:bothub-account-${id}`
 }))
 
-const { ProxyConfigUnreadableError, saveProxyConfig } = await import('../muse/accountProxy')
+const { ProxyConfigUnreadableError, saveProxyConfig } = await import('../proxy/accountProxy')
 const { callHarkApi, getAuthSession } = await import('./harkClient')
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))

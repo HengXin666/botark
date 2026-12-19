@@ -6,7 +6,7 @@ vi.mock('electron', () => ({ session: { fromPartition: () => ({ fetch }) } }))
 vi.mock('../webContentsViewManager', () => ({
   partitionForAccount: (id: string) => `persist:bothub-account-${id}`
 }))
-vi.mock('../muse/accountProxy', () => ({ applyProxyToPartition: vi.fn() }))
+vi.mock('../proxy/accountProxy', () => ({ applyProxyToPartition: vi.fn() }))
 
 import { callHarkApi, HarkApiError, isHarkCloudflareBlockPage } from './harkClient'
 

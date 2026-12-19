@@ -280,6 +280,8 @@ export interface MuseProxyPoolItemView {
   username?: string
   hasPassword: boolean
   assignedAccountId?: string
+  /** Shared load-balance endpoint: many accounts may use it at the same time. */
+  shared?: boolean
 }
 
 /** Outcome of a single-account "assign next available proxy" action. */

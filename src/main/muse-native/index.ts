@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { app, session as electronSession } from 'electron'
 import { MuseChatChannel } from './chat'
 import { MuseNativeGateway } from './gateway'
-import { applyProxyToPartition, createProxyAgent } from '../muse/accountProxy'
+import { applyProxyToPartition, createProxyAgent } from '../proxy/accountProxy'
 
 export { MuseGatewayError, MuseNativeGateway } from './gateway'
 export {
