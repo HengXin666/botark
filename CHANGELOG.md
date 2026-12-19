@@ -2,6 +2,14 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.11] - 2026-12-19
+
+### Fixed
+- **Hark 账号能收发消息就算在线, 不再动不动闪成离线**: 以前 `HarkAdapter.connect()` 把 `authStatus` 的任何 `signedIn: false` 都当离线, 不分 "会话真失效" 和 "这次探测超时/代理出口被 Cloudflare 403"; connect 时也不换 IP, 渲染端修复循环 3 次 * 5 秒赶不上主进程换 IP 的冷却, 之后一直离线; 发送遇到 Cloudflare 403 还被 `statusAfterSendFailure` 判成 `error`; `connectAccount` 连完清空 `statusDetail`, 离线原因丢了. 现在新增 `harkConnectivity` 把探测结果分成 在线 / 未登录 / 出口不通 / 瞬时失败: 单次超时或抖动只重探一次, 不掉线; 出口不通 (403 Cloudflare, 代理连不上, 反复超时) 自动换代理池出口再探, 最多 3 次, 间隔 2/5/10 秒, 换不到或用尽才离线并写明原因, 之后每 10 分钟慢速重查一次; 未登录直接离线, 写 "需要重新登录 Hark", 不换 IP. 发送遇出口类失败保持在线并在后台自愈. 主进程 `authStatus` 新增 `unavailable` 标记. (#57)
+
+### Validation
+- `npx vitest run src/adapters/hark` 新增 `harkConnectivity.test.ts` 9 个用例通过 (瞬时失败保持在线, 403 换 IP 后在线, 换 IP 用尽离线带原因, 代理池无出口离线带原因, 未登录不换 IP 等); `TZ=UTC npx vitest run` 102 个文件 720/721 通过, 唯一失败的 `src/main/mcp/hub.test.ts` 单独重跑通过 (与本改动无关的计时用例); `npm run typecheck`, `npm run build` 通过.
+
 ## [1.8.10] - 2026-12-19
 
 ### Fixed

@@ -85,7 +85,13 @@ async function probeStatus(accountId: string): Promise<HarkAuthStatus> {
       // open the account or a status watcher has been established.
       ensureHarkAutoProxy(accountId, true)
     }
-    return { accountId, signedIn: false, hasProxy, ...(probe.error ? { error: probe.error } : {}) }
+    return {
+      accountId,
+      signedIn: false,
+      hasProxy,
+      ...(probe.unavailable ? { unavailable: true } : {}),
+      ...(probe.error ? { error: probe.error } : {})
+    }
   }
   return {
     accountId,
