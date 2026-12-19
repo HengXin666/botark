@@ -2,6 +2,14 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.8.9] - 2026-12-19
+
+### Fixed
+- **网关读上游失败时随机换代理池出口并重试**: 以前网关读 Hark 的会话消息 (`/sync/poll` 失败被静默吞掉, 返回空), 历史, 额度 (`/billing/summary`), 项目列表时出口坏了只报错, 不喂出口自愈看门狗, 看门狗也只管有人在看的账号; 换出口时按池顺序取第一个, 刚失败的旧出口还会被挑回来. 现在这些读取遇到出口类失败 (网络错, 超时, 403/407/408/429/5xx) 60 秒内第 2 次就从代理池里随机挑一个能到 app.hark.com 的节点换上 (同账号串行, 限频照旧), 旧出口与被 Cloudflare 拦的节点冷却 10 分钟, 断开复用连接后这次读取重试一次; 不需要 live watcher, 永不退回直连, 不共用别的账号的独占 IP. (#53, #54)
+
+### Validation
+- `npx vitest run src/main/hark src/main/proxy src/main/web src/shared/proxyPool.test.ts` 32 个文件 212 个用例通过 (新增 `harkEgressRetry.test.ts`), `npx tsc --noEmit -p tsconfig.node.json` 通过.
+
 ## [1.8.8] - 2026-12-19
 
 ### Fixed
