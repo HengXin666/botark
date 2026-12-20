@@ -2,6 +2,15 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.11.1] - 2026-12-20
+
+### Fixed
+- **mmee 组的 Muse 账号加载不出会话/定时任务/连接器**: 账号绑定的出口代理大部分已死, 活着的被 muse.ai 以 `503 lease_rejected` 拒租, `lease-vm` 失败后 native 回落页面 hook 仍走同一个出口, 导致 sessions/goals/memory/tasks/connectors 全 `needs gateway`. 现在 `lease_rejected`、超时、隧道失败和 WSS 403 记为 egress 错误, gateway 每次 connect 最多换 3 次出口, 从池里每批 6 个候选带该账号 cookie 试 lease 选 muse 接受的出口; 只换已配代理的账号, 不回落直连, 同账号单飞、全局最多 2 并发. (#72, #73)
+
+### Validation
+- 先红后绿: `ff1a133` 只有测试 (5 个失败); 修复后 `TZ=UTC npx vitest run` 113 个文件 775 个用例通过, `npm run typecheck`、`npm run build`、`npm run build:web` 通过.
+- 隔离 Electron (独立 userData, cookie 与代理配置只读副本, 用完已删) 跑真实 `MuseNativeRegistry`: 改前 `lease-vm 503`; 改后 3 个 mmee 账号 (1 个被拒出口, 2 个死出口) 都换到可用出口, Noise 握手成功, `sessions.list` 返回 ok.
+
 ## [1.11.0] - 2026-12-20
 
 ### Added
