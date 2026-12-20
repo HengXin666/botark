@@ -17,7 +17,7 @@ const NOISE_URL = 'wss://hatch.metaaivm.com/v1/noise'
 const APP_ID = 'hatch-web'
 const HANDSHAKE_TIMEOUT_MS = 10_000
 /** Exit swaps tried per connect when muse.ai refuses or cannot be reached through the account's proxy. */
-const MAX_EGRESS_SWAPS = 6
+const MAX_EGRESS_SWAPS = 3
 const HEARTBEAT_INTERVAL_MS = 30_000
 const HEARTBEAT_TIMEOUT_MS = 10_000
 const UA =

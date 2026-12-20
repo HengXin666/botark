@@ -51,8 +51,8 @@ describe('Muse gateway egress recovery', () => {
     const error = await gateway.connect().catch((e: unknown) => e)
     expect(error).toBeInstanceOf(MuseGatewayError)
     expect((error as MuseGatewayError).code).toBe('egress')
-    expect(recoverEgress).toHaveBeenCalledTimes(6)
-    expect(exit.leases()).toBe(7)
+    expect(recoverEgress).toHaveBeenCalledTimes(3)
+    expect(exit.leases()).toBe(4)
   })
 
   it('stops at once when no other exit is available', async () => {
