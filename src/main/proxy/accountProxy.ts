@@ -628,16 +628,20 @@ export async function closePartitionConnections(accountId: string): Promise<void
   await ses.closeAllConnections?.()
 }
 
+/** Site-specific check of one exit: `refused` exits are cooled down, `dead` ones leave the pool. */
+export type ExitCheck = (cfg: MuseProxyConfig) => Promise<'ok' | 'refused' | 'dead'>
+
 export async function assignOneUnusedProxy(
   accountId: string,
   platformId?: string,
-  reclaimAccountIds: readonly string[] = []
+  reclaimAccountIds: readonly string[] = [],
+  checkExit?: ExitCheck
 ): Promise<AssignNextProxyResult> {
   return withProxyStoreLock(async () => {
     const pool = readPoolStore()
     const harkOnly = platformId === 'hark'
-    // A Hark swap means the current exit failed Hark: don't come back to it soon.
-    if (harkOnly) for (const slot of pool) if (slot.assignedAccountId === accountId) coolDownSlot(slot)
+    // A Hark or Muse swap means the current exit failed that site: don't come back to it soon.
+    if (harkOnly || platformId === 'muse') for (const slot of pool) if (slot.assignedAccountId === accountId) coolDownSlot(slot)
     // Free slots are always preferred, picked at random (not always the first)
     // and skipping exits still cooling down. The slot currently held by this
     // account is released (not re-picked) so a broken proxy is swapped.
@@ -661,13 +665,18 @@ export async function assignOneUnusedProxy(
       const liveIds = new Set<string>()
       let blocked = 0
       let probed = 0
-      const batchSize = 32
+      // A site check signs in through each exit; keep that fan-out small.
+      const batchSize = checkExit ? 6 : 32
       for (let i = 0; i < budget; i += batchSize) {
         const slice = slots.slice(i, Math.min(i + batchSize, budget))
         const results = await Promise.all(slice.map(async (slot) => {
           const cfg = await decryptPoolItem(slot)
           if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port || isBlockedProxyHost(cfg.host)) {
             return { id: slot.id, ok: false, reachable: false, blocked: false }
+          }
+          if (checkExit) {
+            const verdict = await checkExit(cfg)
+            return { id: slot.id, ok: verdict === 'ok', reachable: verdict !== 'dead', blocked: verdict === 'refused' }
           }
           if (harkOnly) {
             const probe = await probeHarkProxyNode(cfg, 12_000)

@@ -16,6 +16,8 @@ import { NoiseTransport, type InboundFrame, type ServiceName } from './transport
 const NOISE_URL = 'wss://hatch.metaaivm.com/v1/noise'
 const APP_ID = 'hatch-web'
 const HANDSHAKE_TIMEOUT_MS = 10_000
+/** Exit swaps tried per connect when muse.ai refuses or cannot be reached through the account's proxy. */
+const MAX_EGRESS_SWAPS = 3
 const HEARTBEAT_INTERVAL_MS = 30_000
 const HEARTBEAT_TIMEOUT_MS = 10_000
 const UA =
@@ -33,6 +35,7 @@ export class MuseGatewayError extends Error {
       | 'closed'
       | 'timeout'
       | 'http'
+      | 'egress'
       | 'reset'
       | 'unknown_method',
     readonly status?: number
@@ -169,6 +172,8 @@ export interface MuseNativeGatewayOptions {
   agent?: import('node:https').Agent
   /** Refresh agent before each connect (e.g. after proxy settings change). */
   resolveAgent?: () => Promise<import('node:https').Agent | undefined>
+  /** Swap the account to another egress exit; resolves true when the next attempt uses a new exit. */
+  recoverEgress?: (reason: string) => Promise<boolean>
   log?: (msg: string, extra?: Record<string, unknown>) => void
 }
 
@@ -221,7 +226,20 @@ export class MuseNativeGateway extends EventEmitter {
     return this.connecting
   }
 
+  /** One connect per egress exit: muse.ai refuses some exits, so move to another and retry. */
   private async doConnect(): Promise<void> {
+    for (let swaps = 0; ; swaps++) {
+      try {
+        return await this.connectOnce()
+      } catch (e) {
+        const egress = e instanceof MuseGatewayError && e.code === 'egress'
+        if (!egress || swaps >= MAX_EGRESS_SWAPS || !(await this.opts.recoverEgress?.(e.message))) throw e
+        this.forceRefresh = true
+      }
+    }
+  }
+
+  private async connectOnce(): Promise<void> {
     this.setPhase('credentials')
     let creds: GatewayCreds
     try {
@@ -231,7 +249,8 @@ export class MuseNativeGateway extends EventEmitter {
       const msg = e instanceof Error ? e.message : String(e)
       this.setPhase('error', msg)
       if (e instanceof MuseControlPlaneError && e.code === 'signed_out') throw new MuseGatewayError(msg, 'signed_out', e.status)
-      throw new MuseGatewayError(msg, 'http', e instanceof MuseControlPlaneError ? e.status : undefined)
+      const code = e instanceof MuseControlPlaneError && e.code === 'egress' ? 'egress' : 'http'
+      throw new MuseGatewayError(msg, code, e instanceof MuseControlPlaneError ? e.status : undefined)
     }
 
     const parts = [
@@ -263,7 +282,9 @@ export class MuseNativeGateway extends EventEmitter {
           clearTimeout(t)
           const status = res.statusCode ?? 0
           if (status === 401 || status === 403) this.forceRefresh = true
-          reject(new MuseGatewayError(`websocket rejected: HTTP ${status}`, status === 401 || status === 403 ? 'signed_out' : 'handshake_failed', status))
+          // The token was minted a moment ago, so a 403 here refuses this exit, not the account.
+          const code = status === 403 ? 'egress' : status === 401 ? 'signed_out' : 'handshake_failed'
+          reject(new MuseGatewayError(`websocket rejected: HTTP ${status}`, code, status))
         })
         ws.once('error', (err) => {
           clearTimeout(t)
