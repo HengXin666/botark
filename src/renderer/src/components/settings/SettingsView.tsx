@@ -33,6 +33,7 @@ import { PaneHeader } from '@/components/layout/PaneHeader'
 import { MuseBatchImport } from '@/components/add-bot/MuseBatchImport'
 import { HarkPoolImport } from '@/components/settings/HarkPoolImport'
 import { RemoteMirror } from '@/components/settings/RemoteMirror'
+import { GroupReorderList } from '@/components/sidebar/GroupReorder'
 import { FleetExpansion } from '@/components/settings/FleetExpansion'
 import { hotReloadAccounts } from '@/lib/accountHotReload'
 import { BotAvatar } from '@/components/ui/Avatar'
@@ -2557,13 +2558,16 @@ export function SettingsView() {
                       </Button>
                     </form>
                   </div>
-                  <ul className="divide-y divide-line">
-                    {groups.map((g) => {
+                  <GroupReorderList
+                    className="divide-y divide-line"
+                    rowClassName="flex items-center justify-between px-4 py-2.5 text-[13px]"
+                    renderRow={(g, controls) => {
                       const count = bots.filter((b) => b.groupId === g.id).length
                       const isEditing = editingGroupId === g.id
                       return (
-                        <li key={g.id} className="flex items-center justify-between px-4 py-2.5 text-[13px]">
+                        <>
                           <div className="flex items-center gap-2">
+                            {controls}
                             {isEditing ? (
                               <input
                                 autoFocus
@@ -2610,10 +2614,10 @@ export function SettingsView() {
                               </Button>
                             )}
                           </div>
-                        </li>
+                        </>
                       )
-                    })}
-                  </ul>
+                    }}
+                  />
                 </div>
 
                 {/* Live OS Keychain & Security Vault Audit */}
