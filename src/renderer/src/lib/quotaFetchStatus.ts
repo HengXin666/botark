@@ -65,18 +65,21 @@ function agoText(ms: number): string {
   return Math.floor(hours / 24) + " 天前";
 }
 
+// toLocaleString builds a new formatter per call, which dominates sidebar row renders
+const CAPTURED_AT_FORMAT = new Intl.DateTimeFormat("zh-CN", {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 /** Whether the shown value is last-known (a newer read failed) and the lines that say how old it is. */
 export function quotaFreshness(
   capturedAt: number,
   status: QuotaFetchStatus | undefined,
   now = Date.now(),
 ): { stale: boolean; lines: string[] } {
-  const time = new Date(capturedAt).toLocaleString("zh-CN", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const time = CAPTURED_AT_FORMAT.format(new Date(capturedAt));
   const lines = ["数据时间 " + time + " (" + agoText(now - capturedAt) + ")"];
   const stale = Boolean(status && !status.ok && status.at > capturedAt);
   if (stale && status) {

@@ -71,6 +71,8 @@ function activityPhrase(activity: BotActivity | undefined): string {
   return ''
 }
 
+const SHORT_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+
 function formatShortTime(ts?: number): string {
   if (!ts) return ''
   const diff = Date.now() - ts
@@ -81,7 +83,7 @@ function formatShortTime(ts?: number): string {
   if (h < 24) return `${h}h`
   const d = Math.floor(h / 24)
   if (d < 7) return `${d}d`
-  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return SHORT_DATE_FORMAT.format(new Date(ts))
 }
 
 /** One line under the name: live activity, else latest message. */

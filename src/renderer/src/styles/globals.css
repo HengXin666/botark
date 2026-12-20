@@ -335,6 +335,13 @@
   app-region: no-drag;
 }
 
+/* Endless spinners and pulses keep the compositor drawing 60 frames a second behind other apps;
+   finite entrance animations are left alone so content never freezes half-shown */
+:root[data-window-inactive]
+  :is(.animate-spin, .animate-pulse, .animate-ping, .animate-bounce, .animate-typing, .shimmer-text) {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

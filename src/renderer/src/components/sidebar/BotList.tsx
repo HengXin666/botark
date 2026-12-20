@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useCallback, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, FolderPlus, MoreHorizontal, Pencil, Settings2, Trash2 } from 'lucide-react'
 import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
@@ -135,15 +135,19 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
 
   // Selecting a row is also a read of that bot's pending Hark work: clear the
   // pinned "已完成 · 待我处理" entries even when the user bypasses the strip.
-  const handleSelectBot = (botId: string): void => {
-    const bot = bots.find((item) => item.id === botId)
-    if (bot?.platformId === 'hark') {
-      for (const item of collectPendingProjects([bot])) {
-        markProjectOpened(bot.id, item.projectId)
+  // Stable so memoized rows skip re-rendering when another bot or account changes
+  const handleSelectBot = useCallback(
+    (botId: string): void => {
+      const bot = useBotStore.getState().bots.find((item) => item.id === botId)
+      if (bot?.platformId === 'hark') {
+        for (const item of collectPendingProjects([bot])) {
+          markProjectOpened(bot.id, item.projectId)
+        }
       }
-    }
-    selectBot(botId)
-  }
+      selectBot(botId)
+    },
+    [selectBot]
+  )
 
   // Always-on Grok-like section chrome — include empty sections so New section is visible.
   const sections = groups.map((group) => ({
