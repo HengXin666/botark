@@ -23,19 +23,22 @@ const KIND_LABEL: Record<SyncItem['kind'], string> = {
   'bot-group': '所在分组'
 }
 
-function groupName(plan: SyncPlan, id: string): string {
-  return plan.local.get('group:' + id) ?? plan.remote.get('group:' + id) ?? id
+/** A group as that side names it, falling back to the other side's name. */
+function groupName(plan: SyncPlan, id: string, side: 'local' | 'remote'): string {
+  const [first, second] = side === 'local' ? [plan.local, plan.remote] : [plan.remote, plan.local]
+  return first.get('group:' + id) ?? second.get('group:' + id) ?? id
 }
 
-function shown(plan: SyncPlan, item: SyncItem, value: string | null): string {
+function shown(plan: SyncPlan, item: SyncItem, side: 'local' | 'remote'): string {
+  const value = item[side]
   if (value === null) return item.kind === 'group' ? '没有这个分组' : '—'
-  if (item.kind === 'bot-group') return groupName(plan, value)
-  if (item.kind === 'group-order') return value.split('\n').map((id) => groupName(plan, id)).join(' › ')
+  if (item.kind === 'bot-group') return groupName(plan, value, side)
+  if (item.kind === 'group-order') return value.split('\n').map((id) => groupName(plan, id, side)).join(' › ')
   return value
 }
 
 function subjectOf(plan: SyncPlan, item: SyncItem): string {
-  if (item.kind === 'group') return groupName(plan, item.subject)
+  if (item.kind === 'group') return groupName(plan, item.subject, 'local')
   if (item.kind === 'group-order') return '侧栏分组'
   const name = plan.local.get('bot-name:' + item.subject) ?? item.subject
   return name === item.subject ? name : `${name} · ${item.subject}`
@@ -105,9 +108,9 @@ export function SyncDiffDialog({ plan, busy, onCancel, onConfirm }: SyncDiffDial
                     </div>
                     <div className="mt-1 grid grid-cols-[3.2em_1fr] gap-x-2 text-[11.5px] leading-5">
                       <span className="text-ink-muted">本地</span>
-                      <span className="truncate text-ink-secondary">{shown(plan, item, item.local)}</span>
+                      <span className="truncate text-ink-secondary">{shown(plan, item, 'local')}</span>
                       <span className="text-ink-muted">VPS</span>
-                      <span className="truncate text-ink-secondary">{shown(plan, item, item.remote)}</span>
+                      <span className="truncate text-ink-secondary">{shown(plan, item, 'remote')}</span>
                     </div>
                   </div>
                   <SegmentedControl

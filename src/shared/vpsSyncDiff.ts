@@ -116,6 +116,16 @@ export function baseFromView(view: SyncView): SyncBase {
   return Object.fromEntries(flat)
 }
 
+/** Order is compared over the groups the base knew, so a group added since then is not a reorder. */
+function orderSide(local: Value, remote: Value, base: string): SyncSide {
+  const ids = new Set(base.split('\n'))
+  const l = orderWithin(local, ids)
+  const r = orderWithin(remote, ids)
+  if (l === base && r !== base) return 'remote'
+  if (r === base && l !== base) return 'local'
+  return l === base ? 'local' : 'both'
+}
+
 function kindOf(key: string): { kind: SyncKind; subject: string } {
   if (key === ORDER_KEY) return { kind: 'group-order', subject: '' }
   const at = key.indexOf(':')
@@ -156,7 +166,10 @@ export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | 
     const rv = r.get(key) ?? null
     if (lv === rv || isPlumbing(key, lv, rv)) continue
     const known = b ? (key in b ? b[key]! : null) : undefined
-    const side = sideOf(lv, rv, known === UNKNOWN ? undefined : known)
+    const side =
+      key === ORDER_KEY && typeof known === 'string' && known !== UNKNOWN
+        ? orderSide(lv, rv, known)
+        : sideOf(lv, rv, known === UNKNOWN ? undefined : known)
     items.push({ key, ...kindOf(key), local: lv, remote: rv, side, choice: side === 'both' ? 'skip' : side })
   }
   return {

@@ -24,6 +24,7 @@ import { loadQuotaSamples, subscribeQuotaSamples } from '@/lib/quotaUsageHistory
 const SETTINGS_KEY = 'botark-remote-mirror-v1'
 const META_SIGNATURE_KEY = 'botark-remote-meta-signature-v1'
 const SYNC_BASE_KEY = 'botark-vps-sync-base-v1'
+const SYNC_PENDING_KEY = 'botark-vps-sync-pending-v1'
 
 export interface RemoteMirrorSettings {
   url: string
@@ -248,17 +249,21 @@ export async function autoSyncToVps(): Promise<HarkMetadataResult> {
   return applyVpsSync(plan, autoChoices(plan.items))
 }
 
-let pending: SyncItem[] = []
 const pendingListeners = new Set<(items: SyncItem[]) => void>()
 
 function setPendingItems(items: SyncItem[]): void {
-  pending = items
+  localStorage.setItem(SYNC_PENDING_KEY, JSON.stringify(items))
   for (const listener of pendingListeners) listener(items)
 }
 
-/** Items the last sync left undecided: VPS-side changes and conflicts. */
+/** Items the last sync left undecided: VPS-side changes and conflicts. Kept across restarts. */
 export function vpsSyncPending(): SyncItem[] {
-  return pending
+  try {
+    const items = JSON.parse(localStorage.getItem(SYNC_PENDING_KEY) ?? '[]') as unknown
+    return Array.isArray(items) ? (items as SyncItem[]) : []
+  } catch {
+    return []
+  }
 }
 
 export function subscribeVpsSyncPending(listener: (items: SyncItem[]) => void): () => void {

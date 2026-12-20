@@ -75,6 +75,14 @@ describe('planSync', () => {
     expect(resolveSync(plan, plan.items).push.groups.map((g) => g.id)).toEqual(['g3', 'g2', 'g1'])
   })
 
+  it('a group added on one side is not taken for a reorder', () => {
+    const added = edit(base, (d) => d.groups.push({ id: 'g5', name: 'New' }))
+    const vps = edit(added, (d) => d.groups.reverse())
+    const plan = planSync(added, vps, baseFromView(base))
+    const order = plan.items.find((item) => item.kind === 'group-order')!
+    expect(order.side).toBe('remote')
+  })
+
   it('a VPS-only group can be pulled or deleted on the VPS; staging groups are left to pruning', () => {
     const vps = edit(base, (d) => {
       d.groups.push({ id: 'v9', name: 'VPS 手建' }, { id: 's1', name: 'Hark 远程同步' })
