@@ -2,6 +2,16 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.11.0] - 2026-12-20
+
+### Added
+- **侧栏分组可以调整顺序, 并同步到 VPS**: 设置页「侧边栏分组管理」和侧栏「管理分组」对话框新增拖动排序 (原生 HTML5 拖拽, 手柄拖动, 落点指示线) 与上移/下移按钮. 顺序就是 `groups` 数组下标, 沿用已有持久化, 不加字段也不迁移; 调整顺序会触发自动推送, VPS 收补丁时按桌面顺序排列补丁里的分组, VPS 独有分组留在原位. (#67, #68)
+- **同步到 VPS 先比对、逐项确认, 也能把 VPS 的改动拉回本地**: 以前「同步分组与名称」和自动推送按本地覆盖 VPS 上新建的分组和移动. 现在按 本地 / VPS / 上次同步基线 三方比对分组存在与名称、分组顺序、Bot 名和所在分组; 有不同时弹窗逐项选 用本地 / 用 VPS / 跳过 (只一边改的默认取改的一方, 冲突默认跳过). 用 VPS 的写回本地, 用本地的推 VPS, 删 VPS 组走新字段 `deleteGroupIds` (空了才删). 自动推送与一键同步只推仅本地的改动, 其余记为待确认并在设置页提示. 基线按 VPS 地址存在 `botark-vps-sync-base-v1`. (#69, #70)
+
+### Validation
+- `TZ=UTC npx vitest run` 111 个文件 766 个用例通过; `npm run typecheck`, `npm run build`, `npm run build:web` 通过.
+- xvfb 隔离: 分组拖动/上移/下移/刷新后保留 (Web 与桌面 Electron 独立 `BOTARK_DATA_DIR`); 两个独立进程 (web 当 VPS + 桌面端) 实测三方比对、逐项确认与待确认. 用户运行中的 BotArk 没有动.
+
 ## [1.10.0] - 2026-12-20
 
 ### Added
