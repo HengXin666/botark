@@ -64,3 +64,19 @@ describe('applying a desktop patch on the VPS web UI', () => {
     expect(loadQuotaFetchStatus()['acc_hark_hk052n7xhb']).toEqual({ at: capturedAt, ok: true })
   })
 })
+
+describe('section order from a desktop patch', () => {
+  it('takes the desktop order and keeps sections only the web UI has in their slot', () => {
+    useBotStore.setState({
+      groups: [
+        { id: 'a', name: 'A' },
+        { id: 'web-only', name: 'Web only' },
+        { id: 'b', name: 'B' }
+      ],
+      bots: [],
+      accounts: {}
+    })
+    applyWorkspaceMetadata({ groups: [{ id: 'b', name: 'B' }, { id: 'a', name: 'A' }], bots: [] })
+    expect(useBotStore.getState().groups.map((group) => group.id)).toEqual(['b', 'web-only', 'a'])
+  })
+})
