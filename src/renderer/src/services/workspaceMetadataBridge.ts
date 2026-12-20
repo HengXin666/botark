@@ -1,5 +1,8 @@
-import { syncedGroupsToPrune, type WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
+import { mirroredQuotaSamples, syncedGroupsToPrune, type WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
+import type { QuotaSample } from '@shared/quotaUsage'
 import { getBridge } from '@/lib/bridge'
+import { recordQuotaSamples } from '@/lib/quotaUsageHistory'
+import { loadQuotaFetchStatus, recordQuotaFetchStatus, type QuotaFetchStatus } from '@/lib/quotaFetchStatus'
 import { useBotStore } from '@/store/botStore'
 import { withoutRecording } from './accountOpsRecorder'
 import { reconcileWithAccountLog } from './accountOpsApplier'
@@ -88,6 +91,7 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
   const nextGroups = groups.filter((group) => !prune.has(group.id))
 
   useBotStore.setState({ groups: nextGroups, bots, collapsedGroups })
+  recordMirroredQuota(mirroredQuotaSamples(payload.quotas, accountsByHandle(state.accounts)))
   return {
     groupsCreated,
     groupsRenamed,
@@ -95,6 +99,30 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
     botsUpdated,
     botsUnmatched: state.bots.length - botsMatched
   }
+}
+
+function accountsByHandle(accounts: Record<string, unknown>): Map<string, { id: string; name: string }> {
+  const out = new Map<string, { id: string; name: string }>()
+  for (const [id, account] of Object.entries(accounts)) {
+    const handle = handleOf(account)
+    if (!handle || out.has(handle)) continue
+    const row = account as Record<string, unknown>
+    out.set(handle, { id, name: text(row['displayName']) || text(row['handle']) || id })
+  }
+  return out
+}
+
+/** Store pushed readings as this instance's own and mark the accounts read at that time. */
+function recordMirroredQuota(samples: QuotaSample[]): void {
+  if (samples.length === 0) return
+  recordQuotaSamples(samples)
+  const known = loadQuotaFetchStatus()
+  const updates: Record<string, QuotaFetchStatus> = {}
+  for (const sample of samples) {
+    const at = Math.max(updates[sample.accountId]?.at ?? 0, sample.capturedAt)
+    if (at > (known[sample.accountId]?.at ?? 0)) updates[sample.accountId] = { at, ok: true }
+  }
+  if (Object.keys(updates).length > 0) recordQuotaFetchStatus(updates)
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   recordQuotaFetchStatus,
 } from "./quotaFetchStatus";
 import { collectAndRecordQuotaUsage } from "./quotaUsageCollector";
+import { MIRRORED_QUOTA_FRESH_MS } from "@shared/workspaceMetadata";
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/bridge", () => ({ getBridge: () => ({ hark: { rpc } }) }));
@@ -128,5 +129,48 @@ describe("quota collection", () => {
     });
     await collectAndRecordQuotaUsage(now, 4 * 60_000);
     expect(order).toEqual(["never", "old"]);
+  });
+});
+
+describe("quota pushed from the desktop", () => {
+  function mirrored(accountId: string, capturedAt: number) {
+    recordQuotaSamples(
+      [
+        {
+          accountId,
+          platformId: "hark",
+          accountName: accountId,
+          capturedAt,
+          metricKey: "hark-daily",
+          metricLabel: "今日额度",
+          unit: "tokens",
+          used: 1,
+          limit: 1000,
+          source: "mirror",
+        },
+      ],
+    );
+  }
+
+  it("skips a fresh mirrored reading in the periodic sweep and reads it once it ages out", async () => {
+    seed(["fresh", "aged"]);
+    const now = Date.now();
+    mirrored("fresh", now - MIRRORED_QUOTA_FRESH_MS + 60_000);
+    mirrored("aged", now - MIRRORED_QUOTA_FRESH_MS - 60_000);
+    const read: string[] = [];
+    rpc.mockImplementation(async ({ accountId }: { accountId: string }) => {
+      read.push(accountId);
+      return { ok: true, status: 200, data: summary(1) };
+    });
+    await collectAndRecordQuotaUsage(now, 4 * 60_000);
+    expect(read).toEqual(["aged"]);
+  });
+
+  it("still reads a mirrored account on a manual refresh", async () => {
+    seed(["fresh"]);
+    mirrored("fresh", Date.now() - 1000);
+    rpc.mockResolvedValue({ ok: true, status: 200, data: summary(1) });
+    const report = await collectAndRecordQuotaUsage();
+    expect(report.attempted).toBe(1);
   });
 });

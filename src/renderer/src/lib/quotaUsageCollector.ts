@@ -5,6 +5,7 @@ import { loadQuotaSamples, recordQuotaSamples } from '@/lib/quotaUsageHistory'
 import { loadQuotaFetchStatus, recordQuotaFetchStatus, type QuotaFetchStatus } from '@/lib/quotaFetchStatus'
 import { samplesFromDotRateLimits, samplesFromHarkSummary, samplesFromMuseSnapshot } from '@/lib/quotaUsageSources'
 import { useBotStore } from '@/store/botStore'
+import { MIRRORED_QUOTA_FRESH_MS } from '@shared/workspaceMetadata'
 
 export interface QuotaCollectReport {
   samples: QuotaSample[]
@@ -75,15 +76,24 @@ export async function collectQuotaUsage(now = Date.now(), options: CollectOption
     (account) => account.status === 'online' || account.status === 'busy' || account.status === 'attention'
   )
   const lastRead = new Map<string, number>()
+  const mirroredAt = new Map<string, number>()
   for (const sample of loadQuotaSamples()) {
     lastRead.set(sample.accountId, Math.max(lastRead.get(sample.accountId) ?? 0, sample.capturedAt))
+    if (sample.source === 'mirror') {
+      mirroredAt.set(sample.accountId, Math.max(mirroredAt.get(sample.accountId) ?? 0, sample.capturedAt))
+    }
   }
   for (const [accountId, status] of Object.entries(loadQuotaFetchStatus())) {
     lastRead.set(accountId, Math.max(lastRead.get(accountId) ?? 0, status.at))
   }
   const skipWithin = options.skipReadWithin ?? 0
+  // A periodic sweep trusts a reading the desktop pushed until it ages out;
+  // a manual refresh (skipWithin 0) always asks the provider.
+  const due = (account: { id: string }): boolean =>
+    now - (lastRead.get(account.id) ?? 0) >= skipWithin &&
+    now - (mirroredAt.get(account.id) ?? 0) >= MIRRORED_QUOTA_FRESH_MS
   const accounts = connected
-    .filter((account) => skipWithin <= 0 || now - (lastRead.get(account.id) ?? 0) >= skipWithin)
+    .filter((account) => skipWithin <= 0 || due(account))
     .sort((left, right) => (lastRead.get(left.id) ?? 0) - (lastRead.get(right.id) ?? 0))
   const collected: QuotaSample[] = []
   let attempted = 0
