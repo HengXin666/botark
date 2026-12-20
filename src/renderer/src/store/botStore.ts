@@ -611,6 +611,9 @@ export const useBotStore = create<BotHubState>()(
     set((state) => {
       const account = state.accounts[accountId]
       if (!account) return state
+      // Status polls repeat the same values; a new map would re-render every account subscriber
+      const keys = Object.keys(patch) as Array<keyof BotAccount>
+      if (keys.every((key) => Object.is(account[key], patch[key]))) return state
       return { accounts: { ...state.accounts, [accountId]: { ...account, ...patch } } }
     })
 

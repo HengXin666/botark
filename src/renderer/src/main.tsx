@@ -43,7 +43,11 @@ async function boot(): Promise<void> {
     const { default: MobileApp } = await import('./mobile/MobileApp')
     render(<MobileApp />)
   } else {
-    const { default: App } = await import('./App')
+    const [{ default: App }, { trackWindowActivity }] = await Promise.all([
+      import('./App'),
+      import('./lib/windowActive')
+    ])
+    trackWindowActivity()
     render(<App />)
   }
 }
