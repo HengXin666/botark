@@ -2,6 +2,18 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.9.0] - 2026-12-20
+
+### Added
+- **额度分两条线显示: 日/周额度和月额度各看各的**: 以前同时有短周期额度 (Hark 每日, 或周额度) 和月额度的账号, 侧栏 Bot 行只显示剩余最少的那一档 (底部一条线 + 角标), 看不出是哪一档紧. 现在两档都有时, 行内预览下方画两行 `日/周 · 进度 · 剩 x% · 重置时间` 和 `月 · 进度 · 剩 x% · 重置日期`; 短周期重置距读取超过 36 小时记为周. 只有一种额度的账号、收起栏和置顶卡片保持原样. (#61, #62)
+
+### Fixed
+- **渲染进程空闲时约 36% CPU**: Hark 状态轮询值没变也换新 `accounts` 对象, 加上 `BotList` 的 `onSelect` 每次新建, 让侧栏约 120 行在每次轮询全部重渲; 主窗失焦/最小化时无限动画和大号 GrokBotMark 仍持续出帧. 现在 `patchAccount` 无变化不换对象, 选中回调稳定让行 memo 生效, 时间格式器复用, 主窗失焦或隐藏时暂停无限 CSS 动画与 GrokBotMark 循环. 隔离实例实测: 静止失焦 3.5%→0.2%, 账号频繁变化聚焦 70-118%→37-41%. (#59, #60)
+
+### Validation
+- `TZ=UTC npx vitest run` 106 个文件 733 个用例通过 (新增 `quotaAvailability.test.ts` 3 个, `accountStatus.test.ts`, `quotaFetchStatus.test.ts`); `npm run typecheck`, `npm run build`, `npm run build:site` 通过.
+- xvfb 隔离浏览器截图 (亮/暗) 核对 日+月、周+月、单一额度 样例, 两行无截断; 用户运行中的 BotArk 没有动.
+
 ## [1.8.13] - 2026-12-20
 
 ### Fixed
