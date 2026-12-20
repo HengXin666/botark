@@ -3,6 +3,7 @@
 import type { HarkBrowserPreview } from './harkBrowserPreview'
 import type { HarkConcurrencyEvent } from './harkConcurrency'
 import type { MuseMediaPartView, MuseRichWidgetView, MuseToolCallView } from './museIpc'
+import type { WorkspaceMetadataQuota } from './workspaceMetadata'
 
 export const HARK_CHANNELS = {
   openLogin: 'bothub:hark:open-login',
@@ -137,6 +138,7 @@ export interface HarkMirrorRequest {
   token: string
   groups: HarkMirrorGroup[]
   bots: HarkMirrorBot[]
+  quotas?: WorkspaceMetadataQuota[]
 }
 
 export interface HarkMirrorCounts {

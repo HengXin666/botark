@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { systemAwareFetch } from '../proxy/proxyTransport'
 import type { FleetPullRequest, RemoteWorkspaceSnapshot } from '@shared/fleet'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
+import type { WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
 
 export interface MirrorGroup { id: string; name: string }
 export interface MirrorBot { email: string; name: string; groupId: string }
@@ -20,6 +21,7 @@ export interface MirrorRequest {
   token?: unknown
   groups?: unknown
   bots?: unknown
+  quotas?: unknown
 }
 
 export interface MirrorResult {
@@ -63,6 +65,27 @@ function parseBots(raw: unknown): MirrorBot[] {
     const name = text((row as MirrorBot).name)
     const groupId = text((row as MirrorBot).groupId)
     if (email && name && groupId) out.push({ email, name, groupId })
+  }
+  return out
+}
+
+/** Keep well-formed readings only; the receiver re-keys them by handle. */
+function parseQuotas(raw: unknown): WorkspaceMetadataQuota[] {
+  if (!Array.isArray(raw)) return []
+  const out: WorkspaceMetadataQuota[] = []
+  for (const row of raw) {
+    const matchHandle = text((row as WorkspaceMetadataQuota)?.matchHandle).toLowerCase()
+    const readings = (row as WorkspaceMetadataQuota)?.samples
+    if (!matchHandle || !Array.isArray(readings)) continue
+    const samples = readings.filter(
+      (reading) =>
+        reading &&
+        typeof reading.metricKey === 'string' &&
+        Number.isFinite(reading.capturedAt) &&
+        Number.isFinite(reading.used) &&
+        Number.isFinite(reading.limit)
+    )
+    if (samples.length) out.push({ matchHandle, samples })
   }
   return out
 }
@@ -141,11 +164,18 @@ function remoteGroupIds(local: MirrorGroup[], remote: MirrorGroup[]): Map<string
 interface MetadataPayload {
   groups: Array<{ id: string; name: string; collapsed: boolean }>
   bots: Array<{ matchHandle: string; name: string; groupId: string }>
+  quotas: WorkspaceMetadataQuota[]
 }
 
-function metadataPayload(groups: MirrorGroup[], bots: MirrorBot[], remote: MirrorGroup[]): MetadataPayload {
+function metadataPayload(
+  groups: MirrorGroup[],
+  bots: MirrorBot[],
+  remote: MirrorGroup[],
+  quotas: WorkspaceMetadataQuota[]
+): MetadataPayload {
   const mapped = remoteGroupIds(groups, remote)
   return {
+    quotas,
     groups: groups.map((group) => ({ id: mapped.get(group.id) ?? group.id, name: group.name, collapsed: false })),
     bots: bots.map((bot) => ({
       matchHandle: bot.email,
@@ -175,7 +205,7 @@ export async function mirrorMetadata(request: MirrorRequest): Promise<HarkMetada
   if (!base || !token) throw new Error('VPS 地址或 API Key 为空')
   if (bots.length === 0) throw new Error('没有可同步的 Hark bot')
   const existing = workspaceOf(await readJson(base, token, '/api/v1/workspace'))
-  const payload = metadataPayload(groups, bots, existing.groups)
+  const payload = metadataPayload(groups, bots, existing.groups, parseQuotas(request.quotas))
   const counts = await postMetadata(base, token, payload)
   return { groups: payload.groups.length, bots: payload.bots.length, counts }
 }
@@ -250,7 +280,7 @@ export async function mirrorWorkspace(request: MirrorRequest): Promise<MirrorRes
     else failed += 1
   }
 
-  const payload = metadataPayload(groups, bots, existing.groups)
+  const payload = metadataPayload(groups, bots, existing.groups, parseQuotas(request.quotas))
   const counts = await postMetadata(base, token, payload)
   return {
     accounts: bots.length,

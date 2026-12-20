@@ -92,6 +92,47 @@ export function retiredGroupIds(previous: unknown, next: unknown): string[] {
   return [...ids]
 }
 
+/** The newest fresh reading per account and metric, keyed by the account's handle. */
+export function quotasToMirror(
+  samples: readonly QuotaSample[],
+  handleByAccount: ReadonlyMap<string, string>,
+  now: number
+): WorkspaceMetadataQuota[] {
+  const latest = new Map<string, QuotaSample>()
+  for (const sample of samples) {
+    if (sample.source === 'mirror' || now - sample.capturedAt > MIRRORED_QUOTA_FRESH_MS) continue
+    if (!handleByAccount.has(sample.accountId)) continue
+    const key = sample.accountId + '\u0000' + sample.metricKey
+    const previous = latest.get(key)
+    if (!previous || sample.capturedAt > previous.capturedAt) latest.set(key, sample)
+  }
+  const byHandle = new Map<string, MirroredQuotaReading[]>()
+  for (const { accountId, accountName: _name, source: _source, ...reading } of latest.values()) {
+    const handle = handleByAccount.get(accountId)!
+    byHandle.set(handle, [...(byHandle.get(handle) ?? []), reading])
+  }
+  return [...byHandle].map(([matchHandle, readings]) => ({ matchHandle, samples: readings }))
+}
+
+/** Turn pushed readings into this instance's samples, for accounts it holds under the same handle. */
+export function mirroredQuotaSamples(
+  quotas: unknown,
+  accountByHandle: ReadonlyMap<string, { id: string; name: string }>
+): QuotaSample[] {
+  if (!Array.isArray(quotas)) return []
+  const out: QuotaSample[] = []
+  for (const row of quotas as Array<Partial<WorkspaceMetadataQuota>>) {
+    const handle = typeof row?.matchHandle === 'string' ? row.matchHandle.trim().toLowerCase() : ''
+    const account = accountByHandle.get(handle)
+    if (!account || !Array.isArray(row.samples)) continue
+    for (const reading of row.samples) {
+      if (!reading || typeof reading !== 'object') continue
+      out.push({ ...reading, accountId: account.id, accountName: account.name, source: 'mirror' })
+    }
+  }
+  return out
+}
+
 export interface WorkspaceMetadataBridge {
   onApply: (listener: (payload: WorkspaceMetadataPayload) => void) => () => void
 }

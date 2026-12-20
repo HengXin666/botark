@@ -1,5 +1,6 @@
-/** Push group names, bot names and assignments to the VPS shortly after they change locally. */
+/** Push group names, bot names, assignments and quota readings to the VPS shortly after they change locally. */
 import { useBotStore } from '@/store/botStore'
+import { subscribeQuotaSamples } from '@/lib/quotaUsageHistory'
 import {
   lastPushedSignature,
   metadataSignature,
@@ -72,6 +73,13 @@ export function startMetadataAutoSync(): () => void {
     pushed: lastPushedSignature,
     ready: metadataSyncReady,
     push: syncMetadataToVps,
-    subscribe: (listener) => useBotStore.subscribe(listener)
+    subscribe: (listener) => {
+      const stopStore = useBotStore.subscribe(listener)
+      const stopQuota = subscribeQuotaSamples(listener)
+      return () => {
+        stopStore()
+        stopQuota()
+      }
+    }
   })
 }
