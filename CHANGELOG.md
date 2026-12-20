@@ -2,6 +2,18 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [1.10.0] - 2026-12-20
+
+### Added
+- **同步到 VPS 带上额度, VPS 不再每 5 分钟自己请求全部账号额度**: 元数据补丁新增 `quotas`, 桌面端按账号邮箱发 15 分钟内 (`MIRRORED_QUOTA_FRESH_MS`) 的最新额度, 额度样本变化也触发自动推送. VPS 把镜像额度记在自己同邮箱的账号下 (`source: 'mirror'`); 定时采集遇到新鲜镜像额度就跳过, 超龄 (桌面离线) 才自己请求; 手动刷新照旧实时读取. (#64, #65)
+
+### Fixed
+- **同步后 VPS 侧栏留下本地没有的空分组**: VPS 导入账号时先把 bot 放进暂存组 ("Hark 远程同步" "同步" "muse"), 补丁再把 bot 移走, 留下空组; 本地删掉的分组也不会传过去. 现在补丁应用后删除 空 + 本次全量分组列表里没有 + (暂存组名 或 服务端记录的 `retiredGroupIds`) 的分组; VPS 上手建的分组保留. 升级前就被删、且早于上一次推送的本地分组无法证明来自同步, 保留不删. (#64, #65)
+
+### Validation
+- `TZ=UTC npx vitest run` 108 个文件 746 个用例通过; `npm run typecheck`, `npm run build`, `npm run build:web` 通过.
+- 隔离数据目录 + xvfb 两个 web 进程 (新分支 / 旧 main) 对照: 旧版推送后留下空 "Hark 远程同步" 和已删 "Old", 新版只剩本地分组, 行下额度条来自镜像额度. 用户运行中的 BotArk 没有动.
+
 ## [1.9.0] - 2026-12-20
 
 ### Added
