@@ -109,17 +109,53 @@ export function quotaRefreshHint(quota: AccountQuotaAvailability, now = Date.now
   return Math.round(hours * 10) / 10 + ' 小时后刷新'
 }
 
-/** Very short form for the row corner, e.g. 5.2h or 12-28. */
-export function quotaRefreshShort(quota: AccountQuotaAvailability, now = Date.now()): string {
-  const end = quota.binding.periodEnd
+function resetShort(sample: QuotaSample, remainingPct: number, now: number): string {
+  const end = sample.periodEnd
   if (!end) return ''
-  if (quota.binding.metricKey === QUOTA_POOL_METRIC_KEY) {
-    if (quota.remainingPct < 5) return '已用完'
+  if (sample.metricKey === QUOTA_POOL_METRIC_KEY) {
+    if (remainingPct < 5) return '已用完'
     const date = new Date(end)
     return date.getMonth() + 1 + '-' + date.getDate()
   }
   const hours = hoursUntil(end, now)
   if (hours <= 0) return '即将'
   if (hours < 1) return Math.max(1, Math.round(hours * 60)) + 'm'
+  if (hours >= 24) return Math.round((hours / 24) * 10) / 10 + 'd'
   return Math.round(hours * 10) / 10 + 'h'
+}
+
+/** Very short form for the row corner, e.g. 5.2h or 12-28. */
+export function quotaRefreshShort(quota: AccountQuotaAvailability, now = Date.now()): string {
+  return resetShort(quota.binding, quota.remainingPct, now)
+}
+
+export type QuotaWindowKind = 'day' | 'week' | 'month'
+
+export const QUOTA_WINDOW_LABEL: Record<QuotaWindowKind, string> = { day: '日', week: '周', month: '月' }
+
+/** One meter of an account drawn as its own line: which window, how much is left, when it resets. */
+export interface QuotaWindowLine {
+  kind: QuotaWindowKind
+  sample: QuotaSample
+  remainingPct: number
+  band: QuotaAvailabilityBand
+  reset: string
+}
+
+const WEEK_WINDOW_MIN_MS = 36 * 3_600_000
+
+/** The short meter is weekly when its reset is more than 36 hours after the read, else daily. */
+export function shortWindowKind(sample: Pick<QuotaSample, 'capturedAt' | 'periodEnd'>): QuotaWindowKind {
+  return sample.periodEnd && sample.periodEnd - sample.capturedAt > WEEK_WINDOW_MIN_MS ? 'week' : 'day'
+}
+
+function windowLine(kind: QuotaWindowKind, sample: QuotaSample, now: number): QuotaWindowLine {
+  const remainingPct = remainingPercent(sample, now)
+  return { kind, sample, remainingPct, band: availabilityBand(remainingPct), reset: resetShort(sample, remainingPct, now) }
+}
+
+/** Short window first, then the month. Empty unless the account has both, so a single meter keeps the one-bar row. */
+export function quotaWindowLines(quota: AccountQuotaAvailability, now = Date.now()): QuotaWindowLine[] {
+  if (!quota.daily || !quota.monthly) return []
+  return [windowLine(shortWindowKind(quota.daily), quota.daily, now), windowLine('month', quota.monthly, now)]
 }
