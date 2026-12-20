@@ -5,6 +5,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { IconButton } from '@/components/ui/IconButton'
 import { useBotStore } from '@/store/botStore'
 import { t } from '@/lib/i18n'
+import { GroupReorderList } from './GroupReorder'
 
 interface ConfigureSectionsDialogProps {
   open: boolean
@@ -59,12 +60,15 @@ export function ConfigureSectionsDialog({ open, onOpenChange }: ConfigureSection
         </div>
       }
     >
-      <ul className="flex flex-col gap-2">
-        {groups.map((group) => {
+      <GroupReorderList
+        className="flex flex-col gap-2"
+        rowClassName="flex items-center gap-2 rounded-xl border border-line bg-surface px-2.5 py-2"
+        renderRow={(group, controls) => {
           const count = bots.filter((b) => b.groupId === group.id).length
           const only = groups.length <= 1
           return (
-            <li key={group.id} className="flex items-center gap-2 rounded-xl border border-line bg-surface px-2.5 py-2">
+            <>
+              {controls}
               <input
                 value={drafts[group.id] ?? group.name}
                 aria-label={`Section name for ${group.name}`}
@@ -94,10 +98,10 @@ export function ConfigureSectionsDialog({ open, onOpenChange }: ConfigureSection
               >
                 <Trash2 />
               </IconButton>
-            </li>
+            </>
           )
-        })}
-      </ul>
+        }}
+      />
     </Dialog>
   )
 }

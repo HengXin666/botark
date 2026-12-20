@@ -4,6 +4,7 @@ import { getPlatform } from '@adapters/platforms'
 import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type AttachmentMeta, type ConnectionStatus, type IncomingMessage, type PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
+import { moveById } from '@shared/groupOrder'
 import { createSeed } from '@/data/seed'
 import type { AccountDraft, Bot, BotAccount, BotGroup, ChatMessage, ChatReplyTarget, NewBotInput } from '@/types'
 import { parseHarkConversations, parseHarkStatuses, type HarkProjectSummary } from '@shared/harkProjects'
@@ -183,6 +184,8 @@ export interface BotHubState {
   renameGroup: (groupId: string, name: string) => void
   /** Drop a section; its bots move to another section. Keeps at least one. */
   removeGroup: (groupId: string) => void
+  /** Move a section to `toIndex` in the sidebar order (the order of `groups`). */
+  moveGroup: (groupId: string, toIndex: number) => void
   moveBotToGroup: (botId: string, groupId: string) => void
   togglePinBot: (botId: string) => void
   /** Local drag-reorder: place `botId` before `beforeId` (or at end) inside `groupId`. */
@@ -857,6 +860,12 @@ export const useBotStore = create<BotHubState>()(
           bots: state.bots.map((b) => (b.groupId === groupId ? { ...b, groupId: fallback.id } : b)),
           collapsedGroups
         }
+      }),
+
+    moveGroup: (groupId, toIndex) =>
+      set((state) => {
+        const groups = moveById(state.groups, groupId, toIndex)
+        return groups === state.groups ? state : { groups }
       }),
 
     moveBotToGroup: (botId, groupId) =>

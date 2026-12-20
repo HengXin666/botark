@@ -183,3 +183,18 @@ describe('ghost groups after a mirror patch', () => {
     expect(snapshot.groups.map((group) => group.id)).toEqual(['g-work', 'grp_stage', 'grp_hand', 'grp_old'])
   })
 })
+
+describe('group order', () => {
+  it('takes the desktop order and keeps groups only the VPS has in their slot', () => {
+    const snapshot = {
+      ...baseSnapshot(),
+      groups: [
+        { id: 'grp_pro1', name: 'Pro1', collapsed: false },
+        { id: 'g-work', name: 'Workspace', collapsed: false },
+        { id: 'grp_pro2', name: 'Pro2', collapsed: false }
+      ]
+    }
+    const { snapshot: next } = applyWorkspaceMetadataPatch(snapshot, payload)
+    expect(next.groups.map((group) => group.id)).toEqual(['grp_pro2', 'g-work', 'grp_pro1'])
+  })
+})

@@ -417,5 +417,8 @@ export const ZH: Record<string, string> = {
   'Show steps': '展开步骤',
   'Hide steps': '收起步骤',
   'Last step': '上一步',
-  Updated: '更新于'
+  Updated: '更新于',
+  'Drag to reorder': '拖动排序',
+  'Move {name} up': '上移「{name}」',
+  'Move {name} down': '下移「{name}」'
 }

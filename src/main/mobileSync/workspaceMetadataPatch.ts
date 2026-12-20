@@ -5,6 +5,7 @@ import type {
   MobileWorkspaceSnapshot
 } from '@shared/mobileSync'
 import { syncedGroupsToPrune } from '@shared/workspaceMetadata'
+import { orderLike } from '@shared/groupOrder'
 
 /** Imported account that may not have a bot in the mirrored workspace yet. */
 export interface WorkspaceMetadataAccountHint {
@@ -194,7 +195,7 @@ export function applyWorkspaceMetadataPatch(
     snapshot: {
       ...snapshot,
       updatedAtMs: Date.now(),
-      groups: nextGroups,
+      groups: orderLike(nextGroups, incoming.groups),
       bots,
       accounts
     },

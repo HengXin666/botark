@@ -1,5 +1,6 @@
 import { mirroredQuotaSamples, syncedGroupsToPrune, type WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
 import type { QuotaSample } from '@shared/quotaUsage'
+import { orderLike } from '@shared/groupOrder'
 import { getBridge } from '@/lib/bridge'
 import { recordQuotaSamples } from '@/lib/quotaUsageHistory'
 import { loadQuotaFetchStatus, recordQuotaFetchStatus, type QuotaFetchStatus } from '@/lib/quotaFetchStatus'
@@ -90,7 +91,7 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
   const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), payload)
   const nextGroups = groups.filter((group) => !prune.has(group.id))
 
-  useBotStore.setState({ groups: nextGroups, bots, collapsedGroups })
+  useBotStore.setState({ groups: orderLike(nextGroups, incomingGroups), bots, collapsedGroups })
   recordMirroredQuota(mirroredQuotaSamples(payload.quotas, accountsByHandle(state.accounts)))
   return {
     groupsCreated,
