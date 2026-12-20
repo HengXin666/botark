@@ -7,10 +7,23 @@ import { useBotStore } from '@/store/botStore'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
 import type { QuotaSample } from '@shared/quotaUsage'
 import { quotasToMirror, type WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
+import { handleOfBot } from '@shared/fleetDiff'
+import {
+  autoChoices,
+  baseFromView,
+  planSync,
+  resolveSync,
+  type SyncBase,
+  type SyncItem,
+  type SyncPlan,
+  type SyncView
+} from '@shared/vpsSyncDiff'
+import { withoutRecording } from '@/services/accountOpsRecorder'
 import { loadQuotaSamples, subscribeQuotaSamples } from '@/lib/quotaUsageHistory'
 
 const SETTINGS_KEY = 'botark-remote-mirror-v1'
 const META_SIGNATURE_KEY = 'botark-remote-meta-signature-v1'
+const SYNC_BASE_KEY = 'botark-vps-sync-base-v1'
 
 export interface RemoteMirrorSettings {
   url: string
@@ -79,7 +92,10 @@ export function saveMirrorSettings(next: RemoteMirrorSettings): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
 }
 
-/** Import missing sessions on the VPS and mirror group names, bot names and assignments. */
+/**
+ * Import missing sessions on the VPS, then push the metadata through the
+ * sync diff: local-only changes go out, the rest waits as pending.
+ */
 export async function mirrorWorkspaceToVps(
   onProgress?: (text: string) => void
 ): Promise<{
@@ -98,7 +114,9 @@ export async function mirrorWorkspaceToVps(
   if (bots.length === 0) throw new Error('本地没有 Hark bot 可同步')
   const groups = useBotStore.getState().groups.map((group) => ({ id: group.id, name: group.name }))
   onProgress?.(`正在同步 ${bots.length} 个 Hark bot 到 VPS...`)
-  return bridge.mirrorWorkspace({ url: settings.url, token: settings.token, groups, bots, quotas: localQuotas() })
+  const imported = await bridge.mirrorWorkspace({ url: settings.url, token: settings.token, groups, bots, metadata: false })
+  const pushed = await autoSyncToVps()
+  return { ...imported, groups: pushed.groups, bots: pushed.bots, counts: pushed.counts }
 }
 
 function metadataRequest(): {
@@ -127,16 +145,123 @@ export function metadataSyncReady(): boolean {
   return Boolean(getBridge()?.hark?.mirrorMetadata && settings.url && settings.token && localRows().length)
 }
 
-/** Push group names, bot names, assignments and fresh quota readings to the VPS; local values win. */
-export async function syncMetadataToVps(): Promise<HarkMetadataResult> {
+function readBases(): Record<string, SyncBase> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SYNC_BASE_KEY) ?? '{}') as unknown
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, SyncBase>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * What both sides agreed on at the last sync with this VPS. Before bases
+ * existed every push made the VPS equal the pushed payload, so the last
+ * pushed signature stands in for the first base.
+ */
+function loadSyncBase(url: string): SyncBase | null {
+  const saved = readBases()[url]
+  if (saved) return saved
+  try {
+    const [pushedUrl, request] = JSON.parse(lastPushedSignature()) as [string, ReturnType<typeof metadataRequest>]
+    if (pushedUrl !== url || !Array.isArray(request?.groups) || !Array.isArray(request?.bots)) return null
+    return baseFromView({
+      groups: request.groups,
+      bots: request.bots.map((bot) => ({ handle: bot.email, name: bot.name, groupId: bot.groupId }))
+    })
+  } catch {
+    return null
+  }
+}
+
+function saveSyncBase(url: string, base: SyncBase): void {
+  localStorage.setItem(SYNC_BASE_KEY, JSON.stringify({ ...readBases(), [url]: base }))
+}
+
+function localView(): SyncView {
+  const groups = useBotStore.getState().groups.map((group) => ({ id: group.id, name: group.name }))
+  return { groups, bots: harkRows().map((row) => ({ handle: row.email, name: row.name, groupId: row.groupId })) }
+}
+
+/** Read the VPS workspace and diff it against the desktop and the last agreed base. */
+export async function planVpsSync(): Promise<SyncPlan> {
+  const bridge = getBridge()?.hark
+  if (!bridge?.mirrorMetadata || !bridge.mirrorPull) throw new Error('仅桌面版可用')
+  const settings = loadMirrorSettings()
+  if (!settings.url || !settings.token) throw new Error('先填写 VPS 地址与 API Key')
+  if (harkRows().length === 0) throw new Error('本地没有 Hark bot 可同步')
+  const remote = await bridge.mirrorPull(settings)
+  const remoteView: SyncView = {
+    groups: remote.groups,
+    bots: remote.bots.map((bot) => ({ ...bot, handle: bot.handle.trim().toLowerCase() }))
+  }
+  return planSync(localView(), remoteView, loadSyncBase(settings.url.trim()))
+}
+
+/** Bring the "use VPS" picks into the desktop store: names, groups, assignments and order. */
+function applyLocalView(view: SyncView): void {
+  const state = useBotStore.getState()
+  const groups = view.groups.map((group) => ({ ...state.groups.find((row) => row.id === group.id), ...group }))
+  if (groups.length === 0) return
+  const kept = new Set(groups.map((group) => group.id))
+  const byHandle = new Map(view.bots.map((bot) => [bot.handle, bot]))
+  const bots = state.bots.map((bot) => {
+    const pick = byHandle.get(handleOfBot(bot, state.accounts))
+    const next = pick ? { ...bot, name: pick.name, groupId: pick.groupId } : bot
+    return kept.has(next.groupId) ? next : { ...next, groupId: groups[0]!.id }
+  })
+  withoutRecording(() => useBotStore.setState({ groups, bots }))
+}
+
+/**
+ * Apply the person's picks on both sides: "use VPS" changes the desktop,
+ * "use local" is pushed, "skip" leaves both as they are and stays pending.
+ */
+export async function applyVpsSync(plan: SyncPlan, items: SyncItem[]): Promise<HarkMetadataResult> {
   const bridge = getBridge()?.hark
   if (!bridge?.mirrorMetadata) throw new Error('仅桌面版可用')
   const settings = loadMirrorSettings()
-  if (!settings.url || !settings.token) throw new Error('先填写 VPS 地址与 API Key')
-  const signature = metadataSignature()
-  const { groups, bots } = metadataRequest()
-  if (bots.length === 0) throw new Error('本地没有 Hark bot 可同步')
-  const result = await bridge.mirrorMetadata({ url: settings.url, token: settings.token, groups, bots, quotas: localQuotas() })
-  localStorage.setItem(META_SIGNATURE_KEY, signature)
+  const resolved = resolveSync(plan, items)
+  if (items.some((item) => item.choice === 'remote')) applyLocalView(resolved.local)
+  const shared = new Set(resolved.push.bots.map((bot) => bot.handle))
+  const bots = [
+    ...resolved.push.bots.map((bot) => ({ email: bot.handle, name: bot.name, groupId: bot.groupId })),
+    ...localRows().filter((row) => !shared.has(row.email))
+  ]
+  const result = await bridge.mirrorMetadata({
+    url: settings.url,
+    token: settings.token,
+    groups: resolved.push.groups,
+    bots,
+    quotas: localQuotas(),
+    deleteGroupIds: resolved.deleteGroupIds
+  })
+  saveSyncBase(settings.url.trim(), resolved.base)
+  localStorage.setItem(META_SIGNATURE_KEY, metadataSignature())
+  setPendingItems(items.filter((item) => item.choice === 'skip'))
   return result
+}
+
+/** Unattended push: send local-only changes; VPS-side changes and conflicts wait for the person. */
+export async function autoSyncToVps(): Promise<HarkMetadataResult> {
+  const plan = await planVpsSync()
+  return applyVpsSync(plan, autoChoices(plan.items))
+}
+
+let pending: SyncItem[] = []
+const pendingListeners = new Set<(items: SyncItem[]) => void>()
+
+function setPendingItems(items: SyncItem[]): void {
+  pending = items
+  for (const listener of pendingListeners) listener(items)
+}
+
+/** Items the last sync left undecided: VPS-side changes and conflicts. */
+export function vpsSyncPending(): SyncItem[] {
+  return pending
+}
+
+export function subscribeVpsSyncPending(listener: (items: SyncItem[]) => void): () => void {
+  pendingListeners.add(listener)
+  return () => pendingListeners.delete(listener)
 }

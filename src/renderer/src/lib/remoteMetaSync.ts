@@ -1,11 +1,15 @@
-/** Push group names, bot names, assignments and quota readings to the VPS shortly after they change locally. */
+/**
+ * Push group names, bot names, assignments and quota readings to the VPS
+ * shortly after they change locally. Each push diffs against the VPS first
+ * and sends only local-side changes; the rest waits in the settings panel.
+ */
 import { useBotStore } from '@/store/botStore'
 import { subscribeQuotaSamples } from '@/lib/quotaUsageHistory'
 import {
   lastPushedSignature,
   metadataSignature,
   metadataSyncReady,
-  syncMetadataToVps
+  autoSyncToVps
 } from '@/lib/remoteMirror'
 
 export const AUTO_SYNC_DELAY_MS = 5_000
@@ -72,7 +76,7 @@ export function startMetadataAutoSync(): () => void {
     signature: metadataSignature,
     pushed: lastPushedSignature,
     ready: metadataSyncReady,
-    push: syncMetadataToVps,
+    push: autoSyncToVps,
     subscribe: (listener) => {
       const stopStore = useBotStore.subscribe(listener)
       const stopQuota = subscribeQuotaSamples(listener)

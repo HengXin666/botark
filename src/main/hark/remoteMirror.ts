@@ -22,6 +22,8 @@ export interface MirrorRequest {
   groups?: unknown
   bots?: unknown
   quotas?: unknown
+  deleteGroupIds?: unknown
+  metadata?: unknown
 }
 
 export interface MirrorResult {
@@ -165,6 +167,11 @@ interface MetadataPayload {
   groups: Array<{ id: string; name: string; collapsed: boolean }>
   bots: Array<{ matchHandle: string; name: string; groupId: string }>
   quotas: WorkspaceMetadataQuota[]
+  deleteGroupIds?: string[]
+}
+
+function parseIds(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.map(text).filter(Boolean) : []
 }
 
 function metadataPayload(
@@ -206,6 +213,8 @@ export async function mirrorMetadata(request: MirrorRequest): Promise<HarkMetada
   if (bots.length === 0) throw new Error('没有可同步的 Hark bot')
   const existing = workspaceOf(await readJson(base, token, '/api/v1/workspace'))
   const payload = metadataPayload(groups, bots, existing.groups, parseQuotas(request.quotas))
+  const deleteGroupIds = parseIds(request.deleteGroupIds)
+  if (deleteGroupIds.length) payload.deleteGroupIds = deleteGroupIds
   const counts = await postMetadata(base, token, payload)
   return { groups: payload.groups.length, bots: payload.bots.length, counts }
 }
@@ -280,6 +289,9 @@ export async function mirrorWorkspace(request: MirrorRequest): Promise<MirrorRes
     else failed += 1
   }
 
+  if (request.metadata === false) {
+    return { accounts: bots.length, imported, failed, groups: 0, bots: 0, counts: null }
+  }
   const payload = metadataPayload(groups, bots, existing.groups, parseQuotas(request.quotas))
   const counts = await postMetadata(base, token, payload)
   return {
