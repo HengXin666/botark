@@ -1,4 +1,4 @@
-import type { WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
+import { syncedGroupsToPrune, type WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
 import { withoutRecording } from './accountOpsRecorder'
@@ -82,16 +82,10 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
     return next
   })
 
-  // Remove only groups that became empty; never remove a group that still owns
-  // a remote-only bot. This keeps remote-only accounts visible instead of
-  // silently dropping them.
-  let nextGroups = groups
-  if (payload.removeEmptyGroups) {
-    const incomingIds = new Set(incomingGroups.map((group) => text(group?.id)).filter(Boolean))
-    const nonEmpty = new Set(bots.map((bot) => bot.groupId))
-    nextGroups = groups.filter((group) => incomingIds.has(group.id) || nonEmpty.has(group.id))
-    if (nextGroups.length === 0) nextGroups = [{ id: 'g-work', name: 'Workspace' }]
-  }
+  // Staging groups emptied by this patch, and groups the desktop no longer
+  // has, would otherwise linger as empty ghosts; hand-made groups stay.
+  const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), payload)
+  const nextGroups = groups.filter((group) => !prune.has(group.id))
 
   useBotStore.setState({ groups: nextGroups, bots, collapsedGroups })
   return {

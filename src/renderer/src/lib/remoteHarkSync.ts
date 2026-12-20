@@ -8,6 +8,7 @@ import type { HarkRemoteImportRecord } from '@shared/ipc'
 import { findHarkAccountId } from '@shared/harkPool'
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
+import { SYNC_STAGING_GROUPS } from '@shared/workspaceMetadata'
 
 function uniqueBotName(base: string, taken: string[]): string {
   const lower = new Set(taken.map((name) => name.toLowerCase()))
@@ -52,7 +53,7 @@ export async function syncRemoteHarkAccounts(): Promise<{ added: number; existin
           handle: record.email
         }
       ],
-      group: { kind: 'new', name: 'Hark 远程同步' },
+      group: { kind: 'new', name: SYNC_STAGING_GROUPS.harkImport },
       background: true
     })
     added += 1

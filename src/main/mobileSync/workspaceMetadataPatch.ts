@@ -4,6 +4,7 @@ import type {
   MobileSyncedGroup,
   MobileWorkspaceSnapshot
 } from '@shared/mobileSync'
+import { syncedGroupsToPrune } from '@shared/workspaceMetadata'
 
 /** Imported account that may not have a bot in the mirrored workspace yet. */
 export interface WorkspaceMetadataAccountHint {
@@ -43,7 +44,7 @@ interface IncomingBot {
 interface NormalizedPayload {
   groups: IncomingGroup[]
   bots: IncomingBot[]
-  removeEmptyGroups: boolean
+  retiredGroupIds: unknown
 }
 
 function text(value: unknown): string {
@@ -55,7 +56,7 @@ function normalizePayload(payload: unknown): NormalizedPayload {
   return {
     groups: Array.isArray(root['groups']) ? (root['groups'] as IncomingGroup[]) : [],
     bots: Array.isArray(root['bots']) ? (root['bots'] as IncomingBot[]) : [],
-    removeEmptyGroups: root['removeEmptyGroups'] === true
+    retiredGroupIds: root['retiredGroupIds']
   }
 }
 
@@ -185,13 +186,8 @@ export function applyWorkspaceMetadataPatch(
     }
   }
 
-  let nextGroups = groups
-  if (incoming.removeEmptyGroups) {
-    const incomingIds = new Set(incoming.groups.map((group) => text(group?.id)).filter(Boolean))
-    const occupied = new Set(bots.map((bot) => bot.groupId))
-    nextGroups = groups.filter((group) => incomingIds.has(group.id) || occupied.has(group.id))
-    if (nextGroups.length === 0) nextGroups = [{ id: 'g-work', name: 'Workspace', collapsed: false }]
-  }
+  const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), incoming)
+  const nextGroups = groups.filter((group) => !prune.has(group.id))
 
   result.botsUnmatched = snapshot.bots.length - result.botsMatched
   return {

@@ -2,8 +2,8 @@ import { botAccountKey, type AccountOpInput } from '@shared/accountOps'
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
 import { withoutRecording } from './accountOpsRecorder'
+import { SYNC_STAGING_GROUPS } from '@shared/workspaceMetadata'
 
-const SYNC_GROUP = '同步'
 
 type ApplyOp = Pick<AccountOpInput, 'op' | 'account'> & Partial<AccountOpInput>
 
@@ -41,7 +41,7 @@ export function applyAccountOps(ops: ApplyOp[], localIds: Record<string, string>
         name,
         emoji: '✨',
         accounts: [{ key: accountId, accountId, displayName: name, handle: op.handle }],
-        group: { kind: 'new', name: SYNC_GROUP },
+        group: { kind: 'new', name: SYNC_STAGING_GROUPS.accountLog },
         background: true
       })
     }

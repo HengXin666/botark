@@ -21,6 +21,8 @@ export interface QuotaSample {
   capturedAt: number
   /** Reset instant of the quota window, when the provider exposes it. */
   periodEnd?: number
+  /** Pushed from the desktop instead of read here. */
+  source?: 'mirror'
 }
 
 export interface QuotaSeriesPoint {
