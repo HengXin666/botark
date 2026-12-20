@@ -5,6 +5,9 @@
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
+import type { QuotaSample } from '@shared/quotaUsage'
+import { quotasToMirror, type WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
+import { loadQuotaSamples, subscribeQuotaSamples } from '@/lib/quotaUsageHistory'
 
 const SETTINGS_KEY = 'botark-remote-mirror-v1'
 const META_SIGNATURE_KEY = 'botark-remote-meta-signature-v1'
@@ -14,18 +17,48 @@ export interface RemoteMirrorSettings {
   token: string
 }
 
-function localRows(): Array<{ email: string; name: string; groupId: string }> {
+function harkRows(): Array<{ accountId: string; email: string; name: string; groupId: string }> {
   const state = useBotStore.getState()
-  const rows: Array<{ email: string; name: string; groupId: string }> = []
+  const rows: Array<{ accountId: string; email: string; name: string; groupId: string }> = []
   for (const bot of state.bots) {
     const first = bot.activeAccountId || bot.accountIds[0] || ''
     const account = state.accounts[first]
     if (!account || account.platformId !== 'hark') continue
     const email = (account.handle || account.displayName || '').trim().toLowerCase()
     if (!email) continue
-    rows.push({ email, name: bot.name, groupId: bot.groupId })
+    rows.push({ accountId: account.id, email, name: bot.name, groupId: bot.groupId })
   }
   return rows
+}
+
+function localRows(): Array<{ email: string; name: string; groupId: string }> {
+  return harkRows().map(({ email, name, groupId }) => ({ email, name, groupId }))
+}
+
+/** Fresh quota readings of the mirrored Hark accounts; built only when a push goes out. */
+function localQuotas(): WorkspaceMetadataQuota[] {
+  const handles = new Map(harkRows().map((row) => [row.accountId, row.email]))
+  return quotasToMirror(loadQuotaSamples(), handles, Date.now())
+}
+
+function newestCapture(samples: QuotaSample[]): number {
+  return samples.reduce((max, sample) => Math.max(max, sample.capturedAt), 0)
+}
+
+let quotaStamp: number | null = null
+
+/**
+ * Newest quota capture time, kept current by the history's change event so
+ * the signature check that runs on every store change never parses history.
+ */
+function latestQuotaCapture(): number {
+  if (quotaStamp === null) {
+    quotaStamp = newestCapture(loadQuotaSamples())
+    subscribeQuotaSamples((samples) => {
+      quotaStamp = newestCapture(samples)
+    })
+  }
+  return quotaStamp
 }
 
 export function loadMirrorSettings(): RemoteMirrorSettings {
@@ -65,7 +98,7 @@ export async function mirrorWorkspaceToVps(
   if (bots.length === 0) throw new Error('本地没有 Hark bot 可同步')
   const groups = useBotStore.getState().groups.map((group) => ({ id: group.id, name: group.name }))
   onProgress?.(`正在同步 ${bots.length} 个 Hark bot 到 VPS...`)
-  return bridge.mirrorWorkspace({ url: settings.url, token: settings.token, groups, bots })
+  return bridge.mirrorWorkspace({ url: settings.url, token: settings.token, groups, bots, quotas: localQuotas() })
 }
 
 function metadataRequest(): {
@@ -76,9 +109,9 @@ function metadataRequest(): {
   return { groups, bots: localRows() }
 }
 
-/** What the VPS should hold: target plus groups, names and assignments, never tokens. */
+/** What the VPS should hold: target plus groups, names, assignments and quota freshness, never tokens. */
 export function metadataSignature(): string {
-  return JSON.stringify([loadMirrorSettings().url.trim(), metadataRequest()])
+  return JSON.stringify([loadMirrorSettings().url.trim(), metadataRequest(), latestQuotaCapture()])
 }
 
 export function lastPushedSignature(): string {
@@ -94,7 +127,7 @@ export function metadataSyncReady(): boolean {
   return Boolean(getBridge()?.hark?.mirrorMetadata && settings.url && settings.token && localRows().length)
 }
 
-/** Push group names, bot names and assignments to the VPS; local values win. */
+/** Push group names, bot names, assignments and fresh quota readings to the VPS; local values win. */
 export async function syncMetadataToVps(): Promise<HarkMetadataResult> {
   const bridge = getBridge()?.hark
   if (!bridge?.mirrorMetadata) throw new Error('仅桌面版可用')
@@ -103,7 +136,7 @@ export async function syncMetadataToVps(): Promise<HarkMetadataResult> {
   const signature = metadataSignature()
   const { groups, bots } = metadataRequest()
   if (bots.length === 0) throw new Error('本地没有 Hark bot 可同步')
-  const result = await bridge.mirrorMetadata({ url: settings.url, token: settings.token, groups, bots })
+  const result = await bridge.mirrorMetadata({ url: settings.url, token: settings.token, groups, bots, quotas: localQuotas() })
   localStorage.setItem(META_SIGNATURE_KEY, signature)
   return result
 }

@@ -75,10 +75,31 @@ describe('metadata only sync', () => {
     expect(url).toBe('https://vps.example/api/v1/workspace/metadata')
     expect(JSON.parse(init.body)).toEqual({
       groups: [{ id: 'g1', name: 'Renamed', collapsed: false }],
-      bots: [{ matchHandle: 'a@b.com', name: 'Bot A', groupId: 'g1' }]
+      bots: [{ matchHandle: 'a@b.com', name: 'Bot A', groupId: 'g1' }],
+      quotas: []
     })
     expect(init.body).not.toMatch(/session|token/i)
     expect(systemAwareFetch.mock.calls.some((call) => String(call[0]).includes('/accounts/import'))).toBe(false)
     expect(result.counts?.botsUpdated).toBe(1)
+  })
+
+  it('carries well-formed quota readings keyed by handle', async () => {
+    const { mirrorMetadata } = await import('./remoteMirror')
+    systemAwareFetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, workspace: { groups: [], accounts: [] } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    const reading = { platformId: 'hark', metricKey: 'month', metricLabel: 'Month', unit: 'percent', used: 3, limit: 100, capturedAt: 1 }
+    await mirrorMetadata({
+      url: 'https://vps.example',
+      token: 'bk_test',
+      groups: [{ id: 'g1', name: 'G' }],
+      bots: [{ email: 'a@b.com', name: 'Bot A', groupId: 'g1' }],
+      quotas: [
+        { matchHandle: 'A@B.com', samples: [reading, { metricKey: 'week', used: 'x' }] },
+        { matchHandle: '', samples: [reading] }
+      ]
+    })
+    const [, init] = systemAwareFetch.mock.calls[1] as [string, { body: string }]
+    expect(JSON.parse(init.body).quotas).toEqual([{ matchHandle: 'a@b.com', samples: [reading] }])
   })
 })

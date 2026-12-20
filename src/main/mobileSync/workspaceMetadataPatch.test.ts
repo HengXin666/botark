@@ -154,3 +154,32 @@ describe('applyWorkspaceMetadataPatch', () => {
     })
   })
 })
+
+describe('ghost groups after a mirror patch', () => {
+  function vpsSnapshot(): MobileWorkspaceSnapshot {
+    const snapshot = baseSnapshot()
+    snapshot.groups.push(
+      { id: 'grp_stage', name: 'Hark 远程同步', collapsed: false },
+      { id: 'grp_hand', name: 'VPS 手建', collapsed: false },
+      { id: 'grp_old', name: 'Old', collapsed: false }
+    )
+    snapshot.bots[1]!.groupId = 'grp_stage'
+    return snapshot
+  }
+
+  it('drops the emptied staging group and groups the mirror stopped sending, keeps hand-made ones', () => {
+    const { snapshot } = applyWorkspaceMetadataPatch(vpsSnapshot(), { ...payload, retiredGroupIds: ['grp_old'] })
+    expect(snapshot.groups.map((group) => group.id)).toEqual(['g-work', 'grp_hand', 'grp_pro2', 'grp_pro1'])
+  })
+
+  it('keeps a staging group that still holds an unplaced bot', () => {
+    const partial = { groups: payload.groups, bots: [payload.bots[0]!] }
+    const { snapshot } = applyWorkspaceMetadataPatch(vpsSnapshot(), partial)
+    expect(snapshot.groups.map((group) => group.id)).toContain('grp_stage')
+  })
+
+  it('prunes nothing when the patch carries no group list', () => {
+    const { snapshot } = applyWorkspaceMetadataPatch(vpsSnapshot(), { groups: [], bots: payload.bots, retiredGroupIds: ['grp_old'] })
+    expect(snapshot.groups.map((group) => group.id)).toEqual(['g-work', 'grp_stage', 'grp_hand', 'grp_old'])
+  })
+})

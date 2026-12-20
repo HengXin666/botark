@@ -7,6 +7,7 @@ import type { MuseRemoteImportRecord } from '@shared/ipc'
 import { museImportKey } from '@shared/museBatch'
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
+import { SYNC_STAGING_GROUPS } from '@shared/workspaceMetadata'
 
 function uniqueBotName(base: string, taken: string[]): string {
   const lower = new Set(taken.map((name) => name.toLowerCase()))
@@ -50,7 +51,7 @@ export async function syncRemoteMuseAccounts(): Promise<{ added: number; existin
           importKey
         }
       ],
-      group: { kind: 'new', name: 'muse' },
+      group: { kind: 'new', name: SYNC_STAGING_GROUPS.museImport },
       background: true
     })
     added += 1
