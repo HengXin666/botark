@@ -46,6 +46,7 @@ interface NormalizedPayload {
   groups: IncomingGroup[]
   bots: IncomingBot[]
   retiredGroupIds: unknown
+  deleteGroupIds: unknown
 }
 
 function text(value: unknown): string {
@@ -57,7 +58,8 @@ function normalizePayload(payload: unknown): NormalizedPayload {
   return {
     groups: Array.isArray(root['groups']) ? (root['groups'] as IncomingGroup[]) : [],
     bots: Array.isArray(root['bots']) ? (root['bots'] as IncomingBot[]) : [],
-    retiredGroupIds: root['retiredGroupIds']
+    retiredGroupIds: root['retiredGroupIds'],
+    deleteGroupIds: root['deleteGroupIds']
   }
 }
 

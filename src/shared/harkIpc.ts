@@ -139,6 +139,10 @@ export interface HarkMirrorRequest {
   groups: HarkMirrorGroup[]
   bots: HarkMirrorBot[]
   quotas?: WorkspaceMetadataQuota[]
+  /** VPS group ids to delete once empty, chosen in the sync diff. */
+  deleteGroupIds?: string[]
+  /** One-click sync: import sessions only; the caller posts the metadata after its diff. */
+  metadata?: boolean
 }
 
 export interface HarkMirrorCounts {
