@@ -34,6 +34,8 @@ export interface WorkspaceMetadataPayload {
   quotas?: WorkspaceMetadataQuota[]
   /** Set by the receiving server: ids an earlier patch carried and this one does not. */
   retiredGroupIds?: string[]
+  /** Groups the sender chose to delete on the receiver after a sync diff; removed once empty. */
+  deleteGroupIds?: string[]
 }
 
 export const WORKSPACE_METADATA_CHANNEL = 'botark:workspace:metadata'
@@ -62,13 +64,14 @@ const STAGING_NAMES = new Set<string>(Object.values(SYNC_STAGING_GROUPS).map((na
 export function syncedGroupsToPrune(
   groups: ReadonlyArray<{ id: string; name: string }>,
   occupied: ReadonlySet<string>,
-  payload: { groups?: ReadonlyArray<{ id?: unknown }>; retiredGroupIds?: unknown }
+  payload: { groups?: ReadonlyArray<{ id?: unknown }>; retiredGroupIds?: unknown; deleteGroupIds?: unknown }
 ): Set<string> {
   const sent = new Set<string>()
   for (const group of payload.groups ?? []) if (typeof group?.id === 'string') sent.add(group.id.trim())
   const out = new Set<string>()
   if (sent.size === 0) return out
   const retired = new Set(Array.isArray(payload.retiredGroupIds) ? payload.retiredGroupIds : [])
+  if (Array.isArray(payload.deleteGroupIds)) for (const id of payload.deleteGroupIds) retired.add(id)
   for (const group of groups) {
     if (sent.has(group.id) || occupied.has(group.id)) continue
     if (retired.has(group.id) || STAGING_NAMES.has(group.name.trim().toLowerCase())) out.add(group.id)
