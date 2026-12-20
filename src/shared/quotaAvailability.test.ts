@@ -6,6 +6,7 @@ import {
   bindingSample,
   quotaRefreshHint,
   quotaRefreshShort,
+  quotaWindowLines,
   remainingPercent
 } from './quotaAvailability'
 
@@ -142,5 +143,43 @@ describe('quota refresh hints', () => {
     )
     expect(quota && quotaRefreshHint(quota, now)).toContain('本月额度已用完')
     expect(quota && quotaRefreshShort(quota, now)).toBe('已用完')
+  })
+})
+
+describe('quotaWindowLines', () => {
+  const now = Date.UTC(2026, 10, 29, 4, 0, 0)
+  const hours = (n: number) => n * 3_600_000
+  const meter = (metricKey: string, used: number, periodEnd: number): QuotaSample =>
+    sample({ accountId: 'a', metricKey, used, limit: 100, periodEnd, capturedAt: now })
+
+  it('keeps day and month apart instead of only the tighter one', () => {
+    const quota = accountQuotaAvailability(
+      [meter('hark-daily', 70, now + hours(5.2)), meter('hark-pool', 28, now + hours(24 * 17))],
+      'a',
+      now
+    )
+    const lines = quota ? quotaWindowLines(quota, now) : []
+    expect(lines.map((line) => [line.kind, line.remainingPct, line.band, line.reset])).toEqual([
+      ['day', 30, 'low', '5.2h'],
+      ['month', 72, 'watch', expect.stringMatching(/^\d+-\d+$/)]
+    ])
+  })
+
+  it('reads a short window that resets days away as weekly', () => {
+    const quota = accountQuotaAvailability(
+      [meter('hark-daily', 10, now + hours(24 * 3.5)), meter('hark-pool', 50, now + hours(24 * 20))],
+      'a',
+      now
+    )
+    const [short] = quota ? quotaWindowLines(quota, now) : []
+    expect(short?.kind).toBe('week')
+    expect(short?.reset).toBe('3.5d')
+  })
+
+  it('returns no lines for an account with a single meter', () => {
+    const daily = accountQuotaAvailability([meter('hark-daily', 10, now + hours(3))], 'a', now)
+    const monthly = accountQuotaAvailability([meter('hark-pool', 10, now + hours(300))], 'a', now)
+    expect(daily && quotaWindowLines(daily, now)).toEqual([])
+    expect(monthly && quotaWindowLines(monthly, now)).toEqual([])
   })
 })

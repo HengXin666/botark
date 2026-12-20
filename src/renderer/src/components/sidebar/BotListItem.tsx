@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Fragment, memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ConnectionStatus } from '@adapters/types'
 import { FolderInput, Pin, PinOff, Palette, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { BotAvatar } from '@/components/ui/Avatar'
@@ -18,9 +18,13 @@ import {
   accountQuotaAvailability,
   quotaRefreshHint,
   quotaRefreshShort,
+  quotaWindowLines,
   remainingPercent,
+  shortWindowKind,
+  QUOTA_WINDOW_LABEL,
   type AccountQuotaAvailability,
-  type QuotaAvailabilityBand
+  type QuotaAvailabilityBand,
+  type QuotaWindowLine
 } from '@shared/quotaAvailability'
 
 export type BotRowLayout = 'expanded' | 'pinned' | 'collapsed'
@@ -52,15 +56,52 @@ function tokenText(sample: QuotaSample): string {
 }
 
 function quotaTooltip(quota: AccountQuotaAvailability, status: QuotaFetchStatus | undefined): string {
+  const shortName = quota.daily && shortWindowKind(quota.daily) === 'week' ? '本周' : '今日'
   const daily = quota.daily ? percentText(remainingPercent(quota.daily)) : '-'
   const monthly = quota.monthly ? percentText(remainingPercent(quota.monthly)) : '-'
-  const lines = ['今日 ' + daily + ' · 本月 ' + monthly]
-  if (quota.daily) lines.push('今日 ' + tokenText(quota.daily) + ', ' + nextResetText(quota.daily))
+  const lines = [shortName + ' ' + daily + ' · 本月 ' + monthly]
+  if (quota.daily) lines.push(shortName + ' ' + tokenText(quota.daily) + ', ' + nextResetText(quota.daily))
   if (quota.monthly) lines.push('本月 ' + tokenText(quota.monthly) + ', ' + nextResetText(quota.monthly))
   const hint = quotaRefreshHint(quota)
   if (hint) lines.push(hint)
   lines.push(...quotaFreshness(quota.binding.capturedAt, status).lines)
   return lines.join('\n')
+}
+
+const NO_QUOTA_LINES: QuotaWindowLine[] = []
+
+/** Short window and month as two labelled meters: remaining share, bar, reset. */
+function QuotaLines({ lines, stale }: { lines: QuotaWindowLine[]; stale: boolean }) {
+  return (
+    <span
+      data-quota-lines
+      className={cn(
+        'mt-1 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-[3px] text-[10px] leading-3 tabular-nums',
+        stale && 'opacity-50'
+      )}
+    >
+      {lines.map((line) => (
+        <Fragment key={line.kind}>
+          <span className="text-ink-muted">{QUOTA_WINDOW_LABEL[line.kind]}</span>
+          <span className="h-[3px] overflow-hidden rounded-full bg-hover">
+            <span
+              className={cn('block h-full rounded-full transition-[width] duration-300', QUOTA_BAR_CLASS[line.band])}
+              style={{ width: Math.max(line.remainingPct, 1.5) + '%' }}
+            />
+          </span>
+          <span
+            className={cn(
+              'text-right',
+              line.band === 'critical' || line.band === 'unavailable' ? 'font-medium text-status-error' : 'text-ink-secondary'
+            )}
+          >
+            {'剩 ' + percentText(line.remainingPct)}
+          </span>
+          <span className="min-w-[4ch] text-right text-ink-faint">{line.reset}</span>
+        </Fragment>
+      ))}
+    </span>
+  )
 }
 
 function activityPhrase(activity: BotActivity | undefined): string {
@@ -145,10 +186,12 @@ export const BotListItem = memo(function BotListItem({
   const live = Boolean(activityPhrase(activity)) && !syncStale
   const isWorking = typing || live
   const timeLabel = !isWorking && last?.createdAt ? formatShortTime(last.createdAt) : ''
-  const quotaHint = quota && quota.band !== 'healthy' ? quotaRefreshShort(quota) : ''
+  const quotaLines = quota ? quotaWindowLines(quota) : NO_QUOTA_LINES
+  const twoLines = quotaLines.length > 0
+  const quotaHint = quota && !twoLines && quota.band !== 'healthy' ? quotaRefreshShort(quota) : ''
   const quotaStale = quota ? quotaFreshness(quota.binding.capturedAt, quotaStatus).stale : false
   const quotaBadge =
-    quota && quota.remainingPct < 20 ? (
+    quota && !twoLines && quota.remainingPct < 20 ? (
       <span
         className={cn(
           'shrink-0 text-[10px] leading-3 font-medium tabular-nums',
@@ -323,6 +366,7 @@ export const BotListItem = memo(function BotListItem({
             {status === 'offline' ? t('Offline') : t('Idle')}
           </span>
         )}
+        {twoLines && <QuotaLines lines={quotaLines} stale={quotaStale} />}
       </span>
       {bot.unread > 0 && (
         <span
@@ -377,7 +421,7 @@ export const BotListItem = memo(function BotListItem({
           className={cn(rowClass, 'focus-visible:outline-offset-[-2px]')}
         >
           {body}
-          {!isPinnedTile && quota && (
+          {!isPinnedTile && quota && (isCollapsedRail || !twoLines) && (
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-b-[11px] bg-hover"
