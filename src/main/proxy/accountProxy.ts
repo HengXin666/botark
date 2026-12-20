@@ -636,8 +636,8 @@ export async function assignOneUnusedProxy(
   return withProxyStoreLock(async () => {
     const pool = readPoolStore()
     const harkOnly = platformId === 'hark'
-    // A Hark swap means the current exit failed Hark: don't come back to it soon.
-    if (harkOnly) for (const slot of pool) if (slot.assignedAccountId === accountId) coolDownSlot(slot)
+    // A Hark or Muse swap means the current exit failed that site: don't come back to it soon.
+    if (harkOnly || platformId === 'muse') for (const slot of pool) if (slot.assignedAccountId === accountId) coolDownSlot(slot)
     // Free slots are always preferred, picked at random (not always the first)
     // and skipping exits still cooling down. The slot currently held by this
     // account is released (not re-picked) so a broken proxy is swapped.

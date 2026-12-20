@@ -5,6 +5,7 @@
  */
 
 const ORIGIN = 'https://muse.ai'
+const REQUEST_TIMEOUT_MS = 20_000
 const MUSE_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
 
@@ -22,7 +23,7 @@ export class MuseControlPlaneError extends Error {
   constructor(
     message: string,
     readonly status?: number,
-    readonly code?: 'signed_out' | 'vm_unavailable' | 'cvm_required' | 'http'
+    readonly code?: 'signed_out' | 'vm_unavailable' | 'cvm_required' | 'http' | 'egress'
   ) {
     super(message)
     this.name = 'MuseControlPlaneError'
@@ -63,7 +64,8 @@ export class MuseControlPlane {
             'Sec-Fetch-Mode': 'cors',
             'Sec-Fetch-Dest': 'empty'
           },
-          body: JSON.stringify(body ?? {})
+          body: JSON.stringify(body ?? {}),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
         })
         let json: Record<string, unknown> = {}
         try {
@@ -73,6 +75,10 @@ export class MuseControlPlane {
         }
         if (res.status === 401 || res.status === 403) {
           throw new MuseControlPlaneError(`${path}: not signed in (${res.status})`, res.status, 'signed_out')
+        }
+        // muse.ai refuses this exit IP; another attempt from the same exit gets the same answer.
+        if (res.status === 503 && json['code'] === 'lease_rejected') {
+          throw new MuseControlPlaneError(`${path}: HTTP 503 lease_rejected`, res.status, 'egress')
         }
         if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && attempt < 2) {
           lastErr = new MuseControlPlaneError(`${path}: HTTP ${res.status}`, res.status, 'http')
@@ -86,7 +92,10 @@ export class MuseControlPlane {
       } catch (err) {
         lastErr = err
         if (err instanceof MuseControlPlaneError) throw err
-        if (attempt >= 2) throw err
+        // A timeout or a refused/failed tunnel is the account's egress proxy, not muse.ai.
+        const message = `${path}: ${err instanceof Error ? err.message : String(err)}`
+        if (err instanceof Error && err.name === 'TimeoutError') throw new MuseControlPlaneError(message, undefined, 'egress')
+        if (attempt >= 2) throw new MuseControlPlaneError(message, undefined, 'egress')
       }
     }
     throw lastErr instanceof Error ? lastErr : new MuseControlPlaneError(`${path}: failed`, undefined, 'http')
@@ -100,8 +109,8 @@ export class MuseControlPlane {
   async wake(): Promise<void> {
     try {
       await this.post('/api/hatch/vm/wake', { vm_id: this.lease?.vmId, retry_count: this.wakeRetry++ })
-    } catch {
-      /* best effort */
+    } catch (e) {
+      if (e instanceof MuseControlPlaneError && e.code === 'egress') throw e
     }
   }
 
@@ -120,7 +129,7 @@ export class MuseControlPlane {
         }
         last = new MuseControlPlaneError(`lease-vm: status ${String(d['status'] ?? 'unknown')}`, undefined, 'vm_unavailable')
       } catch (e) {
-        if (e instanceof MuseControlPlaneError && e.code === 'signed_out') throw e
+        if (e instanceof MuseControlPlaneError && (e.code === 'signed_out' || e.code === 'egress')) throw e
         if (firstError === undefined) firstError = e
         last = e
       }

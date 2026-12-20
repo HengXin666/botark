@@ -9,6 +9,7 @@ import { app, session as electronSession } from 'electron'
 import { MuseChatChannel } from './chat'
 import { MuseNativeGateway } from './gateway'
 import { applyProxyToPartition, createProxyAgent } from '../proxy/accountProxy'
+import { swapMuseEgress } from '../muse/museEgress'
 
 export { MuseGatewayError, MuseNativeGateway } from './gateway'
 export {
@@ -107,6 +108,7 @@ export class MuseNativeRegistry {
       fetch: (url, init) => ses.fetch(url, init),
       keepAlive: true,
       resolveAgent: () => createProxyAgent(accountId),
+      recoverEgress: (reason) => swapMuseEgress(accountId, reason),
       log: (msg, extra) => console.info(`[muse-native] ${accountId}`, msg, extra ?? '')
     })
     gateway.on('phase', (p: string, err: string | null) => this.onPhase?.(accountId, p, err))
