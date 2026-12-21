@@ -494,6 +494,7 @@ export class MobileSyncServer {
       ...snapshot,
       // A browser push does not know group nesting; keep the tree HX-AIOA wrote (botark#75)
       groups: keepGroupTree(this.latestSnapshot?.groups, snapshot.groups ?? []),
+      ...(this.latestSnapshot?.groupsRev !== undefined ? { groupsRev: this.latestSnapshot.groupsRev } : {}),
       hostName: this.hostLabel,
       updatedAtMs: Date.now()
     }

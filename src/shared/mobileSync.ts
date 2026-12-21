@@ -88,6 +88,8 @@ export interface MobileWorkspaceSnapshot {
   hostName: string
   selectedBotId: string | null
   groups: MobileSyncedGroup[]
+  /** Bumped on every metadata patch that carries groups; writers send it back as `baseRev` (botark#75). */
+  groupsRev?: number
   bots: MobileSyncedBot[]
   accounts: Record<string, MobileSyncedAccount>
   messages: Record<string, MobileSyncedMessage[]>

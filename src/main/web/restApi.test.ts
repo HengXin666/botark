@@ -255,6 +255,41 @@ describe('rest api v1', () => {
     }
   })
 
+  it('answers 409 stale_rev when the metadata writer is behind (botark#75)', async () => {
+    const stale = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => snapshot,
+      invokeIpc: async () => ({ ok: false, status: 500 }),
+      apiToken: TOKEN,
+      applyWorkspaceMetadata: async () => ({ ok: false, code: 'stale_rev', groupsRev: 7 })
+    })
+    const staleServer = createServer((req, res) => {
+      void stale.handle(req, res, new URL(req.url || '/', 'http://localhost')).then((handled) => {
+        if (!handled) {
+          res.writeHead(404)
+          res.end()
+        }
+      })
+    })
+    await new Promise<void>((resolve) => staleServer.listen(0, '127.0.0.1', resolve))
+    const address = staleServer.address()
+    if (!address || typeof address === 'string') throw new Error('no address')
+    try {
+      const response = await fetch('http://127.0.0.1:' + address.port + '/api/v1/workspace/metadata', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ groups: [], bots: [], baseRev: 6 })
+      })
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as { error: { code: string; message: string } }
+      expect(body.error.code).toBe('stale_rev')
+      expect(body.error.message).toContain('groupsRev 7')
+    } finally {
+      stale.dispose()
+      await new Promise<void>((resolve) => staleServer.close(() => resolve()))
+    }
+  })
+
   it('applies a workspace metadata patch through the admin REST API', async () => {
     const payload = {
       groups: [{ id: 'grp_pro1', name: 'Pro1' }],

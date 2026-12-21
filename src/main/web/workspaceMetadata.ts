@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
 import { retiredGroupIds, WORKSPACE_METADATA_CHANNEL } from '@shared/workspaceMetadata'
-import { applyMobileWorkspaceMetadataPatch } from '../mobileSync/mobileSyncIpc'
+import { applyMobileWorkspaceMetadataPatch, getMobileWorkspaceSnapshot } from '../mobileSync/mobileSyncIpc'
+import { staleGroupsRev } from '../mobileSync/workspaceMetadataPatch'
 
 export interface WorkspaceMetadataHost {
   broadcast: (channel: string, args: unknown[]) => void
@@ -77,6 +78,11 @@ async function museImportHints(): Promise<Array<{ accountId: string; handle: str
 export async function applyWorkspaceMetadataPatch(
   incoming: unknown
 ): Promise<Record<string, unknown>> {
+  // Hints first: everything after this await runs synchronously, so the rev
+  // check and the apply below cannot interleave with another writer (botark#75)
+  const [harkHints, museHints] = await Promise.all([harkImportHints(), museImportHints()])
+  const stale = staleGroupsRev(currentSnapshot(), incoming)
+  if (stale !== null) return { ok: false, code: 'stale_rev', groupsRev: stale }
   // The desktop sends its full group list; remember which ids it stopped
   // sending so every receiver can drop them once they are empty.
   const payload = { ...(incoming as object), retiredGroupIds: retiredGroupIds(readSavedWorkspaceMetadata(), incoming) }
@@ -88,12 +94,19 @@ export async function applyWorkspaceMetadataPatch(
   // browser pushes one. Apply the patch to the server copy as well so the
   // names and groups are visible without an open browser tab.
   try {
-    const [harkHints, museHints] = await Promise.all([harkImportHints(), museImportHints()])
     const knownAccounts = [...harkHints, ...museHints]
     const result = applyMobileWorkspaceMetadataPatch(payload, { createMissingBots: true, knownAccounts })
     return { ok: true, ...result }
   } catch (error) {
     host?.logError('[web] workspace metadata patch failed', error)
     return { ok: true }
+  }
+}
+
+function currentSnapshot(): ReturnType<typeof getMobileWorkspaceSnapshot> {
+  try {
+    return getMobileWorkspaceSnapshot()
+  } catch {
+    return null
   }
 }
