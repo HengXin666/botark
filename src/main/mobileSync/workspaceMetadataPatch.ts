@@ -27,6 +27,8 @@ export interface WorkspaceMetadataApplyResult {
   botsUpdated: number
   botsCreated: number
   botsUnmatched: number
+  /** Group tree revision after this patch (botark#75). */
+  groupsRev: number
 }
 
 interface IncomingGroup {
@@ -96,6 +98,19 @@ function applyTreeFields(group: MobileSyncedGroup, raw: IncomingGroup): void {
 }
 
 /**
+ * Rev check (botark#75): a writer that sends a numeric `baseRev` must match the
+ * snapshot's `groupsRev`; writers without it (older desktops) skip the check.
+ * Returns the current rev when the writer is behind, otherwise null.
+ */
+export function staleGroupsRev(snapshot: MobileWorkspaceSnapshot | null | undefined, payload: unknown): number | null {
+  const root = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}
+  const base = root['baseRev']
+  if (typeof base !== 'number' || !Number.isFinite(base)) return null
+  const rev = snapshot?.groupsRev ?? 0
+  return base === rev ? null : rev
+}
+
+/**
  * Carry tree fields over from the previous snapshot for groups whose incoming
  * copy has none, so a browser that does not know about nesting cannot wipe it
  * by pushing a full snapshot.
@@ -129,8 +144,10 @@ export function applyWorkspaceMetadataPatch(
     botsMatched: 0,
     botsUpdated: 0,
     botsCreated: 0,
-    botsUnmatched: 0
+    botsUnmatched: 0,
+    groupsRev: snapshot.groupsRev ?? 0
   }
+  if (incoming.groups.length > 0) result.groupsRev += 1
 
   const groups: MobileSyncedGroup[] = snapshot.groups.map((group) => ({ ...group }))
   const groupIndex = new Map<string, MobileSyncedGroup>(groups.map((group) => [group.id, group]))
@@ -234,6 +251,7 @@ export function applyWorkspaceMetadataPatch(
       ...snapshot,
       updatedAtMs: Date.now(),
       groups: orderLike(nextGroups, incoming.groups),
+      groupsRev: result.groupsRev,
       bots,
       accounts
     },

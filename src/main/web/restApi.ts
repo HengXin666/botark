@@ -1179,6 +1179,10 @@ export class RestApi {
           throw new ApiError(400, 'invalid_workspace_metadata', 'groups 和 bots 必须是数组')
         }
         const result = await this.applyWorkspaceMetadata(body)
+        // botark#75: the writer's baseRev is behind; it should re-read GET /workspace and merge
+        if (result['code'] === 'stale_rev') {
+          throw new ApiError(409, 'stale_rev', `分组已被别处改过 (groupsRev ${String(result['groupsRev'])}), 先 GET /api/v1/workspace 重读再写`)
+        }
         sendJson(res, 200, { ...result, ok: true })
         return true
       }

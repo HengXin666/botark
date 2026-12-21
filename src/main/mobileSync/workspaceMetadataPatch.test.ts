@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
-import { applyWorkspaceMetadataPatch, keepGroupTree } from './workspaceMetadataPatch'
+import { applyWorkspaceMetadataPatch, keepGroupTree, staleGroupsRev } from './workspaceMetadataPatch'
 
 function baseSnapshot(): MobileWorkspaceSnapshot {
   return {
@@ -239,5 +239,24 @@ describe('group tree fields', () => {
       { id: 'g-work', name: 'Workspace', collapsed: true, parentId: 'g_hark', order: 3 },
       { id: 'g-new', name: 'New', collapsed: false }
     ])
+  })
+})
+
+// botark#75: groupsRev guards the tree against writers that read an old copy
+describe('groups rev', () => {
+  it('bumps groupsRev on a patch with groups and keeps it on one without', () => {
+    const one = applyWorkspaceMetadataPatch(baseSnapshot(), { groups: [{ id: 'g-work', name: 'Workspace' }], bots: [] })
+    expect([one.snapshot.groupsRev, one.result.groupsRev]).toEqual([1, 1])
+    const two = applyWorkspaceMetadataPatch(one.snapshot, { groups: [], bots: [] })
+    expect(two.snapshot.groupsRev).toBe(1)
+  })
+
+  it('flags a writer whose baseRev is behind and lets older writers through', () => {
+    const snapshot = { ...baseSnapshot(), groupsRev: 4 }
+    expect(staleGroupsRev(snapshot, { baseRev: 3, groups: [] })).toBe(4)
+    expect(staleGroupsRev(snapshot, { baseRev: 4, groups: [] })).toBeNull()
+    expect(staleGroupsRev(snapshot, { groups: [] })).toBeNull()
+    expect(staleGroupsRev(baseSnapshot(), { baseRev: 0 })).toBeNull()
+    expect(staleGroupsRev(null, { baseRev: 1 })).toBe(0)
   })
 })
