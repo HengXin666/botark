@@ -33,6 +33,8 @@ interface IncomingGroup {
   id?: unknown
   name?: unknown
   collapsed?: unknown
+  parentId?: unknown
+  order?: unknown
 }
 
 interface IncomingBot {
@@ -80,6 +82,38 @@ function accountFromHint(hint: WorkspaceMetadataAccountHint): MobileSyncedAccoun
 }
 
 /**
+ * Tree fields (HX-AIOA#906, botark#75): only touched when the patch carries
+ * them, so an older desktop that sends flat `{id, name}` groups keeps the
+ * parent and order another writer stored. `parentId: null` or `''` clears it.
+ */
+function applyTreeFields(group: MobileSyncedGroup, raw: IncomingGroup): void {
+  if (raw && 'parentId' in raw) {
+    const parentId = text(raw.parentId)
+    if (parentId && parentId !== group.id) group.parentId = parentId
+    else delete group.parentId
+  }
+  if (typeof raw?.order === 'number' && Number.isFinite(raw.order)) group.order = raw.order
+}
+
+/**
+ * Carry tree fields over from the previous snapshot for groups whose incoming
+ * copy has none, so a browser that does not know about nesting cannot wipe it
+ * by pushing a full snapshot.
+ */
+export function keepGroupTree(previous: MobileSyncedGroup[] | undefined, next: MobileSyncedGroup[]): MobileSyncedGroup[] {
+  const before = new Map((previous ?? []).map((group) => [group.id, group]))
+  return next.map((group) => {
+    const old = before.get(group.id)
+    if (!old || 'parentId' in group || 'order' in group) return group
+    return {
+      ...group,
+      ...(old.parentId ? { parentId: old.parentId } : {}),
+      ...(old.order !== undefined ? { order: old.order } : {})
+    }
+  })
+}
+
+/**
  * Merge a metadata-only patch into a workspace snapshot, matching bots by the
  * handle of their active account instead of by bot id.
  */
@@ -111,9 +145,11 @@ export function applyWorkspaceMetadataPatch(
         result.groupsRenamed += 1
       }
       if (typeof raw?.collapsed === 'boolean') existing.collapsed = raw.collapsed
+      applyTreeFields(existing, raw)
       continue
     }
     const created: MobileSyncedGroup = { id, name, collapsed: raw?.collapsed === true }
+    applyTreeFields(created, raw)
     groups.push(created)
     groupIndex.set(id, created)
     result.groupsCreated += 1
