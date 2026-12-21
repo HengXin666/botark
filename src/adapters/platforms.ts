@@ -57,6 +57,15 @@ export const PLATFORMS: readonly PlatformDescriptor[] = [
     availability: 'available',
     monogram: 'He',
     homeUrl: 'http://127.0.0.1:8642'
+  },
+  {
+    id: 'heymomo',
+    name: 'Hey Momo',
+    description: 'Hey Momo 个人 AI 助手 · Cookie 会话、SSE 流式与每周 Token 额度',
+    availability: 'available',
+    monogram: 'HM',
+    homeUrl: 'https://hey-momo.com/app',
+    loginUrl: 'https://hey-momo.com/app'
   }
 ]
 

@@ -2,6 +2,14 @@
 
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Hey Momo 平台接入**: heymomo PlatformId + HeyMomoAdapter (Cookie 会话, SSE 流式). 主进程 heymomoClient / heymomoIpc / heymomoStore; AddBotDialog 新增粘贴 Cookie 的 HeyMomoConnectStep. (#74)
+
+### Validation
+- npm run typecheck / npm run build 通过; xvfb 隔离 Electron: 新建 Bot → 选 Hey Momo → 粘贴 Cookie → 建 Bot 成功, 账号 online (handle loli69); 发消息链路走到服务端 Momo is still being set up 503 的 gate (账号 setup.status 仍是 setting_up).
+
 ## [1.11.1] - 2026-12-20
 
 ### Fixed

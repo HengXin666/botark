@@ -45,13 +45,14 @@ const AUDITED_STORES: ReadonlyArray<{ id: string; label: string; fileName: strin
   { id: 'grok-tokens', label: 'Grok Sand 令牌保险箱', fileName: 'grok-sand-tokens.json' },
   { id: 'dot-tokens', label: 'Dot OAuth 凭据保险箱', fileName: 'dot-accounts.json' },
   { id: 'hermes-accounts', label: 'Hermes 网关密钥保险箱', fileName: 'hermes-accounts.json' },
+  { id: 'heymomo-accounts', label: 'Hey Momo Cookie 保险箱', fileName: 'heymomo-accounts.json' },
   { id: 'mobile-sync', label: 'iOS 配对设备令牌哈希库', fileName: 'mobile-sync-devices.json' },
   { id: 'api-keys', label: 'REST API 密钥哈希库', fileName: 'api-keys.json' },
   { id: 'secrets-vault', label: '记忆快照与私密数据保险箱', fileName: VAULT_FILE }
 ]
 
 const PLATFORM_SECURITY_SPECS: Record<
-  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity',
+  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'heymomo',
   { transportProtocol: string; credentialIsolation: string }
 > = {
   'meta-muse': {
@@ -77,6 +78,10 @@ const PLATFORM_SECURITY_SPECS: Record<
   antigravity: {
     transportProtocol: 'Google gRPC-Web (JSPB) + StreamAgentStateUpdates（TLS 1.3）',
     credentialIsolation: '独立 persist 分区 Google 会话 + 主进程 SAPISIDHASH 签名（渲染层零 Cookie 接触）'
+  },
+  heymomo: {
+    transportProtocol: 'HTTPS REST + SSE（主进程代理转发）',
+    credentialIsolation: '主进程 0600 文件 Cookie 存储（渲染层零 Cookie 接触）'
   }
 }
 

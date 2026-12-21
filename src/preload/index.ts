@@ -6,6 +6,7 @@ import {
   GROK_CHANNELS,
   HARK_CHANNELS,
   HERMES_CHANNELS,
+  HEYMOMO_CHANNELS,
   MUSE_CHANNELS,
   UPDATE_CHANNELS,
   VAULT_CHANNELS,
@@ -15,6 +16,7 @@ import {
   type GrokMainEvent,
   type HarkMainEvent,
   type HermesMainEvent,
+  type HeyMomoMainEvent,
   type MuseMainEvent,
   type UpdateStatusEvent
 } from '@shared/ipc'
@@ -200,6 +202,18 @@ const bridge: BotHubBridge = {
       const handler = (_event: unknown, payload: HermesMainEvent) => listener(payload)
       ipcRenderer.on(HERMES_CHANNELS.event, handler)
       return () => ipcRenderer.removeListener(HERMES_CHANNELS.event, handler)
+    }
+  },
+  heymomo: {
+    configure: (request) => ipcRenderer.invoke(HEYMOMO_CHANNELS.configure, request),
+    authStatus: (accountId) => ipcRenderer.invoke(HEYMOMO_CHANNELS.authStatus, accountId),
+    listAccounts: () => ipcRenderer.invoke(HEYMOMO_CHANNELS.listAccounts),
+    clearAuth: (accountId) => ipcRenderer.invoke(HEYMOMO_CHANNELS.clearAuth, accountId),
+    rpc: (request) => ipcRenderer.invoke(HEYMOMO_CHANNELS.rpc, request),
+    onEvent: (listener) => {
+      const handler = (_event: unknown, payload: HeyMomoMainEvent) => listener(payload)
+      ipcRenderer.on(HEYMOMO_CHANNELS.event, handler)
+      return () => ipcRenderer.removeListener(HEYMOMO_CHANNELS.event, handler)
     }
   },
   antigravity: {

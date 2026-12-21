@@ -60,6 +60,8 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [grokAccountChoiceOpen, setGrokAccountChoiceOpen] = useState(false)
   const [hermesConnectOpen, setHermesConnectOpen] = useState(false)
   const [hermesReady, setHermesReady] = useState<{ handle: string; displayName: string } | null>(null)
+  const [heyMomoConnectOpen, setHeyMomoConnectOpen] = useState(false)
+  const [heyMomoReady, setHeyMomoReady] = useState<{ handle: string; displayName: string } | null>(null)
   const { phase } = login
   const t = useT()
   const locale = usePrefsStore((s) => s.locale)
@@ -116,6 +118,9 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
     if (hermesReady && !created.current) {
       void window.electron?.hermes?.clearAuth?.(login.accountId).catch(() => undefined)
     }
+    if (heyMomoReady && !created.current) {
+      void window.electron?.heymomo?.clearAuth?.(login.accountId).catch(() => undefined)
+    }
     login.discard()
     onClose()
   }
@@ -127,6 +132,10 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
     }
     if (platformId === 'hermes') {
       setHermesConnectOpen(true)
+      return
+    }
+    if (platformId === 'heymomo') {
+      setHeyMomoConnectOpen(true)
       return
     }
     login.start(platformId)
@@ -148,8 +157,8 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
         {
           key: login.accountId,
           accountId: login.accountId,
-          displayName: hermesReady?.displayName || name,
-          handle: hermesReady?.handle || ''
+          displayName: hermesReady?.displayName || heyMomoReady?.displayName || name,
+          handle: hermesReady?.handle || heyMomoReady?.handle || ''
         }
       ]
     })
@@ -158,10 +167,12 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
   const platform = phase.kind === 'idle' ? undefined : getPlatform(phase.platformId)
   const title = batch
     ? t('Batch import Muse accounts')
-    : hermesReady
+    : hermesReady || heyMomoReady
       ? t('Set up your bot')
       : hermesConnectOpen && phase.kind === 'idle'
         ? t('Connect Hermes')
+        : heyMomoConnectOpen && phase.kind === 'idle'
+          ? 'Connect Hey Momo'
         : grokAccountChoiceOpen && phase.kind === 'idle'
           ? '添加 Grok Bot'
           : phase.kind === 'idle'
@@ -188,11 +199,14 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
           >
             <ChevronLeft />
           </IconButton>
-        ) : hermesConnectOpen && !hermesReady && phase.kind === 'idle' ? (
+        ) : ((hermesConnectOpen && !hermesReady) || (heyMomoConnectOpen && !heyMomoReady)) && phase.kind === 'idle' ? (
           <IconButton
             label={t('Back')}
             size="sm"
-            onClick={() => setHermesConnectOpen(false)}
+            onClick={() => {
+              setHermesConnectOpen(false)
+              setHeyMomoConnectOpen(false)
+            }}
             className="-ml-1"
           >
             <ChevronLeft />
@@ -263,6 +277,19 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
               }}
             />
           )}
+          {!batch && phase.kind === 'idle' && heyMomoConnectOpen && !heyMomoReady && (
+            <HeyMomoConnectStep key="heymomo-connect" accountId={login.accountId} onConnected={(info) => setHeyMomoReady(info)} />
+          )}
+          {!batch && phase.kind === 'idle' && heyMomoReady && (
+            <NameStep
+              key="heymomo-name"
+              platformId="heymomo"
+              template={template}
+              onTemplate={setTemplate}
+              defaultName={freshName(localizeTemplate(template, locale).name || 'Hey Momo', bots.map((b) => b.name))}
+              onDone={(name, avatar) => finish('heymomo', name, avatar)}
+            />
+          )}
           {!batch && phase.kind === 'idle' && hermesReady && (
             <NameStep
               key="hermes-name"
@@ -276,7 +303,7 @@ function AddBotFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
               onDone={(name, avatar) => finish('hermes', name, avatar)}
             />
           )}
-          {!batch && phase.kind === 'idle' && !grokAccountChoiceOpen && !hermesConnectOpen && !hermesReady && (
+          {!batch && phase.kind === 'idle' && !grokAccountChoiceOpen && !hermesConnectOpen && !hermesReady && !heyMomoConnectOpen && !heyMomoReady && (
             <PlatformStep
               key="platform"
               listRef={listRef}
@@ -912,6 +939,91 @@ function TemplateStep({ selected, onPick }: { selected: string; onPick: (templat
         })}
       </ul>
     </div>
+  )
+}
+
+function HeyMomoConnectStep({
+  accountId,
+  onConnected
+}: {
+  accountId: string
+  onConnected: (info: { handle: string; displayName: string }) => void
+}) {
+  const platform = getPlatform('heymomo')
+  const t = useT()
+  const [cookie, setCookie] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [setup, setSetup] = useState<string | undefined>()
+
+  const handleConnect = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const heymomo = getBridge()?.heymomo
+    if (!heymomo?.configure) {
+      setError('需要在 Electron 桌面端中连接 Hey Momo')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const st = await heymomo.configure({ accountId, cookie: cookie.trim(), displayName: 'Hey Momo' })
+      if (!st.signedIn) {
+        setError(st.error || 'Hey Momo Cookie 无效')
+        return
+      }
+      setSetup(st.setup)
+      if (st.setup === 'setting_up') setError('Momo 还在 setting_up，等它就绪后才能聊天')
+      onConnected({ handle: st.handle || st.displayName || 'Hey Momo', displayName: st.displayName || 'Hey Momo' })
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void handleConnect(e)} className="flex animate-step-in flex-col gap-3 pt-1">
+      <div className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3">
+        <PlatformGlyph platform={platform} size="md" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13.5px] font-medium text-ink">Hey Momo · 协议化聊天</p>
+          <p className="text-[11.5px] text-ink-secondary">粘贴浏览器 Cookie（momo_session / neo_session）</p>
+        </div>
+      </div>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-[12px] font-medium text-ink-secondary">Cookie</span>
+        <textarea
+          value={cookie}
+          onChange={(e) => setCookie(e.target.value)}
+          placeholder="momo_session=...; neo_session=..."
+          spellCheck={false}
+          required
+          rows={4}
+          className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 font-mono text-[12px] text-ink outline-none focus:border-accent-600 focus:ring-3 focus:ring-accent-100"
+        />
+      </label>
+
+      <p className="text-[11.5px] text-ink-muted">
+        浏览器打开 https://hey-momo.com/app 登录 → F12 → Network → 任意 /api/ 请求 → 请求标头里 cookie 的整行
+      </p>
+
+      {setup === 'setting_up' && (
+        <p className="text-[11.5px] text-status-error">Momo 还在 setting_up</p>
+      )}
+
+      {error && (
+        <p className="text-[12px] text-status-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <Button type="submit" variant="primary" disabled={busy || !cookie.trim()}>
+          {busy ? t('Connecting…') : t('Connect & Continue')}
+        </Button>
+      </div>
+    </form>
   )
 }
 

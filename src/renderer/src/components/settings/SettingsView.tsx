@@ -95,7 +95,8 @@ const PLATFORM_LABELS: Record<PlatformId, string> = {
   grok: 'Grok Bot',
   hark: 'Hark Pro',
   hermes: 'Hermes',
-  antigravity: 'Antigravity'
+  antigravity: 'Antigravity',
+  heymomo: 'Hey Momo'
 }
 
 export function SettingsView() {

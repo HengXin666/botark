@@ -95,6 +95,14 @@ export const PLATFORM_INSPECTORS: Record<PlatformId, PlatformInspectorSpec> = {
       { id: 'computer', label: 'Environments' },
       { id: 'members', label: 'Agents' }
     ]
+  },
+  heymomo: {
+    platformId: 'heymomo',
+    displayName: 'Hey Momo',
+    protocolLabel: 'Cookie + SSE · Web API',
+    supportsWebSession: false,
+    supportsQuickNewConversation: false,
+    tabs: [{ id: 'overview', label: 'Overview' }]
   }
 }
 

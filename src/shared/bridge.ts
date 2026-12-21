@@ -53,6 +53,11 @@ import type {
   HermesMainEvent,
   HermesRpcRequest,
   HermesRpcResponse,
+  HeyMomoAuthStatus,
+  HeyMomoConfigureRequest,
+  HeyMomoMainEvent,
+  HeyMomoRpcRequest,
+  HeyMomoRpcResponse,
   AntigravityAuthStatus,
   AntigravityMainEvent,
   AntigravityOpenLoginRequest,
@@ -282,6 +287,15 @@ export interface AntigravityBridge {
   onEvent(listener: (event: AntigravityMainEvent) => void): () => void
 }
 
+export interface HeyMomoBridge {
+  configure(request: HeyMomoConfigureRequest): Promise<HeyMomoAuthStatus>
+  authStatus(accountId: string): Promise<HeyMomoAuthStatus>
+  listAccounts(): Promise<HeyMomoAuthStatus[]>
+  clearAuth(accountId: string): Promise<HeyMomoAuthStatus>
+  rpc(request: HeyMomoRpcRequest): Promise<HeyMomoRpcResponse>
+  onEvent(listener: (event: HeyMomoMainEvent) => void): () => void
+}
+
 export interface MobileSyncBridge {
   getState(): Promise<MobileSyncStateView>
   start(): Promise<MobileSyncStateView>
@@ -337,6 +351,7 @@ export interface BotHubBridge {
   readonly dot: DotBridge
   readonly hermes: HermesBridge
   readonly antigravity: AntigravityBridge
+  readonly heymomo: HeyMomoBridge
   readonly mobileSync?: MobileSyncBridge
   readonly apiKeys?: ApiKeysBridge
   readonly vault?: VaultBridge

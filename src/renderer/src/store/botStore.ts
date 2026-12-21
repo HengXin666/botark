@@ -2274,6 +2274,8 @@ export const useBotStore = create<BotHubState>()(
           await bridge.webViews?.clearPartition?.(accountId)
         } else if (account.platformId === 'hermes' && bridge?.hermes?.clearAuth) {
           await bridge.hermes.clearAuth(accountId)
+        } else if (account.platformId === 'heymomo' && bridge?.heymomo?.clearAuth) {
+          await bridge.heymomo.clearAuth(accountId)
         } else if (account.platformId === 'antigravity' && bridge?.antigravity?.clearAuth) {
           await bridge.antigravity.clearAuth(accountId)
           await bridge.webViews?.clearPartition?.(accountId)

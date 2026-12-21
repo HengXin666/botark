@@ -14,6 +14,7 @@ import { registerDotIpc } from './dot/dotIpc'
 import { closeCelsiusWatcher } from './dot/dotClient'
 import { registerHermesIpc } from './hermes/hermesIpc'
 import { cancelAllHermesRuns } from './hermes/hermesClient'
+import { registerHeyMomoIpc } from './heymomo/heymomoIpc'
 import { registerAntigravityIpc } from './antigravity/antigravityIpc'
 import { cancelAllAntigravityRuns } from './antigravity/antigravityClient'
 import { registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
@@ -328,6 +329,7 @@ app.whenReady().then(async () => {
   registerHarkIpc()
   registerDotIpc()
   registerHermesIpc()
+  registerHeyMomoIpc()
   registerAntigravityIpc()
   registerMobileSyncIpc()
   registerVaultIpc()

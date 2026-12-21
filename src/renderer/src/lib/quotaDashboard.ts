@@ -8,7 +8,8 @@ export const QUOTA_CHANNEL_LABELS: Record<string, string> = {
   'meta-muse': 'Meta Muse',
   dot: 'Dot',
   hermes: 'Hermes',
-  antigravity: 'Antigravity'
+  antigravity: 'Antigravity',
+  heymomo: 'Hey Momo'
 }
 
 export interface QuotaAccountDimension {
