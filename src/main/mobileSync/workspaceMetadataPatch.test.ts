@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
-import { applyWorkspaceMetadataPatch } from './workspaceMetadataPatch'
+import { applyWorkspaceMetadataPatch, keepGroupTree } from './workspaceMetadataPatch'
 
 function baseSnapshot(): MobileWorkspaceSnapshot {
   return {
@@ -196,5 +196,48 @@ describe('group order', () => {
     }
     const { snapshot: next } = applyWorkspaceMetadataPatch(snapshot, payload)
     expect(next.groups.map((group) => group.id)).toEqual(['grp_pro2', 'g-work', 'grp_pro1'])
+  })
+})
+
+// HX-AIOA#906 / botark#75: HX-AIOA writes a nested group tree; the VPS keeps it
+describe('group tree fields', () => {
+  const tree = {
+    groups: [
+      { id: 'g_root_aioa', name: 'AIOA使用中', order: 0 },
+      { id: 'g_hark', name: 'Hark', parentId: 'g_root_aioa' },
+      { id: 'g-work', name: 'Workspace', parentId: 'g_hark', order: 3 }
+    ],
+    bots: []
+  }
+
+  it('stores parentId and order on created and existing groups', () => {
+    const { snapshot } = applyWorkspaceMetadataPatch(baseSnapshot(), tree)
+    const byId = new Map(snapshot.groups.map((group) => [group.id, group]))
+    expect(byId.get('g_hark')?.parentId).toBe('g_root_aioa')
+    expect(byId.get('g_root_aioa')?.order).toBe(0)
+    expect(byId.get('g_root_aioa')?.parentId).toBeUndefined()
+    expect(byId.get('g-work')).toMatchObject({ parentId: 'g_hark', order: 3 })
+  })
+
+  it('keeps the tree when an older desktop sends flat groups', () => {
+    const { snapshot: nested } = applyWorkspaceMetadataPatch(baseSnapshot(), tree)
+    const { snapshot } = applyWorkspaceMetadataPatch(nested, { groups: [{ id: 'g-work', name: 'Workspace 2' }], bots: [] })
+    expect(snapshot.groups.find((group) => group.id === 'g-work')).toMatchObject({ name: 'Workspace 2', parentId: 'g_hark', order: 3 })
+  })
+
+  it('clears parentId on null and ignores a self parent', () => {
+    const { snapshot: nested } = applyWorkspaceMetadataPatch(baseSnapshot(), tree)
+    const { snapshot } = applyWorkspaceMetadataPatch(nested, { groups: [{ id: 'g-work', name: 'Workspace', parentId: null }, { id: 'g_hark', name: 'Hark', parentId: 'g_hark' }], bots: [] })
+    expect(snapshot.groups.find((group) => group.id === 'g-work')?.parentId).toBeUndefined()
+    expect(snapshot.groups.find((group) => group.id === 'g_hark')?.parentId).toBeUndefined()
+  })
+
+  it('a browser snapshot without tree fields keeps the stored tree', () => {
+    const before = [{ id: 'g-work', name: 'Workspace', collapsed: false, parentId: 'g_hark', order: 3 }]
+    const kept = keepGroupTree(before, [{ id: 'g-work', name: 'Workspace', collapsed: true }, { id: 'g-new', name: 'New', collapsed: false }])
+    expect(kept).toEqual([
+      { id: 'g-work', name: 'Workspace', collapsed: true, parentId: 'g_hark', order: 3 },
+      { id: 'g-new', name: 'New', collapsed: false }
+    ])
   })
 })

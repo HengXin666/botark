@@ -30,6 +30,10 @@ export interface MobileSyncedGroup {
   id: string
   name: string
   collapsed: boolean
+  /** Parent group id for nested trees written by HX-AIOA (HX-AIOA#906); absent for top level. */
+  parentId?: string
+  /** Sort key among siblings (HX-AIOA#906). */
+  order?: number
 }
 
 export interface MobileSyncedHarkProject {

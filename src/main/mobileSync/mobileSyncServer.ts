@@ -27,6 +27,7 @@ import {
   type PairedMobileDeviceView
 } from '@shared/mobileSync'
 import { readJsonFile, writeJsonAtomic } from '../jsonFile'
+import { keepGroupTree } from './workspaceMetadataPatch'
 import {
   encryptAesGcmCombined,
   fingerprintFromKey,
@@ -491,6 +492,8 @@ export class MobileSyncServer {
   updateSnapshot(snapshot: MobileWorkspaceSnapshot): void {
     this.latestSnapshot = {
       ...snapshot,
+      // A browser push does not know group nesting; keep the tree HX-AIOA wrote (botark#75)
+      groups: keepGroupTree(this.latestSnapshot?.groups, snapshot.groups ?? []),
       hostName: this.hostLabel,
       updatedAtMs: Date.now()
     }
