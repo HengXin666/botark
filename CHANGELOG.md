@@ -10,6 +10,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 ### Validation
 - npm run typecheck / npm run build 通过; xvfb 隔离 Electron: 新建 Bot → 选 Hey Momo → 粘贴 Cookie → 建 Bot 成功, 账号 online (handle loli69); POST /api/beta/gate/join 后 6 号 setup ready, UI 发消息拿到真实 Momo 回复 (新加坡大雨 25°C).
 
+## [1.11.2] - 2026-12-23
+
+### Fixed
+- **客户端主进程内存**: 启动时不再为代理存储里的每个账号打开存储分区 (此前 600 多个分区常驻约 1 GB), 改为第一次用到时打开, 打开时先挂阻断代理规则再套账号代理, 不会走真实 IP; Hark 活动监视去重只存消息指纹, 不存整份 JSON; REST API 事件回放缓冲加 1000 条上限.
+
+### Validation
+- `npx vitest run src/main src/shared` 539 个用例中 538 通过 (余下 `mcp/hub.test.ts` 计时用例单跑通过, 与本改动无关); `npm run typecheck` 通过.
+
 ## [1.11.1] - 2026-12-20
 
 ### Fixed
