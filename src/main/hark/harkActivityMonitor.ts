@@ -3,7 +3,7 @@
  * so switching to it shows the current transcript; falls back to `/api/sync/poll` when SSE cannot connect.
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Session } from 'electron'
 import {
   HARK_API_BASE,
@@ -45,7 +45,11 @@ interface ActivityWatch {
   /** Message ids changed since the last publish; frames are coalesced into one update. */
   pending: Set<string>
   flushTimer: ReturnType<typeof setTimeout> | null
-  /** Last published content per message, so a reconnect snapshot does not resend the transcript. */
+  /**
+   * Digest of the last published content per message, so a reconnect snapshot
+   * does not resend the transcript. A digest, not the JSON: keeping the JSON
+   * held a second full copy of every watched transcript for the whole run.
+   */
   sent: Map<string, string>
   /** Last failure logged, so a flapping stream does not flood the log. */
   lastError: string | null
@@ -112,6 +116,11 @@ function publish(state: HarkConversationSyncState, watch: ActivityWatch): void {
   watch.flushTimer = setTimeout(() => flush(state, watch), ACTIVITY_PUBLISH_COALESCE_MS)
 }
 
+/** Short content digest used to drop unchanged messages. */
+export function messageDigest(message: HarkChatMessage): string {
+  return createHash('sha1').update(JSON.stringify(message)).digest('base64')
+}
+
 function flush(state: HarkConversationSyncState, watch: ActivityWatch): void {
   watch.flushTimer = null
   if (watch.stopped) return
@@ -122,7 +131,7 @@ function flush(state: HarkConversationSyncState, watch: ActivityWatch): void {
   for (const id of watch.pending) {
     const message = state.messages.get(id)
     if (!message) continue
-    const signature = JSON.stringify(message)
+    const signature = messageDigest(message)
     if (watch.sent.get(id) === signature) continue
     watch.sent.set(id, signature)
     messages.push(message)

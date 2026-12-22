@@ -6,25 +6,32 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 const dir = mkdtempSync(join(tmpdir(), 'bothub-proxy-'))
 const setProxy = vi.fn(async (_cfg: unknown) => undefined)
 let encryptionAvailable = true
+const appListeners = new Map<string, (...args: unknown[]) => void>()
+const fromPartition = vi.fn((_partition: string) => ({ setProxy }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => dir },
+  app: {
+    getPath: () => dir,
+    on: (event: string, listener: (...args: unknown[]) => void) => appListeners.set(event, listener)
+  },
   safeStorage: {
     isAsyncEncryptionAvailable: async () => encryptionAvailable,
     decryptStringAsync: async () => {
       throw new Error('bad key')
     }
   },
-  session: { fromPartition: () => ({ setProxy }) }
+  session: { fromPartition: (partition: string) => fromPartition(partition) }
 }))
 vi.mock('../webContentsViewManager', () => ({ partitionForAccount: (id: string) => `persist:test-${id}` }))
 
-const { applyAllStoredProxies, applyProxyToPartition, loadProxyConfig, ProxyConfigUnreadableError } = await import('./accountProxy')
+const { applyAllStoredProxies, applyProxyToPartition, loadProxyConfig, ProxyConfigUnreadableError, storedAccountForStoragePath } =
+  await import('./accountProxy')
 const { parseSubscription, subscriptionNodesToLines } = await import('./subscription')
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 beforeEach(() => {
   setProxy.mockClear()
+  fromPartition.mockClear()
   encryptionAvailable = true
   writeFileSync(join(dir, 'muse-account-proxy.json'), JSON.stringify({ acc1: { enc: 'AAAA' } }))
 })
@@ -47,13 +54,43 @@ describe('account proxy fails closed', () => {
     expect(setProxy).toHaveBeenCalledWith({ mode: 'system' })
   })
 
-  it('applies every stored account at startup without throwing', async () => {
-    const log = vi.fn()
-    await applyAllStoredProxies(log)
-    // Blocked before decrypting, and stays blocked when decryption fails.
-    expect(setProxy.mock.calls.length).toBeGreaterThanOrEqual(1)
+  it('does not open every stored partition at startup', async () => {
+    writeFileSync(
+      join(dir, 'muse-account-proxy.json'),
+      JSON.stringify(Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`acc${i}`, { enc: 'AAAA' }])))
+    )
+    await applyAllStoredProxies(vi.fn())
+    expect(fromPartition).not.toHaveBeenCalled()
+    expect(setProxy).not.toHaveBeenCalled()
+    expect(appListeners.has('session-created')).toBe(true)
+  })
+
+  it('blocks a stored partition as soon as it is created, then keeps it blocked when unreadable', async () => {
+    await applyAllStoredProxies(vi.fn())
+    const onCreated = appListeners.get('session-created')!
+    const created = { storagePath: join(dir, 'Partitions', 'test-acc1'), setProxy: vi.fn(async () => undefined) }
+    onCreated(created)
+    // Synchronously, before the creator can send a request.
+    expect(created.setProxy).toHaveBeenCalledWith({ proxyRules: 'http://127.0.0.1:9', proxyBypassRules: '' })
+    await new Promise((r) => setTimeout(r, 10))
+    // The stored config is then applied; it cannot be decrypted, so it stays blocked.
+    expect(fromPartition).toHaveBeenCalledWith('persist:test-acc1')
+    expect(setProxy).toHaveBeenCalled()
     for (const [cfg] of setProxy.mock.calls) expect(cfg).toMatchObject({ proxyRules: 'http://127.0.0.1:9' })
-    expect(log).toHaveBeenCalledOnce()
+  })
+
+  it('ignores sessions without a stored proxy', async () => {
+    await applyAllStoredProxies(vi.fn())
+    const created = { storagePath: join(dir, 'Partitions', 'test-other'), setProxy: vi.fn(async () => undefined) }
+    appListeners.get('session-created')!(created)
+    appListeners.get('session-created')!({ storagePath: null, setProxy: created.setProxy })
+    expect(created.setProxy).not.toHaveBeenCalled()
+  })
+
+  it('maps a partition directory back to its account', () => {
+    expect(storedAccountForStoragePath('/u/Partitions/test-acc2/', ['acc1', 'acc2'])).toBe('acc2')
+    expect(storedAccountForStoragePath('/u/Partitions/TEST-ACC1', ['acc1'])).toBe('acc1')
+    expect(storedAccountForStoragePath('/u', ['acc1'])).toBeUndefined()
   })
 })
 
