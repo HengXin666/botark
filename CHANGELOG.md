@@ -4,6 +4,16 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-23
+
+### Added
+- **侧栏嵌套分组**: 分组可设上级分组 (`parentId`, 旧数据不迁移, 缺省即顶层). 侧栏按树缩进显示, 折叠父分组连同子分组一起收起; 「管理分组」对话框与设置「侧边栏分组管理」每行有上级分组选择器, 上移/下移只在同级内移动, 拖到别的行即并入那一层; 侧栏里把分组标题拖到另一分组标题上即设为其子分组. 不能把分组放到自己或自己的子孙下; 删除父分组时子分组上移到它的上级, 组内 Bot 移到上级分组.
+- **与 VPS 双向分组同步, 离线后可追平**: 三方比对 (本地 / VPS / 上次同步基线) 新增每个分组的上级分组和每个同级列表的顺序. 只有本地改的自动推送, 只有 VPS 改的自动拉回本地, 两边都改的才留在逐项确认对话框. 推送带 `parentId` / `order` 和 `baseRev`; VPS 返回 409 `stale_rev` 时重新比对重试一次. 启动、窗口聚焦、联网和每 5 分钟各比对一次; 先读新接口 `GET /api/v1/workspace/groups` 的 `groupsRev`, 与本地签名都没变 (且 30 分钟内同步过) 就跳过. VPS Web UI 收到的元数据补丁也会带上上级分组. (botark#75, HX-AIOA#906)
+
+### Validation
+- `npx vitest run src/shared src/renderer src/main/mobileSync src/main/web` 62 个文件 521 个用例通过; `npm run typecheck`, `npm run build:web` 通过.
+
+
 ## [1.12.1] - 2026-12-23
 
 ### Fixed
@@ -15,8 +25,6 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 ## [1.12.0] - 2026-12-23
 
 ### Added
-- **侧栏嵌套分组**: 分组可设上级分组 (`parentId`, 旧数据不迁移, 缺省即顶层). 侧栏按树缩进显示, 折叠父分组连同子分组一起收起; 「管理分组」对话框与设置「侧边栏分组管理」每行有上级分组选择器, 上移/下移只在同级内移动, 拖到别的行即并入那一层; 侧栏里把分组标题拖到另一分组标题上即设为其子分组. 不能把分组放到自己或自己的子孙下; 删除父分组时子分组上移到它的上级, 组内 Bot 移到上级分组.
-- **与 VPS 双向分组同步, 离线后可追平**: 三方比对 (本地 / VPS / 上次同步基线) 新增每个分组的上级分组和每个同级列表的顺序. 只有本地改的自动推送, 只有 VPS 改的自动拉回本地, 两边都改的才留在逐项确认对话框. 推送带 `parentId` / `order` 和 `baseRev`; VPS 返回 409 `stale_rev` 时重新比对重试一次. 启动、窗口聚焦、联网和每 5 分钟各比对一次; 先读新接口 `GET /api/v1/workspace/groups` 的 `groupsRev`, 与本地签名都没变 (且 30 分钟内同步过) 就跳过. VPS Web UI 收到的元数据补丁也会带上上级分组. (botark#75, HX-AIOA#906)
 - **回调新增 `run.started` / `run.failed`**: 收下一次发送后, 上游第一个思考 / 工具 / 正文片段到达时投一次 `run.started`; 上游失败 (连不上 / 出口 IP 被拒 → `upstream_unreachable`, 用量封顶 → `quota_limit` 并附 `{used,total,resetAt}`, 401 → `auth`, 其他 → `other`) 且回合还没开始时立刻投 `run.failed`, 之后不再投 `run.started`. 注册时 `events` 可选这两个, 只订 `message.completed` 的旧回调收不到; `notify:false` 对所有事件生效. Hark 任务以 `cost_capped` / `failed` 结束且没有输出时, `message.completed` 现在立即以 `status: "error"` 结束, 不再空等. (HengXin666/HX-AIOA#1055)
 - **Hey Momo 平台接入**: heymomo PlatformId + HeyMomoAdapter (Cookie 会话, SSE 流式). 主进程 heymomoClient / heymomoIpc / heymomoStore; AddBotDialog 新增粘贴 Cookie 的 HeyMomoConnectStep. (#74)
 
