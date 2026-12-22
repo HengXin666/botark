@@ -23,6 +23,7 @@ export interface HeyMomoAuthStatus {
   displayName?: string
   setup?: string
   aiConsent?: boolean
+  betaGate?: boolean
   error?: string
 }
 
@@ -57,6 +58,7 @@ export type HeyMomoMainEvent =
 
 export type HeyMomoRpcRequest =
   | { accountId: string; op: 'tokens' }
+  | { accountId: string; op: 'joinBeta' }
   | { accountId: string; op: 'sendMessage'; botId?: string; text: string }
 
 export type HeyMomoRpcResponse =

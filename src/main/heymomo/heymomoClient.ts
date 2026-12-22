@@ -18,6 +18,8 @@ function errorOf(text: string, status: number): string {
     const j = JSON.parse(text) as { error?: string; message?: string }
     const raw = j.error || j.message || text
     if (/ai-consent|ai consent/i.test(raw)) return '请先在 https://hey-momo.com/app 同意 AI 使用条款 (ai-consent)'
+    if (/still being set up/i.test(raw)) return 'Momo 账号还在初始化, 稍后再试'
+    if (/short on memory|isn't running right now/i.test(raw)) return 'Hey Momo 服务器暂时不可用, 稍后再试'
     if (status === 401) return 'Cookie 无效或已过期'
     return raw || `HTTP ${status}`
   } catch {
@@ -74,6 +76,7 @@ export interface HeyMomoProbe {
   email?: string
   setup?: string
   aiConsent?: boolean
+  betaGate?: boolean
   error?: string
 }
 
@@ -83,6 +86,7 @@ export async function probeHeyMomo(cookie: string): Promise<HeyMomoProbe> {
       user?: { id?: string; name?: string; handle?: string; email?: string }
       setup?: { status?: string }
       onboarding?: { aiConsent?: boolean }
+      betaGate?: boolean
     }
     return {
       ok: true,
@@ -91,11 +95,16 @@ export async function probeHeyMomo(cookie: string): Promise<HeyMomoProbe> {
       handle: me.user?.handle,
       email: me.user?.email,
       setup: me.setup?.status,
-      aiConsent: Boolean(me.onboarding?.aiConsent)
+      aiConsent: Boolean(me.onboarding?.aiConsent),
+      betaGate: me.betaGate === true
     }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+export async function joinHeyMomoBeta(cookie: string): Promise<void> {
+  await call(cookie, '/beta/gate/join', { method: 'POST', body: JSON.stringify({ client: 'web' }) })
 }
 
 export async function getHeyMomoTokens(cookie: string): Promise<unknown> {

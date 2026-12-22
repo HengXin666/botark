@@ -7,7 +7,7 @@ import {
   type HeyMomoRpcRequest,
   type HeyMomoRpcResponse
 } from '@shared/ipc'
-import { getHeyMomoTokens, normalizeHeyMomoCookie, probeHeyMomo, sendHeyMomoMessage } from './heymomoClient'
+import { getHeyMomoTokens, joinHeyMomoBeta, normalizeHeyMomoCookie, probeHeyMomo, sendHeyMomoMessage } from './heymomoClient'
 import { clearHeyMomoAccount, getHeyMomoAccount, listHeyMomoAccountRecords, saveHeyMomoAccount } from './heymomoStore'
 
 function broadcast(payload: HeyMomoMainEvent): void {
@@ -39,6 +39,14 @@ async function runHeyMomoRpc(req: HeyMomoRpcRequest): Promise<HeyMomoRpcResponse
   try {
     if (req.op === 'tokens') {
       return { ok: true, data: await getHeyMomoTokens(acc.cookie) }
+    }
+    if (req.op === 'joinBeta') {
+      await joinHeyMomoBeta(acc.cookie)
+      const probe = await probeHeyMomo(acc.cookie)
+      return {
+        ok: true,
+        data: { setup: probe.setup, betaGate: probe.betaGate, aiConsent: probe.aiConsent }
+      }
     }
     if (req.op === 'sendMessage') {
       const messageId = `hm-${Date.now()}`
@@ -113,7 +121,8 @@ export function registerHeyMomoIpc(): void {
       handle,
       displayName: saved.displayName,
       setup: probe.setup,
-      aiConsent: probe.aiConsent
+      aiConsent: probe.aiConsent,
+      betaGate: probe.betaGate
     }
   })
 

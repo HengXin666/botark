@@ -2,6 +2,12 @@
 
 2026-12-21 实测。基址 https://hey-momo.com/api，认证只用浏览器 Cookie：momo_session + neo_session（两者同值）。Cookie 只在主进程持有。
 
+## beta gate (2026-12-22)
+
+- GET /api/me 返回 betaGate (期望 false) 与 beta ({cohort:'beta-1'})。betaGate:true 时网页停在 "Hey Momo is in beta" 页, setup 可能显示 error。
+- POST /api/beta/gate/join {"client":"web"} -> 200, betaGate 消失, setup 转 ready (若之前卡 setting_up/error 会立即重算)。
+- 否则不 join 的账号会被移除。
+
 ## 账号状态与 onboarding
 
 - GET /api/me → {user:{id,name,email,handle}, setup:{status,detail}, onboarding:{needed,aiConsent,callsConsent,tour,examplesHidden}, tokens:{...}}
@@ -35,4 +41,4 @@ SSE event: 名与 data：
 
 ## 2026-12-21 的状态
 
-6 个测试账号 setup.status 全部 setting_up（23:10 → 23:40 多次轮询无变化）; 完成 onboarding 后依然 setting_up, 发消息 503。HeyMomoAdapter 的 UI 登录/建 Bot/在线状态已走通, 真正回复等待平台侧 setup 结束。
+6 个测试账号 2026-12-21 均卡 setting_up; 2026-12-22 在 POST /api/beta/gate/join 后全部 setup ready, beta cohort beta-1。hxloli520 (loli69) 与 llh282000500 的 SSE 聊天实测拿到 Momo 回复; botark UI (xvfb 隔离) 建 Bot → 粘贴 Cookie → 发消息拿到真实回复 (天气那轮: 新加坡大雨 25°C)。

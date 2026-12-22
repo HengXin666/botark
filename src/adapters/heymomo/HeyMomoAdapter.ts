@@ -158,6 +158,9 @@ export class HeyMomoAdapter implements PlatformAdapter {
         this.setStatus(accountId, 'error', status.error || 'Hey Momo Cookie 无效')
         return 'error'
       }
+      if (status.betaGate === true) {
+        await invokeHeyMomoRpc({ accountId, op: 'joinBeta' })
+      }
       this.upsert(accountId, {
         displayName: status.displayName || 'Hey Momo',
         handle: status.handle || accountId
