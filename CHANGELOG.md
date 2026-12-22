@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-12-23
+
+### Fixed
+- **网页端 Muse 轮换 IP 网关超时**: v1.13.1 的 Muse 出口准出探测 (leaseThrough) 沿用 6 路并发的通用试探, 候选多时一个 rotate 要 20s 以上, 撞穿网关 20s 超时还占住代理池锁; 现在 Muse 检查改为 24 路并发, 每次 rotate 设 10s 总期限 (到点返回 409, 不再拖死网关).
+
+### Validation
+- `TZ=UTC npx vitest run` 116 个文件 824 个用例通过, `npm run typecheck`、`npm run build` 通过.
+
 ## [1.13.1] - 2026-12-23
 
 ### Fixed

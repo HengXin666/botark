@@ -415,20 +415,22 @@ export function registerMuseIpc(): void {
       if (typeof accountId !== 'string' || !accountId) throw new TypeError('Invalid accountId')
       const platform = platformId === 'hark' ? 'hark' : platformId === 'meta-muse' ? 'muse' : undefined
       const checkExit = platform === 'muse' ? (cfg: MuseProxyConfig) => leaseThrough(accountId, cfg) : undefined
+      const checkExitDeadlineAt = checkExit ? Date.now() + 10_000 : undefined
+      const assignOptions = checkExitDeadlineAt ? { checkExitDeadlineAt } : undefined
       const reclaim = Array.isArray(reclaimAccountIds)
         ? reclaimAccountIds.filter((id): id is string => typeof id === 'string' && Boolean(id))
         : []
-      let result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit)
+      let result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit, assignOptions)
       if (!result.assigned && result.probed === 0) {
         const imported = await fillPoolFromMihomoBindings().catch(() => 0)
-        if (imported > 0) result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit)
+        if (imported > 0) result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit, assignOptions)
       }
       if (!result.assigned) {
         // UR is the primary residential source. Import it whenever no existing
         // free node worked, not only when the pool had zero slots.
         const synced = await syncUrPool().catch(() => null)
         if (synced?.configured && (synced.imported > 0 || synced.selected > 0)) {
-          result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit)
+          result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit, assignOptions)
         }
       }
       if (!result.assigned) return result

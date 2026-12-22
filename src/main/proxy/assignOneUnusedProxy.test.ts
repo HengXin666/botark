@@ -253,4 +253,29 @@ describe('assignOneUnusedProxy', () => {
     const result = await assignOneUnusedProxy('acc1', 'muse', [], check)
     expect(result.assigned).toBe(true)
   })
+
+  it('stops checkExit probing at the request deadline and fans out wider than 6', async () => {
+    writeFileSync(poolPath(), JSON.stringify(Array.from({ length: 20 }, (_, i) => ({
+      id: 'slow-' + i,
+      enc: enc({ mode: 'http', host: '10.6.0.' + (i + 1), port: 8080 })
+    }))))
+    let active = 0
+    let maxActive = 0
+    const check = async (): Promise<'refused'> => {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      active -= 1
+      return 'refused'
+    }
+    const started = Date.now()
+    const result = await assignOneUnusedProxy('acc1', 'muse', [], check, {
+      checkExitBatchSize: 20,
+      checkExitDeadlineAt: Date.now() + 20
+    })
+    expect(result.assigned).toBe(false)
+    expect(maxActive).toBeGreaterThan(6)
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(result.probed).toBeLessThan(20)
+  })
 })

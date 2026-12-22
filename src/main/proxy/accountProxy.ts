@@ -654,13 +654,22 @@ export async function closePartitionConnections(accountId: string): Promise<void
 /** Site-specific check of one exit: `refused` exits are cooled down, `dead` ones leave the pool. */
 export type ExitCheck = (cfg: MuseProxyConfig) => Promise<'ok' | 'refused' | 'dead'>
 
+export interface AssignOneUnusedProxyOptions {
+  /** Stop handing out more exit checks once this epoch time is reached. */
+  checkExitDeadlineAt?: number
+  /** Parallel site-check fan-out (defaults to 24 when checkExit is set). */
+  checkExitBatchSize?: number
+}
+
 export async function assignOneUnusedProxy(
   accountId: string,
   platformId?: string,
   reclaimAccountIds: readonly string[] = [],
-  checkExit?: ExitCheck
+  checkExit?: ExitCheck,
+  options: AssignOneUnusedProxyOptions = {}
 ): Promise<AssignNextProxyResult> {
   return withProxyStoreLock(async () => {
+    const checkExitDeadlineAt = options.checkExitDeadlineAt
     const pool = readPoolStore()
     const harkOnly = platformId === 'hark'
     // A Hark or Muse swap means the current exit failed that site: don't come back to it soon.
@@ -689,8 +698,9 @@ export async function assignOneUnusedProxy(
       const liveIds = new Set<string>()
       let blocked = 0
       let probed = 0
-      // A site check signs in through each exit; keep that fan-out small.
-      const batchSize = checkExit ? 6 : 32
+      // A site check signs in through each exit; keep the fan-out bounded but
+      // wide enough to beat the caller's 20s request timeout.
+      const batchSize = checkExit ? options.checkExitBatchSize ?? 24 : 32
       const probeOne = async (slot: PoolSlot) => {
         const cfg = await decryptPoolItem(slot)
         if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port || isBlockedProxyHost(cfg.host)) {
@@ -746,10 +756,20 @@ export async function assignOneUnusedProxy(
           })
       }
       while (liveIds.size === 0 && (next < budget || pending > 0)) {
+        if (checkExitDeadlineAt !== undefined && Date.now() >= checkExitDeadlineAt) break
         while (next < budget && pending < batchSize) launch(slots[next++]!)
         if (answered.length === 0) {
           if (pending === 0) break
-          await new Promise<void>((resolve) => (wake = resolve))
+          if (checkExitDeadlineAt !== undefined) {
+            const remain = checkExitDeadlineAt - Date.now()
+            if (remain <= 0) break
+            await Promise.race([
+              new Promise<void>((resolve) => (wake = resolve)),
+              new Promise<void>((resolve) => setTimeout(resolve, remain))
+            ])
+          } else {
+            await new Promise<void>((resolve) => (wake = resolve))
+          }
         }
         while (answered.length > 0) settle(answered.shift()!)
         if (liveIds.size > 0) {
