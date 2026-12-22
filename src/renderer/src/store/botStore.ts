@@ -5,6 +5,7 @@ import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type AttachmentMeta, type ConnectionStatus, type IncomingMessage, type PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
 import { moveById } from '@shared/groupOrder'
+import { moveAmongSiblings, placeBeside, removeAndReparent, setParent } from '@shared/groupTree'
 import { createSeed } from '@/data/seed'
 import type { AccountDraft, Bot, BotAccount, BotGroup, ChatMessage, ChatReplyTarget, NewBotInput } from '@/types'
 import { parseHarkConversations, parseHarkStatuses, type HarkProjectSummary } from '@shared/harkProjects'
@@ -186,6 +187,12 @@ export interface BotHubState {
   removeGroup: (groupId: string) => void
   /** Move a section to `toIndex` in the sidebar order (the order of `groups`). */
   moveGroup: (groupId: string, toIndex: number) => void
+  /** Nest a section under `parentId` (null for top level); refused when it would form a cycle. */
+  setGroupParent: (groupId: string, parentId: string | null) => void
+  /** Move a section one step up (-1) or down (+1) among its siblings. */
+  moveGroupAmongSiblings: (groupId: string, delta: number) => void
+  /** Drop a section beside another one: it joins that row's sibling list there. */
+  placeGroupBeside: (groupId: string, targetId: string, after?: boolean) => void
   moveBotToGroup: (botId: string, groupId: string) => void
   togglePinBot: (botId: string) => void
   /** Local drag-reorder: place `botId` before `beforeId` (or at end) inside `groupId`. */
@@ -852,11 +859,15 @@ export const useBotStore = create<BotHubState>()(
       set((state) => {
         if (state.groups.length <= 1) return state
         if (!state.groups.some((g) => g.id === groupId)) return state
-        const fallback = state.groups.find((g) => g.id !== groupId)
+        const gone = state.groups.find((g) => g.id === groupId)
+        // Bots go to the parent section when there is one, else to another section.
+        const parent = gone?.parentId ? state.groups.find((g) => g.id === gone.parentId) : undefined
+        const fallback = parent ?? state.groups.find((g) => g.id !== groupId)
         if (!fallback) return state
         const { [groupId]: _collapsed, ...collapsedGroups } = state.collapsedGroups
         return {
-          groups: state.groups.filter((g) => g.id !== groupId),
+          // Child sections move up to the deleted section's parent.
+          groups: removeAndReparent(state.groups, groupId),
           bots: state.bots.map((b) => (b.groupId === groupId ? { ...b, groupId: fallback.id } : b)),
           collapsedGroups
         }
@@ -865,6 +876,27 @@ export const useBotStore = create<BotHubState>()(
     moveGroup: (groupId, toIndex) =>
       set((state) => {
         const groups = moveById(state.groups, groupId, toIndex)
+        return groups === state.groups ? state : { groups }
+      }),
+
+    setGroupParent: (groupId, parentId) =>
+      set((state) => {
+        const groups = setParent(state.groups, groupId, parentId)
+        if (groups === state.groups) return state
+        return parentId
+          ? { groups, collapsedGroups: { ...state.collapsedGroups, [parentId]: false } }
+          : { groups }
+      }),
+
+    moveGroupAmongSiblings: (groupId, delta) =>
+      set((state) => {
+        const groups = moveAmongSiblings(state.groups, groupId, delta)
+        return groups === state.groups ? state : { groups }
+      }),
+
+    placeGroupBeside: (groupId, targetId, after) =>
+      set((state) => {
+        const groups = placeBeside(state.groups, groupId, targetId, after)
         return groups === state.groups ? state : { groups }
       }),
 

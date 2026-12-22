@@ -106,9 +106,9 @@ describe('planSync', () => {
     expect(resolveSync(plan, plan.items).deleteGroupIds).toEqual(['remote-work'])
   })
 
-  it('an unattended push only sends local-side changes', () => {
+  it('an unattended sync pushes local-side changes, pulls VPS-side ones and leaves conflicts', () => {
     const plan = planSync(local, remote, baseFromView(base))
-    expect(autoChoices(plan.items).map((item) => item.choice)).toEqual(['local', 'skip', 'skip'])
+    expect(autoChoices(plan.items).map((item) => item.choice)).toEqual(['local', 'remote', 'skip'])
   })
 })
 

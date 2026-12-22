@@ -18,6 +18,7 @@ const CHOICES = [
 
 const KIND_LABEL: Record<SyncItem['kind'], string> = {
   group: '分组',
+  'group-parent': '上级分组',
   'group-order': '分组顺序',
   'bot-name': 'Bot 名',
   'bot-group': '所在分组'
@@ -33,13 +34,14 @@ function shown(plan: SyncPlan, item: SyncItem, side: 'local' | 'remote'): string
   const value = item[side]
   if (value === null) return item.kind === 'group' ? '没有这个分组' : '—'
   if (item.kind === 'bot-group') return groupName(plan, value, side)
+  if (item.kind === 'group-parent') return value ? groupName(plan, value, side) : '顶层'
   if (item.kind === 'group-order') return value.split('\n').map((id) => groupName(plan, id, side)).join(' › ')
   return value
 }
 
 function subjectOf(plan: SyncPlan, item: SyncItem): string {
-  if (item.kind === 'group') return groupName(plan, item.subject, 'local')
-  if (item.kind === 'group-order') return '侧栏分组'
+  if (item.kind === 'group' || item.kind === 'group-parent') return groupName(plan, item.subject, 'local')
+  if (item.kind === 'group-order') return item.subject ? `${groupName(plan, item.subject, 'local')} 的子分组` : '侧栏分组'
   const name = plan.local.get('bot-name:' + item.subject) ?? item.subject
   return name === item.subject ? name : `${name} · ${item.subject}`
 }

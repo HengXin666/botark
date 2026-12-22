@@ -167,6 +167,7 @@ const bridge: BotHubBridge = {
     mirrorMetadata: (request) => ipcRenderer.invoke(HARK_CHANNELS.mirrorMetadata, request),
     mirrorSettings: () => ipcRenderer.invoke(HARK_CHANNELS.mirrorSettings),
     mirrorPull: (request) => ipcRenderer.invoke(HARK_CHANNELS.mirrorPull, request),
+    mirrorRev: (request) => ipcRenderer.invoke(HARK_CHANNELS.mirrorRev, request),
     fleetPlan: (request) => ipcRenderer.invoke(HARK_CHANNELS.fleetPlan, request),
     fleetRun: (request) => ipcRenderer.invoke(HARK_CHANNELS.fleetRun, request),
     fleetStatus: () => ipcRenderer.invoke(HARK_CHANNELS.fleetStatus),

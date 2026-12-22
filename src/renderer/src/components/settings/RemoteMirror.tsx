@@ -114,7 +114,7 @@ export function RemoteMirror() {
         <div>
           <span className="text-[13px] font-medium text-ink">同步到 VPS BotArk</span>
           <p className="mt-0.5 text-[11px] text-ink-secondary">
-            同步分组与名称: 只同步分组, 顺序, 账号显示名和归属, 不带凭据. 先和 VPS 比对, 两边不同的逐项确认; 本地改动自动推送, VPS 的改动与冲突留待确认. 一键同步还会从 Hark 网关导入缺失的会话.
+            同步分组与名称: 只同步分组 (含上级分组), 顺序, 账号显示名和归属, 不带凭据. 先和 VPS 比对 (启动, 窗口聚焦, 联网和每 5 分钟各一次): 只有本地改的自动推送, 只有 VPS 改的自动拉回, 两边都改的逐项确认. 一键同步还会从 Hark 网关导入缺失的会话.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -152,7 +152,7 @@ export function RemoteMirror() {
           onClick={() => void syncMeta()}
           className="mt-2 inline-flex items-center gap-1 text-[11px] text-status-attention hover:underline"
         >
-          <AlertCircle className="size-3" /> VPS 有 {pending.length} 处改动或冲突待确认, 点此查看
+          <AlertCircle className="size-3" /> 本地与 VPS 有 {pending.length} 处冲突待确认, 点此查看
         </button>
       )}
       {done && (

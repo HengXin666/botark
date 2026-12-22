@@ -72,3 +72,43 @@ describe('metadata auto sync', () => {
     h.stop()
   })
 })
+
+describe('vps sync triggers', () => {
+  it('syncs at startup, on throttled wake-ups and every interval; failures do not stop it', async () => {
+    const { createVpsSyncTriggers, VPS_SYNC_INTERVAL_MS, VPS_WAKE_MIN_GAP_MS } = await import('./remoteMetaSync')
+    let wake: () => void = () => undefined
+    let fail = true
+    const sync = vi.fn(async () => {
+      if (fail) throw new Error('offline')
+    })
+    let clock = 0
+    const stop = createVpsSyncTriggers({
+      whenReady: () => Promise.resolve(),
+      sync,
+      onWake: (listener) => {
+        wake = listener
+        return () => undefined
+      },
+      now: () => clock
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sync).toHaveBeenCalledTimes(1)
+    expect(sync).toHaveBeenLastCalledWith(false)
+
+    fail = false
+    clock = VPS_WAKE_MIN_GAP_MS - 1
+    wake()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sync).toHaveBeenCalledTimes(1)
+    clock = VPS_WAKE_MIN_GAP_MS + 1
+    wake()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sync).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(VPS_SYNC_INTERVAL_MS)
+    expect(sync).toHaveBeenCalledTimes(3)
+    stop()
+    await vi.advanceTimersByTimeAsync(VPS_SYNC_INTERVAL_MS * 2)
+    expect(sync).toHaveBeenCalledTimes(3)
+  })
+})

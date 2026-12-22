@@ -2,10 +2,13 @@
  * Local to remote workspace diff helpers for the fleet panel.
  */
 export interface RemoteWorkspaceSnapshot {
-  groups: Array<{ id: string; name: string }>
+  /** Sidebar order; `parentId` is set for nested groups. */
+  groups: Array<{ id: string; name: string; parentId?: string }>
   accounts: string[]
   imports: string[]
   bots: Array<{ handle: string; name: string; groupId: string }>
+  /** The VPS group tree revision, when it reports one (botark#75). */
+  groupsRev?: number
 }
 
 export interface FleetLocalRow {

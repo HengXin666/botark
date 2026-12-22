@@ -45,6 +45,18 @@ describe('applying a desktop patch on the VPS web UI', () => {
     expect(state.bots[0]).toMatchObject({ name: 'HX-A', groupId: 'grp_pro2' })
   })
 
+  it('takes a parent the patch carries, clears it on null and keeps it when absent', () => {
+    vpsWorkspace()
+    const groups = (rows: Array<{ id: string; name: string; parentId?: string | null }>) =>
+      applyWorkspaceMetadata({ groups: rows, bots: [{ matchHandle: HANDLE, name: 'HX-A', groupId: 'grp_pro2' }] })
+    groups([{ id: 'grp_p', name: 'P' }, { id: 'grp_pro2', name: 'Pro2', parentId: 'grp_p' }])
+    expect(useBotStore.getState().groups.find((g) => g.id === 'grp_pro2')!.parentId).toBe('grp_p')
+    groups([{ id: 'grp_p', name: 'P' }, { id: 'grp_pro2', name: 'Pro2' }])
+    expect(useBotStore.getState().groups.find((g) => g.id === 'grp_pro2')!.parentId).toBe('grp_p')
+    groups([{ id: 'grp_p', name: 'P' }, { id: 'grp_pro2', name: 'Pro2', parentId: null }])
+    expect(useBotStore.getState().groups.find((g) => g.id === 'grp_pro2')!.parentId).toBeUndefined()
+  })
+
   it('records pushed quota under the VPS account id', () => {
     vpsWorkspace()
     const capturedAt = Date.now() - 1000

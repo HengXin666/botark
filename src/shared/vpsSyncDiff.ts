@@ -1,14 +1,17 @@
 import { SYNC_STAGING_GROUPS } from './workspaceMetadata'
+import { normalizeParents } from './groupTree'
 
 /**
  * Three-way diff between the desktop workspace, the VPS workspace and the
  * state both sides agreed on at the last sync. Every syncable fact is one
- * key in a flat map, so a group name, a bot's group, a bot's name and the
- * group order all go through the same merge rule.
+ * key in a flat map, so a group name, a group's parent, a bot's group, a
+ * bot's name and each sibling order all go through the same merge rule.
  */
 export interface SyncGroup {
   id: string
   name: string
+  /** Parent group id; absent for top level. */
+  parentId?: string
 }
 
 export interface SyncBot {
@@ -18,18 +21,21 @@ export interface SyncBot {
   groupId: string
 }
 
-/** One side's view. `groups` is in sidebar order. */
+/** One side's view. `groups` is in sidebar order; siblings keep that order. */
 export interface SyncView {
   groups: SyncGroup[]
   bots: SyncBot[]
 }
 
-export type SyncKind = 'group' | 'group-order' | 'bot-name' | 'bot-group'
+export type SyncKind = 'group' | 'group-parent' | 'group-order' | 'bot-name' | 'bot-group'
 /** Who changed the value since the base; `both` is a conflict, also used when there is no base. */
 export type SyncSide = 'local' | 'remote' | 'both'
 export type SyncChoice = 'local' | 'remote' | 'skip'
 
-/** A value is a group name, a bot name, a group id, or the group order joined by newlines; null means absent. */
+/**
+ * A value is a group name, a bot name, a group id, a parent id ('' for top
+ * level), or one sibling list joined by newlines; null means absent.
+ */
 type Value = string | null
 type Flat = Map<string, Value>
 /** The last agreed values, keyed like the diff; stored as JSON on the desktop. */
@@ -38,7 +44,7 @@ export type SyncBase = Record<string, Value>
 export interface SyncItem {
   key: string
   kind: SyncKind
-  /** Group id for `group`, account handle for the bot kinds. */
+  /** Group id for `group`/`group-parent`, parent id ('' top level) for `group-order`, handle for bots. */
   subject: string
   local: Value
   remote: Value
@@ -56,10 +62,24 @@ export interface SyncPlan {
   remoteOrder: string[]
   /** Local group id to the id the same group has on the VPS. */
   remoteIdOf: Map<string, string>
+  /** VPS group tree revision the remote view was read at, when it reports one. */
+  remoteRev?: number
 }
 
 const STAGING = new Set<string>(Object.values(SYNC_STAGING_GROUPS).map((name) => name.toLowerCase()))
+/** Top-level sibling order; kept under its pre-nesting key so old bases still match. */
 const ORDER_KEY = 'order'
+/** Sibling order under one parent: `order:<parentId>`. */
+const CHILD_ORDER = 'order:'
+const PARENT = 'group-parent:'
+
+function orderKeyOf(parent: string | null | undefined): string {
+  return parent ? CHILD_ORDER + parent : ORDER_KEY
+}
+
+function isOrderKey(key: string): boolean {
+  return key === ORDER_KEY || key.startsWith(CHILD_ORDER)
+}
 /** Base value for an item skipped before any base existed: it stays a conflict until decided. */
 const UNKNOWN = '\u0000unknown'
 
@@ -88,7 +108,11 @@ export function alignRemote(
   return {
     remoteIdOf,
     view: {
-      groups: remote.groups.map((group) => ({ id: toLocal.get(group.id)!, name: group.name })),
+      groups: remote.groups.map((group) => ({
+        id: toLocal.get(group.id)!,
+        name: group.name,
+        ...(group.parentId ? { parentId: toLocal.get(group.parentId) ?? group.parentId } : {})
+      })),
       bots: remote.bots.map((bot) => ({ ...bot, groupId: toLocal.get(bot.groupId) ?? bot.groupId }))
     }
   }
@@ -96,13 +120,21 @@ export function alignRemote(
 
 function flatten(view: SyncView, handles: ReadonlySet<string>, ordered: ReadonlySet<string>): Flat {
   const flat: Flat = new Map()
-  for (const group of view.groups) flat.set('group:' + group.id, group.name)
+  const groups = normalizeParents(view.groups)
+  const lists = new Map<string, string[]>([[ORDER_KEY, []]])
+  for (const group of groups) {
+    flat.set('group:' + group.id, group.name)
+    flat.set(PARENT + group.id, group.parentId ?? '')
+    if (!ordered.has(group.id)) continue
+    const key = orderKeyOf(group.parentId)
+    lists.set(key, [...(lists.get(key) ?? []), group.id])
+  }
   for (const bot of view.bots) {
     if (!handles.has(bot.handle)) continue
     flat.set('bot-name:' + bot.handle, bot.name)
     flat.set('bot-group:' + bot.handle, bot.groupId)
   }
-  flat.set(ORDER_KEY, view.groups.filter((group) => ordered.has(group.id)).map((group) => group.id).join('\n'))
+  for (const [key, ids] of lists) flat.set(key, ids.join('\n'))
   return flat
 }
 
@@ -116,18 +148,34 @@ export function baseFromView(view: SyncView): SyncBase {
   return Object.fromEntries(flat)
 }
 
-/** Order is compared over the groups the base knew, so a group added since then is not a reorder. */
+function idsOf(value: Value | undefined): string[] {
+  return typeof value === 'string' && value ? value.split('\n') : []
+}
+
+/**
+ * A sibling order is compared over the groups the base and both sides hold
+ * in that list, so a group added, removed or moved to another parent (its
+ * own item) is not taken for a reorder. When only membership differs, the
+ * side whose members moved away from the base owns the list.
+ */
 function orderSide(local: Value, remote: Value, base: string): SyncSide {
-  const ids = new Set(base.split('\n'))
-  const l = orderWithin(local, ids)
-  const r = orderWithin(remote, ids)
-  if (l === base && r !== base) return 'remote'
-  if (r === base && l !== base) return 'local'
-  return l === base ? 'local' : 'both'
+  const baseIds = idsOf(base)
+  const l = idsOf(local)
+  const r = idsOf(remote)
+  const common = new Set(baseIds.filter((id) => l.includes(id) && r.includes(id)))
+  const b = baseIds.filter((id) => common.has(id)).join('\n')
+  const lp = l.filter((id) => common.has(id)).join('\n')
+  const rp = r.filter((id) => common.has(id)).join('\n')
+  if (lp === b && rp !== b) return 'remote'
+  if (rp === b && lp !== b) return 'local'
+  if (lp !== b) return 'both'
+  const same = (ids: string[]): boolean => ids.length === baseIds.length && ids.every((id) => baseIds.includes(id))
+  return same(l) && !same(r) ? 'remote' : 'local'
 }
 
 function kindOf(key: string): { kind: SyncKind; subject: string } {
   if (key === ORDER_KEY) return { kind: 'group-order', subject: '' }
+  if (key.startsWith(CHILD_ORDER)) return { kind: 'group-order', subject: key.slice(CHILD_ORDER.length) }
   const at = key.indexOf(':')
   return { kind: key.slice(0, at) as SyncKind, subject: key.slice(at + 1) }
 }
@@ -142,6 +190,13 @@ function sideOf(local: Value, remote: Value, base: Value | undefined): SyncSide 
 /** Remote-only staging groups are sync plumbing that pruning owns, never a user decision. */
 function isPlumbing(key: string, local: Value, remote: Value): boolean {
   return key.startsWith('group:') && local === null && remote !== null && STAGING.has(remote.toLowerCase())
+}
+
+/** A parent travels with its group while the group exists on one side only. */
+function parentRidesGroup(key: string, l: Flat, r: Flat): boolean {
+  if (!key.startsWith(PARENT)) return false
+  const group = 'group:' + key.slice(PARENT.length)
+  return !l.has(group) || !r.has(group)
 }
 
 /**
@@ -159,15 +214,22 @@ export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | 
   const ordered = new Set(local.groups.map((group) => group.id).filter((id) => remoteGroupIds.has(id)))
   const l = flatten(local, shared, ordered)
   const r = flatten(remote, shared, ordered)
-  const b: SyncBase | null = base ? { ...base, [ORDER_KEY]: orderWithin(base[ORDER_KEY], ordered) } : null
+  let b: SyncBase | null = null
+  if (base) {
+    b = { ...base }
+    for (const key of Object.keys(b)) if (isOrderKey(key) && b[key] !== UNKNOWN) b[key] = orderWithin(b[key], ordered)
+    if (!(ORDER_KEY in b)) b[ORDER_KEY] = null
+  }
   const items: SyncItem[] = []
   for (const key of new Set([...l.keys(), ...r.keys()])) {
     const lv = l.get(key) ?? null
     const rv = r.get(key) ?? null
-    if (lv === rv || isPlumbing(key, lv, rv)) continue
-    const known = b ? (key in b ? b[key]! : null) : undefined
+    if (lv === rv || isPlumbing(key, lv, rv) || parentRidesGroup(key, l, r)) continue
+    // A base from before nesting knew its groups only at top level.
+    const legacyParent = key.startsWith(PARENT) && b && !(key in b) && 'group:' + key.slice(PARENT.length) in b
+    const known = b ? (key in b ? b[key]! : legacyParent ? '' : null) : undefined
     const side =
-      key === ORDER_KEY && typeof known === 'string' && known !== UNKNOWN
+      isOrderKey(key) && typeof known === 'string' && known !== UNKNOWN
         ? orderSide(lv, rv, known)
         : sideOf(lv, rv, known === UNKNOWN ? undefined : known)
     items.push({ key, ...kindOf(key), local: lv, remote: rv, side, choice: side === 'both' ? 'skip' : side })
@@ -183,33 +245,58 @@ export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | 
   }
 }
 
-/** What an unattended push may do: send local-only changes, leave the rest for the person. */
+/**
+ * What an unattended sync may do: push local-only changes, pull VPS-only
+ * changes, and leave changes both sides made for the person.
+ */
 export function autoChoices(items: SyncItem[]): SyncItem[] {
-  return items.map((item) => ({ ...item, choice: item.side === 'local' ? 'local' : 'skip' }))
+  return items.map((item) => ({ ...item, choice: item.side === 'both' ? 'skip' : item.side }))
 }
 
-/** Items an unattended push leaves for the person to decide. */
+/** Items an unattended sync leaves for the person to decide: both sides changed them. */
 export function pendingItems(items: SyncItem[]): SyncItem[] {
-  return items.filter((item) => item.side !== 'local')
+  return items.filter((item) => item.side === 'both')
 }
 
 function unflatten(flat: Flat, hints: string[][], handles: Iterable<string>): SyncView {
   const names = new Map<string, string>()
   for (const [key, value] of flat) if (key.startsWith('group:') && value !== null) names.set(key.slice(6), value)
-  const order: string[] = []
+  // Every known group once, in hint order, with the parent the flat map gives it.
+  const rough: SyncGroup[] = []
   const seen = new Set<string>()
-  for (const id of [...(flat.get(ORDER_KEY) ?? '').split('\n'), ...hints.flat()]) {
+  for (const id of [...hints.flat(), ...names.keys()]) {
     if (!id || seen.has(id) || !names.has(id)) continue
     seen.add(id)
-    order.push(id)
+    const parent = flat.get(PARENT + id)
+    rough.push({ id, name: names.get(id)!, ...(parent ? { parentId: parent } : {}) })
   }
+  const groups = normalizeParents(rough)
+  const kids = new Map<string | null, SyncGroup[]>()
+  for (const group of groups) {
+    const key = group.parentId ?? null
+    kids.set(key, [...(kids.get(key) ?? []), group])
+  }
+  const order: SyncGroup[] = []
+  const walk = (parent: string | null): void => {
+    const children = kids.get(parent) ?? []
+    const listed = idsOf(flat.get(orderKeyOf(parent)))
+    const ranked = [
+      ...listed.flatMap((id) => children.filter((group) => group.id === id)),
+      ...children.filter((group) => !listed.includes(group.id))
+    ]
+    for (const group of ranked) {
+      order.push(group)
+      walk(group.id)
+    }
+  }
+  walk(null)
   const bots: SyncBot[] = []
   for (const handle of handles) {
     const name = flat.get('bot-name:' + handle)
     const groupId = flat.get('bot-group:' + handle)
     if (name && groupId) bots.push({ handle, name, groupId })
   }
-  return { groups: order.map((id) => ({ id, name: names.get(id)! })), bots }
+  return { groups: order, bots }
 }
 
 export interface SyncResolution {
@@ -245,6 +332,23 @@ export function resolveSync(plan: SyncPlan, items: SyncItem[]): SyncResolution {
     push.set(item.key, value)
     base[item.key] = value
   }
+  // A group on one side only brings its parent along with whichever side won.
+  for (const item of items) {
+    if (item.kind !== 'group') continue
+    const key = PARENT + item.subject
+    if (!parentRidesGroup(key, plan.local, plan.remote)) continue
+    const remote = plan.remote.get(key) ?? null
+    if (item.choice === 'skip') {
+      push.set(key, remote)
+      if (plan.base && key in plan.base) base[key] = plan.base[key]!
+      else delete base[key]
+      continue
+    }
+    const value = item.choice === 'local' ? (plan.local.get(key) ?? null) : remote
+    local.set(key, value)
+    push.set(key, value)
+    base[key] = value
+  }
   const handles = new Set<string>()
   for (const key of local.keys()) if (key.startsWith('bot-name:')) handles.add(key.slice(9))
   const hints = [plan.localOrder, plan.remoteOrder]
@@ -257,4 +361,25 @@ export function resolveSync(plan: SyncPlan, items: SyncItem[]): SyncResolution {
     deleteGroupIds,
     base
   }
+}
+
+/** Even with nothing apparently moved, re-plan this often: bot renames on the VPS do not bump groupsRev. */
+export const SYNC_FORCE_AFTER_MS = 30 * 60_000
+
+/** What the desktop remembers about the last finished sync with one VPS. */
+export interface SyncState {
+  /** VPS groupsRev after that sync; null when the VPS does not report one. */
+  rev: number | null
+  /** Local groups, names and assignments at that time. */
+  signature: string
+  at: number
+}
+
+/**
+ * True when neither side can have moved since the last finished sync: the
+ * VPS groupsRev and the local signature are the same, and it is recent.
+ */
+export function syncUnchanged(state: SyncState | undefined, rev: number | null, signature: string, now: number): boolean {
+  if (!state || rev === null || state.rev !== rev) return false
+  return state.signature === signature && now - state.at < SYNC_FORCE_AFTER_MS
 }

@@ -16,7 +16,9 @@ import {
   type SyncBase,
   type SyncItem,
   type SyncPlan,
-  type SyncView
+  type SyncView,
+  type SyncState,
+  syncUnchanged
 } from '@shared/vpsSyncDiff'
 import { withoutRecording } from '@/services/accountOpsRecorder'
 import { loadQuotaSamples, subscribeQuotaSamples } from '@/lib/quotaUsageHistory'
@@ -25,6 +27,8 @@ const SETTINGS_KEY = 'botark-remote-mirror-v1'
 const META_SIGNATURE_KEY = 'botark-remote-meta-signature-v1'
 const SYNC_BASE_KEY = 'botark-vps-sync-base-v1'
 const SYNC_PENDING_KEY = 'botark-vps-sync-pending-v1'
+/** Per VPS url: groupsRev and local tree signature at the last finished sync, for the cheap skip. */
+const SYNC_STATE_KEY = 'botark-vps-sync-state-v1'
 
 export interface RemoteMirrorSettings {
   url: string
@@ -93,6 +97,32 @@ export function saveMirrorSettings(next: RemoteMirrorSettings): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
 }
 
+/** Saved target, or the one pre-provisioned on disk by the main process (saved for next time). */
+export async function ensureMirrorSettings(): Promise<RemoteMirrorSettings> {
+  const saved = loadMirrorSettings()
+  if (saved.url && saved.token) return saved
+  const bridge = getBridge()?.hark
+  if (!bridge?.mirrorSettings) return saved
+  try {
+    const preloaded = await bridge.mirrorSettings()
+    if (preloaded.url && preloaded.token) saveMirrorSettings(preloaded)
+    return preloaded
+  } catch {
+    return saved
+  }
+}
+
+/** Groups as sent to the VPS: sidebar order, parent explicit (null for top level) so the VPS can clear it. */
+function treeGroups(): Array<{ id: string; name: string; parentId: string | null }> {
+  const groups = useBotStore.getState().groups
+  const ids = new Set(groups.map((group) => group.id))
+  return groups.map((group) => ({
+    id: group.id,
+    name: group.name,
+    parentId: group.parentId && ids.has(group.parentId) ? group.parentId : null
+  }))
+}
+
 /**
  * Import missing sessions on the VPS, then push the metadata through the
  * sync diff: local-only changes go out, the rest waits as pending.
@@ -113,7 +143,7 @@ export async function mirrorWorkspaceToVps(
   if (!settings.url || !settings.token) throw new Error('先填写 VPS 地址与 API Key')
   const bots = localRows()
   if (bots.length === 0) throw new Error('本地没有 Hark bot 可同步')
-  const groups = useBotStore.getState().groups.map((group) => ({ id: group.id, name: group.name }))
+  const groups = treeGroups()
   onProgress?.(`正在同步 ${bots.length} 个 Hark bot 到 VPS...`)
   const imported = await bridge.mirrorWorkspace({ url: settings.url, token: settings.token, groups, bots, metadata: false })
   const pushed = await autoSyncToVps()
@@ -121,11 +151,10 @@ export async function mirrorWorkspaceToVps(
 }
 
 function metadataRequest(): {
-  groups: Array<{ id: string; name: string }>
+  groups: Array<{ id: string; name: string; parentId?: string | null }>
   bots: Array<{ email: string; name: string; groupId: string }>
 } {
-  const groups = useBotStore.getState().groups.map((group) => ({ id: group.id, name: group.name }))
-  return { groups, bots: localRows() }
+  return { groups: treeGroups(), bots: localRows() }
 }
 
 /** What the VPS should hold: target plus groups, names, assignments and quota freshness, never tokens. */
@@ -167,7 +196,11 @@ function loadSyncBase(url: string): SyncBase | null {
     const [pushedUrl, request] = JSON.parse(lastPushedSignature()) as [string, ReturnType<typeof metadataRequest>]
     if (pushedUrl !== url || !Array.isArray(request?.groups) || !Array.isArray(request?.bots)) return null
     return baseFromView({
-      groups: request.groups,
+      groups: request.groups.map((group) => ({
+        id: group.id,
+        name: group.name,
+        ...(group.parentId ? { parentId: group.parentId } : {})
+      })),
       bots: request.bots.map((bot) => ({ handle: bot.email, name: bot.name, groupId: bot.groupId }))
     })
   } catch {
@@ -180,9 +213,29 @@ function saveSyncBase(url: string, base: SyncBase): void {
 }
 
 function localView(): SyncView {
-  const groups = useBotStore.getState().groups.map((group) => ({ id: group.id, name: group.name }))
+  const groups = treeGroups().map(({ id, name, parentId }) => ({ id, name, ...(parentId ? { parentId } : {}) }))
   return { groups, bots: harkRows().map((row) => ({ handle: row.email, name: row.name, groupId: row.groupId })) }
 }
+
+function readSyncStates(): Record<string, SyncState> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SYNC_STATE_KEY) ?? '{}') as unknown
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, SyncState>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** What the cheap skip compares: the target and the local groups, names and assignments (no quotas). */
+export function treeSignature(): string {
+  return JSON.stringify([loadMirrorSettings().url.trim(), localView()])
+}
+
+function saveSyncState(url: string, rev: number | null): void {
+  const next = { ...readSyncStates(), [url]: { rev, signature: treeSignature(), at: Date.now() } }
+  localStorage.setItem(SYNC_STATE_KEY, JSON.stringify(next))
+}
+
 
 /** Read the VPS workspace and diff it against the desktop and the last agreed base. */
 export async function planVpsSync(): Promise<SyncPlan> {
@@ -196,13 +249,18 @@ export async function planVpsSync(): Promise<SyncPlan> {
     groups: remote.groups,
     bots: remote.bots.map((bot) => ({ ...bot, handle: bot.handle.trim().toLowerCase() }))
   }
-  return planSync(localView(), remoteView, loadSyncBase(settings.url.trim()))
+  const plan = planSync(localView(), remoteView, loadSyncBase(settings.url.trim()))
+  if (typeof remote.groupsRev === 'number') plan.remoteRev = remote.groupsRev
+  return plan
 }
 
 /** Bring the "use VPS" picks into the desktop store: names, groups, assignments and order. */
 function applyLocalView(view: SyncView): void {
   const state = useBotStore.getState()
-  const groups = view.groups.map((group) => ({ ...state.groups.find((row) => row.id === group.id), ...group }))
+  const groups = view.groups.map((group) => {
+    const { parentId: _old, ...existing } = state.groups.find((row) => row.id === group.id) ?? { id: group.id, name: group.name }
+    return { ...existing, id: group.id, name: group.name, ...(group.parentId ? { parentId: group.parentId } : {}) }
+  })
   if (groups.length === 0) return
   const kept = new Set(groups.map((group) => group.id))
   const byHandle = new Map(view.bots.map((bot) => [bot.handle, bot]))
@@ -232,21 +290,73 @@ export async function applyVpsSync(plan: SyncPlan, items: SyncItem[]): Promise<H
   const result = await bridge.mirrorMetadata({
     url: settings.url,
     token: settings.token,
-    groups: resolved.push.groups,
+    groups: resolved.push.groups.map((group) => ({ id: group.id, name: group.name, parentId: group.parentId ?? null })),
     bots,
     quotas: localQuotas(),
-    deleteGroupIds: resolved.deleteGroupIds
+    deleteGroupIds: resolved.deleteGroupIds,
+    ...(plan.remoteRev !== undefined ? { baseRev: plan.remoteRev } : {})
   })
   saveSyncBase(settings.url.trim(), resolved.base)
   localStorage.setItem(META_SIGNATURE_KEY, metadataSignature())
+  saveSyncState(settings.url.trim(), result.groupsRev ?? plan.remoteRev ?? null)
   setPendingItems(items.filter((item) => item.choice === 'skip'))
   return result
 }
 
-/** Unattended push: send local-only changes; VPS-side changes and conflicts wait for the person. */
-export async function autoSyncToVps(): Promise<HarkMetadataResult> {
-  const plan = await planVpsSync()
-  return applyVpsSync(plan, autoChoices(plan.items))
+export function isStaleRev(error: unknown): boolean {
+  return String(error instanceof Error ? error.message : error).includes('stale_rev')
+}
+
+let inFlight: Promise<HarkMetadataResult> | null = null
+
+/** One sync at a time: a trigger that fires mid-sync joins the running one. */
+function exclusive(run: () => Promise<HarkMetadataResult>): Promise<HarkMetadataResult> {
+  if (inFlight) return inFlight
+  inFlight = run().finally(() => {
+    inFlight = null
+  })
+  return inFlight
+}
+
+/**
+ * Unattended two-way sync: push local-only changes, pull VPS-only changes,
+ * leave changes both sides made for the person. When the VPS moved on
+ * between the read and the write (409 stale_rev), read again and retry once.
+ */
+export function autoSyncToVps(): Promise<HarkMetadataResult> {
+  return exclusive(async () => {
+    const once = async (): Promise<HarkMetadataResult> => {
+      const plan = await planVpsSync()
+      return applyVpsSync(plan, autoChoices(plan.items))
+    }
+    try {
+      return await once()
+    } catch (error) {
+      if (!isStaleRev(error)) throw error
+      return once()
+    }
+  })
+}
+
+/**
+ * Periodic / wake-up sync. Asks the VPS for its groupsRev first and skips
+ * the full pull when neither side moved since the last finished sync.
+ */
+export async function syncWithVpsIfChanged(force = false): Promise<'skipped' | 'synced'> {
+  const settings = await ensureMirrorSettings()
+  if (!metadataSyncReady()) return 'skipped'
+  const url = settings.url.trim()
+  if (!force && !inFlight) {
+    let rev: number | null = null
+    try {
+      rev = (await getBridge()?.hark?.mirrorRev?.(settings)) ?? null
+    } catch {
+      rev = null
+    }
+    if (syncUnchanged(readSyncStates()[url], rev, treeSignature(), Date.now())) return 'skipped'
+  }
+  await autoSyncToVps()
+  return 'synced'
 }
 
 const pendingListeners = new Set<(items: SyncItem[]) => void>()

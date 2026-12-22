@@ -1,22 +1,29 @@
-import { useState, type DragEvent, type ReactNode } from 'react'
+import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
+import { Select } from '@/components/ui/Select'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/cn'
 import { useBotStore } from '@/store/botStore'
+import { childrenOf, subtreeIds, treeRows, type TreeRow } from '@shared/groupTree'
 import type { BotGroup } from '@/types'
 
 const DRAG_TYPE = 'application/x-botark-group'
+const TOP_LEVEL = '__top__'
+const INDENT_PX = 16
 
 /**
- * Native HTML5 drag for a list of sections. The grip is the drag source so
+ * Native HTML5 drag for the section tree. The grip is the drag source so
  * inputs in the row stay selectable; the whole row is the drop target. A drop
- * moves the dragged section into the hovered row's slot.
+ * puts the dragged section into the hovered row's sibling list at that slot,
+ * so dragging across levels also changes its parent.
  */
-function useGroupDrag(groups: BotGroup[]) {
-  const moveGroup = useBotStore((s) => s.moveGroup)
+function useGroupDrag(rows: TreeRow<BotGroup>[]) {
+  const placeGroupBeside = useBotStore((s) => s.placeGroupBeside)
+  const groups = useBotStore((s) => s.groups)
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<{ index: number; below: boolean } | null>(null)
+  const blocked = useMemo(() => (dragId ? subtreeIds(groups, dragId) : new Set<string>()), [groups, dragId])
 
   const reset = (): void => {
     setDragId(null)
@@ -35,11 +42,13 @@ function useGroupDrag(groups: BotGroup[]) {
     onDragEnd: reset
   })
 
-  const fromIndex = dragId ? groups.findIndex((group) => group.id === dragId) : -1
+  const fromIndex = dragId ? rows.findIndex((row) => row.group.id === dragId) : -1
 
   const rowProps = (index: number) => ({
     onDragOver: (event: DragEvent<HTMLElement>) => {
       if (!event.dataTransfer.types.includes(DRAG_TYPE)) return
+      // A section cannot land inside its own subtree.
+      if (dragId && blocked.has(rows[index]!.group.id) && rows[index]!.group.id !== dragId) return
       event.preventDefault()
       event.dataTransfer.dropEffect = 'move'
       const below = fromIndex >= 0 && fromIndex < index
@@ -49,7 +58,7 @@ function useGroupDrag(groups: BotGroup[]) {
       const id = event.dataTransfer.getData(DRAG_TYPE)
       if (!id) return
       event.preventDefault()
-      moveGroup(id, index)
+      placeGroupBeside(id, rows[index]!.group.id, fromIndex >= 0 && fromIndex < index)
       reset()
     }
   })
@@ -72,30 +81,38 @@ function useGroupDrag(groups: BotGroup[]) {
 interface GroupReorderListProps {
   className?: string
   rowClassName?: string
-  /** One row's content; `controls` is the grip and move buttons to place in it. */
-  renderRow: (group: BotGroup, controls: ReactNode) => ReactNode
+  /** One row's content; `controls` is the indent, grip and move buttons to place first in it. */
+  renderRow: (group: BotGroup, controls: ReactNode, depth: number) => ReactNode
 }
 
-/** The sections in sidebar order, reorderable by drag or by the move buttons. */
+/** The sections as a tree in sidebar order, reorderable by drag or by the move buttons. */
 export function GroupReorderList({ className, rowClassName, renderRow }: GroupReorderListProps) {
   const groups = useBotStore((s) => s.groups)
-  const drag = useGroupDrag(groups)
+  const rows = useMemo(() => treeRows(groups), [groups])
+  const drag = useGroupDrag(rows)
   return (
     <ul className={className}>
-      {groups.map((group, index) => (
-        <li key={group.id} className={cn(rowClassName, drag.rowClass(group.id, index))} {...drag.rowProps(index)}>
-          {renderRow(
-            group,
-            <GroupOrderControls
-              groupId={group.id}
-              name={group.name}
-              index={index}
-              count={groups.length}
-              handle={drag.handleProps(group.id)}
-            />
-          )}
-        </li>
-      ))}
+      {rows.map((row, index) => {
+        const { group, depth } = row
+        const siblings = childrenOf(groups, row.ancestors[row.ancestors.length - 1] ?? null)
+        const at = siblings.findIndex((sibling) => sibling.id === group.id)
+        return (
+          <li key={group.id} className={cn(rowClassName, drag.rowClass(group.id, index))} {...drag.rowProps(index)}>
+            {renderRow(
+              group,
+              <GroupOrderControls
+                groupId={group.id}
+                name={group.name}
+                depth={depth}
+                first={at <= 0}
+                last={at >= siblings.length - 1}
+                handle={drag.handleProps(group.id)}
+              />,
+              depth
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -103,17 +120,19 @@ export function GroupReorderList({ className, rowClassName, renderRow }: GroupRe
 interface GroupOrderControlsProps {
   groupId: string
   name: string
-  index: number
-  count: number
+  depth: number
+  first: boolean
+  last: boolean
   handle: ReturnType<ReturnType<typeof useGroupDrag>['handleProps']>
 }
 
-/** Grip plus move up / move down buttons, the keyboard and touch path for reordering. */
-function GroupOrderControls({ groupId, name, index, count, handle }: GroupOrderControlsProps) {
+/** Indent, grip plus move up / move down among siblings, the keyboard and touch path for reordering. */
+function GroupOrderControls({ groupId, name, depth, first, last, handle }: GroupOrderControlsProps) {
   const t = useT()
-  const moveGroup = useBotStore((s) => s.moveGroup)
+  const moveGroupAmongSiblings = useBotStore((s) => s.moveGroupAmongSiblings)
   return (
     <div className="flex shrink-0 items-center">
+      {depth > 0 && <span aria-hidden className="shrink-0" style={{ width: depth * INDENT_PX }} />}
       <span
         {...handle}
         title={t('Drag to reorder')}
@@ -125,19 +144,48 @@ function GroupOrderControls({ groupId, name, index, count, handle }: GroupOrderC
       <IconButton
         size="sm"
         label={t('Move {name} up', { name })}
-        disabled={index === 0}
-        onClick={() => moveGroup(groupId, index - 1)}
+        disabled={first}
+        onClick={() => moveGroupAmongSiblings(groupId, -1)}
       >
         <ChevronUp />
       </IconButton>
       <IconButton
         size="sm"
         label={t('Move {name} down', { name })}
-        disabled={index >= count - 1}
-        onClick={() => moveGroup(groupId, index + 1)}
+        disabled={last}
+        onClick={() => moveGroupAmongSiblings(groupId, 1)}
       >
         <ChevronDown />
       </IconButton>
     </div>
+  )
+}
+
+/** Pick a section's parent; the section itself and everything under it are not offered. */
+export function GroupParentSelect({ group, className }: { group: BotGroup; className?: string }) {
+  const t = useT()
+  const groups = useBotStore((s) => s.groups)
+  const setGroupParent = useBotStore((s) => s.setGroupParent)
+  const options = useMemo(() => {
+    const blocked = subtreeIds(groups, group.id)
+    return [
+      { value: TOP_LEVEL, label: t('Top level') },
+      ...treeRows(groups)
+        .filter((row) => !blocked.has(row.group.id))
+        .map((row) => ({ value: row.group.id, label: `${'\u3000'.repeat(row.depth)}${row.group.name}` }))
+    ]
+  }, [groups, group.id, t])
+  const current = group.parentId && groups.some((g) => g.id === group.parentId) ? group.parentId : TOP_LEVEL
+  return (
+    <Select
+      size="xs"
+      variant="pill"
+      value={current}
+      options={options}
+      aria-label={t('Parent section for {name}', { name: group.name })}
+      title={t('Parent section')}
+      className={className}
+      onValueChange={(value) => setGroupParent(group.id, value === TOP_LEVEL ? null : value)}
+    />
   )
 }

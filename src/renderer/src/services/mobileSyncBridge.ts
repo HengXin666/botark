@@ -100,7 +100,14 @@ function buildWorkspaceSnapshot(): MobileWorkspaceSnapshot {
     updatedAtMs: Date.now(),
     hostName: 'BotArk Desktop',
     selectedBotId: s.selectedBotId,
-    groups: s.groups.map((g) => ({ id: g.id, name: g.name, collapsed: Boolean(s.collapsedGroups[g.id]) })),
+    // Only a parent that is set goes out: a store that never learned the tree
+    // (an older browser) must not look like it cleared it, see keepGroupTree.
+    groups: s.groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      collapsed: Boolean(s.collapsedGroups[g.id]),
+      ...(g.parentId && s.groups.some((p) => p.id === g.parentId) ? { parentId: g.parentId } : {})
+    })),
     bots,
     accounts,
     messages,

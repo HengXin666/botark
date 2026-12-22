@@ -16,6 +16,7 @@ export const HARK_CHANNELS = {
   mirrorMetadata: 'bothub:hark:mirror-metadata',
   mirrorSettings: 'bothub:hark:mirror-settings',
   mirrorPull: 'bothub:hark:mirror-pull',
+  mirrorRev: 'bothub:hark:mirror-rev',
   fleetPlan: 'bothub:hark:fleet-plan',
   fleetRun: 'bothub:hark:fleet-run',
   fleetStatus: 'bothub:hark:fleet-status',
@@ -125,6 +126,8 @@ export interface HarkRemoteImportRecord {
 export interface HarkMirrorGroup {
   id: string
   name: string
+  /** Parent id; null for top level. Omit to leave the VPS tree alone (older callers). */
+  parentId?: string | null
 }
 
 export interface HarkMirrorBot {
@@ -143,6 +146,8 @@ export interface HarkMirrorRequest {
   deleteGroupIds?: string[]
   /** One-click sync: import sessions only; the caller posts the metadata after its diff. */
   metadata?: boolean
+  /** VPS groupsRev the plan read; a stale one is refused with a stale_rev error. */
+  baseRev?: number
 }
 
 export interface HarkMirrorCounts {
@@ -158,6 +163,8 @@ export interface HarkMetadataResult {
   groups: number
   bots: number
   counts: HarkMirrorCounts | null
+  /** VPS groupsRev after the patch, when it reports one. */
+  groupsRev?: number
 }
 
 export interface HarkMirrorResult {
