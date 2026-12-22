@@ -657,6 +657,8 @@ export type ExitCheck = (cfg: MuseProxyConfig) => Promise<'ok' | 'refused' | 'de
 export interface AssignOneUnusedProxyOptions {
   /** Stop handing out more exit checks once this epoch time is reached. */
   checkExitDeadlineAt?: number
+  /** Same, but measured from the moment the proxy store lock is taken (so lock wait doesn't eat it). */
+  checkExitBudgetMs?: number
   /** Parallel site-check fan-out (defaults to 24 when checkExit is set). */
   checkExitBatchSize?: number
 }
@@ -669,7 +671,12 @@ export async function assignOneUnusedProxy(
   options: AssignOneUnusedProxyOptions = {}
 ): Promise<AssignNextProxyResult> {
   return withProxyStoreLock(async () => {
-    const checkExitDeadlineAt = options.checkExitDeadlineAt
+    const checkExitDeadlineAt =
+      options.checkExitDeadlineAt !== undefined
+        ? options.checkExitDeadlineAt
+        : options.checkExitBudgetMs !== undefined
+          ? Date.now() + options.checkExitBudgetMs
+          : undefined
     const pool = readPoolStore()
     const harkOnly = platformId === 'hark'
     // A Hark or Muse swap means the current exit failed that site: don't come back to it soon.

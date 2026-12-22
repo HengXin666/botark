@@ -4,6 +4,11 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.4] - 2026-12-23
+
+### Fixed
+- **Muse rotate 10s 期限被锁等待吃掉**: `checkExitDeadlineAt` 在等代理池锁之前就算, 锁一忙期限就过期 -> probed 0 直接 409; 改为在取得锁后按 `checkExitBudgetMs=14s` 起算, 且 probed>0 时不再回退重扫 UR 池.
+
 ## [1.13.3] - 2026-12-23
 
 ### Changed
