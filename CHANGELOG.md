@@ -4,6 +4,16 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-23
+
+### Added
+- **侧栏嵌套分组**: 分组可设上级分组 (`parentId`, 旧数据不迁移, 缺省即顶层). 侧栏按树缩进显示, 折叠父分组连同子分组一起收起; 「管理分组」对话框与设置「侧边栏分组管理」每行有上级分组选择器, 上移/下移只在同级内移动, 拖到别的行即并入那一层; 侧栏里把分组标题拖到另一分组标题上即设为其子分组. 不能把分组放到自己或自己的子孙下; 删除父分组时子分组上移到它的上级, 组内 Bot 移到上级分组.
+- **与 VPS 双向分组同步, 离线后可追平**: 三方比对 (本地 / VPS / 上次同步基线) 新增每个分组的上级分组和每个同级列表的顺序. 只有本地改的自动推送, 只有 VPS 改的自动拉回本地, 两边都改的才留在逐项确认对话框. 推送带 `parentId` / `order` 和 `baseRev`; VPS 返回 409 `stale_rev` 时重新比对重试一次. 启动、窗口聚焦、联网和每 5 分钟各比对一次; 先读新接口 `GET /api/v1/workspace/groups` 的 `groupsRev`, 与本地签名都没变 (且 30 分钟内同步过) 就跳过. VPS Web UI 收到的元数据补丁也会带上上级分组. (botark#75, HX-AIOA#906)
+
+### Validation
+- `npx vitest run src/shared src/renderer src/main/mobileSync src/main/web` 62 个文件 521 个用例通过; `npm run typecheck`, `npm run build:web` 通过.
+
+
 ## [1.12.1] - 2026-12-23
 
 ### Fixed
@@ -19,6 +29,7 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 - **Hey Momo 平台接入**: heymomo PlatformId + HeyMomoAdapter (Cookie 会话, SSE 流式). 主进程 heymomoClient / heymomoIpc / heymomoStore; AddBotDialog 新增粘贴 Cookie 的 HeyMomoConnectStep. (#74)
 
 ### Validation
+- 分组树与双向同步: `npx vitest run src/shared src/renderer src/main/hark src/main/web src/main/mobileSync` 603 个用例全部通过 (新增 groupTree / vpsSyncTree / 远端树拉取与推送 / 触发器 / 补丁 parentId 用例); `npm run typecheck`、`npm run build:web` 通过. 未起 GUI.
 - npm run typecheck / npm run build 通过; xvfb 隔离 Electron: 新建 Bot → 选 Hey Momo → 粘贴 Cookie → 建 Bot 成功, 账号 online (handle loli69); POST /api/beta/gate/join 后 6 号 setup ready, UI 发消息拿到真实 Momo 回复 (新加坡大雨 25°C).
 
 ## [1.11.2] - 2026-12-23

@@ -1,0 +1,191 @@
+/**
+ * Nested sidebar sections. A group's parent is an optional `parentId`; an
+ * absent or dangling one means top level, so data saved before nesting
+ * existed needs no migration. Sibling order is the order of the `groups`
+ * array filtered to one parent, the same rule the flat list always used.
+ */
+export interface TreeGroup {
+  id: string
+  parentId?: string
+}
+
+/** True when making `parentId` the parent of `id` would put `id` under itself. */
+export function wouldCycle(groups: ReadonlyArray<TreeGroup>, id: string, parentId: string | null | undefined): boolean {
+  if (!parentId) return false
+  if (parentId === id) return true
+  const parentOf = new Map(groups.map((group) => [group.id, group.parentId]))
+  const seen = new Set<string>()
+  let at: string | undefined = parentId
+  while (at && !seen.has(at)) {
+    if (at === id) return true
+    seen.add(at)
+    at = parentOf.get(at)
+  }
+  return false
+}
+
+/**
+ * Parents that point at a missing group or at the group itself are dropped,
+ * and every cycle is cut at its smallest id so the cut is the same whoever
+ * runs it. Returns the same array when nothing changes.
+ */
+export function normalizeParents<T extends TreeGroup>(groups: T[]): T[] {
+  const ids = new Set(groups.map((group) => group.id))
+  const parentOf = new Map<string, string | undefined>()
+  for (const group of groups) {
+    const parent = group.parentId && group.parentId !== group.id && ids.has(group.parentId) ? group.parentId : undefined
+    parentOf.set(group.id, parent)
+  }
+  // Walk up from every group; a walk that comes back to a group it passed is a cycle.
+  const settled = new Set<string>()
+  for (const group of groups) {
+    const path: string[] = []
+    const onPath = new Set<string>()
+    let at: string | undefined = group.id
+    while (at && !settled.has(at) && !onPath.has(at)) {
+      path.push(at)
+      onPath.add(at)
+      at = parentOf.get(at)
+    }
+    if (at && onPath.has(at)) {
+      const loop = path.slice(path.indexOf(at))
+      const cut = loop.reduce((min, id) => (id < min ? id : min))
+      parentOf.set(cut, undefined)
+    }
+    for (const id of path) settled.add(id)
+  }
+  let changed = false
+  const next = groups.map((group) => {
+    const parent = parentOf.get(group.id)
+    if (parent === group.parentId || (!parent && !group.parentId)) return group
+    changed = true
+    const { parentId: _drop, ...rest } = group
+    return (parent ? { ...rest, parentId: parent } : rest) as T
+  })
+  return changed ? next : groups
+}
+
+/** Children of `parentId` (null for top level) in sibling order. */
+export function childrenOf<T extends TreeGroup>(groups: ReadonlyArray<T>, parentId: string | null): T[] {
+  const ids = new Set(groups.map((group) => group.id))
+  return groups.filter((group) => {
+    const parent = group.parentId && ids.has(group.parentId) ? group.parentId : null
+    return parent === parentId
+  })
+}
+
+export interface TreeRow<T> {
+  group: T
+  depth: number
+  /** Ids from the top-level ancestor down to the parent. */
+  ancestors: string[]
+  hasChildren: boolean
+}
+
+/** Depth-first rows for rendering; groups caught in a cycle show at top level. */
+export function treeRows<T extends TreeGroup>(groups: T[]): TreeRow<T>[] {
+  const clean = normalizeParents(groups)
+  const kids = new Map<string | null, T[]>()
+  clean.forEach((group, index) => {
+    const key = group.parentId ?? null
+    const list = kids.get(key) ?? []
+    list.push(groups[index]!)
+    kids.set(key, list)
+  })
+  const rows: TreeRow<T>[] = []
+  const walk = (parent: string | null, depth: number, ancestors: string[]): void => {
+    for (const group of kids.get(parent) ?? []) {
+      const children = kids.get(group.id) ?? []
+      rows.push({ group, depth, ancestors, hasChildren: children.length > 0 })
+      walk(group.id, depth + 1, [...ancestors, group.id])
+    }
+  }
+  walk(null, 0, [])
+  return rows
+}
+
+/** Ids of `id` and everything under it. */
+export function subtreeIds(groups: ReadonlyArray<TreeGroup>, id: string): Set<string> {
+  const out = new Set<string>([id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const group of groups) {
+      if (group.parentId && out.has(group.parentId) && !out.has(group.id)) {
+        out.add(group.id)
+        grew = true
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * Put `id` under `parentId` (null for top level), last among its new
+ * siblings. Refuses a cycle by returning the same array.
+ */
+export function setParent<T extends TreeGroup>(groups: T[], id: string, parentId: string | null): T[] {
+  const from = groups.findIndex((group) => group.id === id)
+  if (from < 0) return groups
+  const target = parentId && groups.some((group) => group.id === parentId) ? parentId : null
+  const current = groups[from]!
+  if ((current.parentId ?? null) === target) return groups
+  if (wouldCycle(groups, id, target)) return groups
+  const { parentId: _drop, ...rest } = current
+  const moved = (target ? { ...rest, parentId: target } : rest) as T
+  const without = groups.filter((group) => group.id !== id)
+  const siblings = childrenOf(without, target)
+  const last = siblings.length ? without.indexOf(siblings[siblings.length - 1]!) : -1
+  const at = last >= 0 ? last + 1 : target ? without.findIndex((group) => group.id === target) + 1 : without.length
+  without.splice(at, 0, moved)
+  return without
+}
+
+/** Remove `id`; its children move up to its parent, keeping their places. */
+export function removeAndReparent<T extends TreeGroup>(groups: T[], id: string): T[] {
+  const gone = groups.find((group) => group.id === id)
+  if (!gone) return groups
+  const up = gone.parentId && gone.parentId !== id ? gone.parentId : undefined
+  return groups
+    .filter((group) => group.id !== id)
+    .map((group) => {
+      if (group.parentId !== id) return group
+      const { parentId: _drop, ...rest } = group
+      return (up ? { ...rest, parentId: up } : rest) as T
+    })
+}
+
+/** Move `id` one step up (-1) or down (+1) among its siblings. */
+export function moveAmongSiblings<T extends TreeGroup>(groups: T[], id: string, delta: number): T[] {
+  const group = groups.find((row) => row.id === id)
+  if (!group) return groups
+  const siblings = childrenOf(groups, group.parentId && groups.some((row) => row.id === group.parentId) ? group.parentId : null)
+  const at = siblings.indexOf(group)
+  const other = siblings[at + Math.sign(delta)]
+  if (!other) return groups
+  const next = groups.slice()
+  const i = next.indexOf(group)
+  const j = next.indexOf(other)
+  next[i] = other
+  next[j] = group
+  return next
+}
+
+/**
+ * Drop `id` onto the row of `targetId`: it joins the target's sibling list
+ * just before it (or after it when the drag came from above).
+ */
+export function placeBeside<T extends TreeGroup>(groups: T[], id: string, targetId: string, after = false): T[] {
+  if (id === targetId) return groups
+  const target = groups.find((group) => group.id === targetId)
+  const moving = groups.find((group) => group.id === id)
+  if (!target || !moving) return groups
+  const parent = target.parentId ?? null
+  if (wouldCycle(groups, id, parent)) return groups
+  const { parentId: _drop, ...rest } = moving
+  const moved = (parent ? { ...rest, parentId: parent } : rest) as T
+  const without = groups.filter((group) => group.id !== id)
+  const at = without.indexOf(target) + (after ? 1 : 0)
+  without.splice(at, 0, moved)
+  return without
+}

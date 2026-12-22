@@ -5,7 +5,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { IconButton } from '@/components/ui/IconButton'
 import { useBotStore } from '@/store/botStore'
 import { t } from '@/lib/i18n'
-import { GroupReorderList } from './GroupReorder'
+import { GroupParentSelect, GroupReorderList } from './GroupReorder'
 
 interface ConfigureSectionsDialogProps {
   open: boolean
@@ -38,9 +38,9 @@ export function ConfigureSectionsDialog({ open, onOpenChange }: ConfigureSection
       open={open}
       onOpenChange={openChange}
       title={t('Configure sections')}
-      description="Organize bots into sidebar sections. Local to this workspace."
+      description={`Organize bots into sidebar sections. ${t('Drop on a section to nest under it')}`}
       showDescription
-      className="max-w-[380px]"
+      className="max-w-[480px]"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <Button
@@ -84,6 +84,7 @@ export function ConfigureSectionsDialog({ open, onOpenChange }: ConfigureSection
                 }}
                 className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none"
               />
+              <GroupParentSelect group={group} className="max-w-[120px] shrink-0" />
               <span className="shrink-0 text-[12px] tabular-nums text-ink-muted">{count}</span>
               <IconButton
                 label={only ? t('Keep at least one section') : count > 0 ? t('Bots move to another section') : t('Delete section')}

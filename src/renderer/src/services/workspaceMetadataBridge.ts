@@ -1,6 +1,7 @@
 import { mirroredQuotaSamples, syncedGroupsToPrune, type WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
 import type { QuotaSample } from '@shared/quotaUsage'
 import { orderLike } from '@shared/groupOrder'
+import { normalizeParents } from '@shared/groupTree'
 import { getBridge } from '@/lib/bridge'
 import { recordQuotaSamples } from '@/lib/quotaUsageHistory'
 import { loadQuotaFetchStatus, recordQuotaFetchStatus, type QuotaFetchStatus } from '@/lib/quotaFetchStatus'
@@ -57,6 +58,13 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
       groupsCreated += 1
     }
     if (typeof incoming.collapsed === 'boolean') collapsedGroups[id] = incoming.collapsed
+    // Nesting travels only when the sender knows about it; absent keeps ours.
+    if (incoming && 'parentId' in incoming) {
+      const index = groups.findIndex((group) => group.id === id)
+      const parentId = text(incoming.parentId)
+      const { parentId: _old, ...rest } = groups[index]!
+      groups[index] = parentId && parentId !== id ? { ...rest, parentId } : rest
+    }
   }
 
   const botPatches = new Map<string, { name: string; groupId: string; pinned?: boolean }>()
@@ -91,7 +99,7 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
   const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), payload)
   const nextGroups = groups.filter((group) => !prune.has(group.id))
 
-  useBotStore.setState({ groups: orderLike(nextGroups, incomingGroups), bots, collapsedGroups })
+  useBotStore.setState({ groups: normalizeParents(orderLike(nextGroups, incomingGroups)), bots, collapsedGroups })
   recordMirroredQuota(mirroredQuotaSamples(payload.quotas, accountsByHandle(state.accounts)))
   return {
     groupsCreated,

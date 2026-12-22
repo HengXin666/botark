@@ -50,6 +50,13 @@ accounts, recent messages and approvals. The snapshot is persisted under
 `/data`, so it survives a Web UI being closed or a server restart after the
 first sync.
 
+### `GET /api/v1/workspace/groups`
+
+Only the sidebar group tree and its revision, without bots or messages:
+`{"ok":true,"groupsRev":12,"groups":[{"id":"grp_pro1","name":"Pro1","parentId":"grp_projects","order":0}]}`.
+Desktop auto sync reads it first and skips the full pull when `groupsRev` has
+not moved.
+
 ### `POST /api/v1/workspace/metadata`
 
 Admin-only metadata patch used to align a remote BotArk with the local desktop
@@ -66,6 +73,11 @@ opens later applies it automatically.
   "removeEmptyGroups": true
 }
 ```
+
+Groups may carry `parentId` (`null` clears it) and `order` (sort key among
+siblings). Send the `groupsRev` you read as `baseRev`; when another writer
+changed the tree since, the patch is refused with `409 stale_rev`, and the
+writer should read again, merge, and retry.
 
 ### `GET /api/v1/events`
 

@@ -13,7 +13,12 @@ import type { FleetPullRequest, RemoteWorkspaceSnapshot } from '@shared/fleet'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
 import type { WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
 
-export interface MirrorGroup { id: string; name: string }
+export interface MirrorGroup {
+  id: string
+  name: string
+  /** Parent group id; null asks the VPS to clear it. Absent leaves the VPS value alone. */
+  parentId?: string | null
+}
 export interface MirrorBot { email: string; name: string; groupId: string }
 
 export interface MirrorRequest {
@@ -24,6 +29,8 @@ export interface MirrorRequest {
   quotas?: unknown
   deleteGroupIds?: unknown
   metadata?: unknown
+  /** The VPS `groupsRev` the caller's plan read; the VPS answers 409 stale_rev when it moved on. */
+  baseRev?: unknown
 }
 
 export interface MirrorResult {
@@ -53,7 +60,10 @@ function parseGroups(raw: unknown): MirrorGroup[] {
     if (!row || typeof row !== 'object') continue
     const id = text((row as MirrorGroup).id)
     const name = text((row as MirrorGroup).name)
-    if (id && name) out.push({ id, name })
+    if (!id || !name) continue
+    const group: MirrorGroup = { id, name }
+    if ('parentId' in row) group.parentId = text((row as MirrorGroup).parentId) || null
+    out.push(group)
   }
   return out
 }
@@ -164,10 +174,11 @@ function remoteGroupIds(local: MirrorGroup[], remote: MirrorGroup[]): Map<string
 }
 
 interface MetadataPayload {
-  groups: Array<{ id: string; name: string; collapsed: boolean }>
+  groups: Array<{ id: string; name: string; collapsed: boolean; parentId?: string | null; order?: number }>
   bots: Array<{ matchHandle: string; name: string; groupId: string }>
   quotas: WorkspaceMetadataQuota[]
   deleteGroupIds?: string[]
+  baseRev?: number
 }
 
 function parseIds(raw: unknown): string[] {
@@ -181,9 +192,24 @@ function metadataPayload(
   quotas: WorkspaceMetadataQuota[]
 ): MetadataPayload {
   const mapped = remoteGroupIds(groups, remote)
+  const siblings = new Map<string, number>()
   return {
     quotas,
-    groups: groups.map((group) => ({ id: mapped.get(group.id) ?? group.id, name: group.name, collapsed: false })),
+    groups: groups.map((group) => {
+      const out: MetadataPayload['groups'][number] = {
+        id: mapped.get(group.id) ?? group.id,
+        name: group.name,
+        collapsed: false
+      }
+      // Tree fields only when the caller knows about nesting (group tree sync).
+      if (group.parentId !== undefined) {
+        out.parentId = group.parentId ? (mapped.get(group.parentId) ?? group.parentId) : null
+        const key = group.parentId ?? ''
+        out.order = siblings.get(key) ?? 0
+        siblings.set(key, out.order + 1)
+      }
+      return out
+    }),
     bots: bots.map((bot) => ({
       matchHandle: bot.email,
       name: bot.name,
@@ -192,12 +218,23 @@ function metadataPayload(
   }
 }
 
-async function postMetadata(base: string, token: string, payload: MetadataPayload): Promise<HarkMirrorCounts | null> {
+/** Marker in the error a 409 stale_rev turns into, so the renderer can re-plan and retry. */
+export const STALE_REV_MARK = 'stale_rev'
+
+async function postMetadata(
+  base: string,
+  token: string,
+  payload: MetadataPayload
+): Promise<{ counts: HarkMirrorCounts | null; groupsRev?: number }> {
   const posted = await call(base, '/api/v1/workspace/metadata', { method: 'POST', token, body: payload })
+  if (posted.status === 409) {
+    throw new Error(`${STALE_REV_MARK}: VPS 分组已被别处改过, 需要重新比对: ${JSON.stringify(posted.body).slice(0, 200)}`)
+  }
   if (posted.status !== HTTP_OK) {
     throw new Error(`元数据同步返回 ${posted.status}: ${JSON.stringify(posted.body).slice(0, 200)}`)
   }
-  return mirrorCounts(posted.body)
+  const rev = recordOf(posted.body)['groupsRev']
+  return { counts: mirrorCounts(posted.body), ...(typeof rev === 'number' && Number.isFinite(rev) ? { groupsRev: rev } : {}) }
 }
 
 /**
@@ -215,8 +252,9 @@ export async function mirrorMetadata(request: MirrorRequest): Promise<HarkMetada
   const payload = metadataPayload(groups, bots, existing.groups, parseQuotas(request.quotas))
   const deleteGroupIds = parseIds(request.deleteGroupIds)
   if (deleteGroupIds.length) payload.deleteGroupIds = deleteGroupIds
-  const counts = await postMetadata(base, token, payload)
-  return { groups: payload.groups.length, bots: payload.bots.length, counts }
+  if (typeof request.baseRev === 'number' && Number.isFinite(request.baseRev)) payload.baseRev = request.baseRev
+  const posted = await postMetadata(base, token, payload)
+  return { groups: payload.groups.length, bots: payload.bots.length, ...posted }
 }
 
 async function poolTokens(): Promise<Map<string, string>> {
@@ -293,7 +331,7 @@ export async function mirrorWorkspace(request: MirrorRequest): Promise<MirrorRes
     return { accounts: bots.length, imported, failed, groups: 0, bots: 0, counts: null }
   }
   const payload = metadataPayload(groups, bots, existing.groups, parseQuotas(request.quotas))
-  const counts = await postMetadata(base, token, payload)
+  const { counts } = await postMetadata(base, token, payload)
   return {
     accounts: bots.length,
     imported,
@@ -363,13 +401,7 @@ export async function pullWorkspace(request: FleetPullRequest): Promise<RemoteWo
   const imports = await readJson(base, token, '/api/v1/accounts/imports')
   const root = recordOf(recordOf(workspace).workspace ?? workspace)
 
-  const groups: RemoteWorkspaceSnapshot['groups'] = []
-  for (const item of rowsOf(root.groups)) {
-    const row = recordOf(item)
-    const id = text(row.id)
-    const name = text(row.name)
-    if (id && name) groups.push({ id, name })
-  }
+  const groups = remoteTree(rowsOf(root.groups))
 
   const handles: string[] = []
   const byId = new Map<string, string>()
@@ -396,5 +428,58 @@ export async function pullWorkspace(request: FleetPullRequest): Promise<RemoteWo
     if (handle) importHandles.push(handle)
   }
 
-  return { groups, accounts: handles, imports: importHandles, bots }
+  const rev = root.groupsRev
+  return {
+    groups,
+    accounts: handles,
+    imports: importHandles,
+    bots,
+    ...(typeof rev === 'number' && Number.isFinite(rev) ? { groupsRev: rev } : {})
+  }
+}
+
+/**
+ * VPS groups with their parents, siblings sorted by the `order` key other
+ * writers (HX-AIOA#906) set, falling back to array position.
+ */
+export function remoteTree(rows: unknown[]): RemoteWorkspaceSnapshot['groups'] {
+  const parsed: Array<{ id: string; name: string; parentId?: string; order: number; at: number }> = []
+  rows.forEach((item, at) => {
+    const row = recordOf(item)
+    const id = text(row.id)
+    const name = text(row.name)
+    if (!id || !name) return
+    const parentId = text(row.parentId)
+    const order = typeof row.order === 'number' && Number.isFinite(row.order) ? row.order : at
+    parsed.push({ id, name, ...(parentId && parentId !== id ? { parentId } : {}), order, at })
+  })
+  // Stable sort within each sibling list only; the slots each list holds stay put.
+  const bySibling = new Map<string, typeof parsed>()
+  for (const group of parsed) {
+    const key = group.parentId ?? ''
+    bySibling.set(key, [...(bySibling.get(key) ?? []), group])
+  }
+  for (const list of bySibling.values()) list.sort((a, b) => a.order - b.order || a.at - b.at)
+  const cursor = new Map<string, number>()
+  return parsed.map((slot) => {
+    const key = slot.parentId ?? ''
+    const index = cursor.get(key) ?? 0
+    cursor.set(key, index + 1)
+    const group = bySibling.get(key)![index]!
+    return { id: group.id, name: group.name, ...(group.parentId ? { parentId: group.parentId } : {}) }
+  })
+}
+
+/**
+ * Cheap check before a full pull: the VPS group tree revision, or null when
+ * the VPS is too old to answer it (the caller then plans in full).
+ */
+export async function peekGroupsRev(request: FleetPullRequest): Promise<number | null> {
+  const base = text(request.url).replace(/\/+$/, '')
+  const token = text(request.token)
+  if (!base || !token) throw new Error('VPS 地址或 API Key 为空')
+  const reply = await call(base, '/api/v1/workspace/groups', { method: 'GET', token })
+  if (reply.status !== HTTP_OK) return null
+  const rev = recordOf(reply.body)['groupsRev']
+  return typeof rev === 'number' && Number.isFinite(rev) ? rev : null
 }

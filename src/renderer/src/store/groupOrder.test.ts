@@ -23,3 +23,26 @@ it('moves a section and keeps the store untouched when it does not move', () => 
   expect(notified).toBe(1)
   stop()
 })
+
+it('nests sections, refuses cycles, and a deleted parent hands children and bots to its own parent', () => {
+  const tree = [
+    { id: 'top', name: 'Top' },
+    { id: 'mid', name: 'Mid', parentId: 'top' },
+    { id: 'leaf', name: 'Leaf', parentId: 'mid' },
+    { id: 'other', name: 'Other' }
+  ]
+  const bots = [{ id: 'b1', groupId: 'mid' }] as unknown as ReturnType<typeof useBotStore.getState>['bots']
+  useBotStore.setState({ groups: tree, bots })
+  const store = useBotStore.getState()
+
+  store.setGroupParent('top', 'leaf')
+  expect(useBotStore.getState().groups).toBe(tree)
+
+  store.setGroupParent('other', 'top')
+  expect(useBotStore.getState().groups.find((g) => g.id === 'other')!.parentId).toBe('top')
+
+  useBotStore.getState().removeGroup('mid')
+  const after = useBotStore.getState()
+  expect(after.groups.find((g) => g.id === 'leaf')!.parentId).toBe('top')
+  expect(after.bots[0]!.groupId).toBe('top')
+})

@@ -26,6 +26,8 @@ export interface BotAccount extends PlatformAccount {
 export interface BotGroup {
   id: string
   name: string
+  /** Parent section for nested sidebars; absent (or dangling) means top level. */
+  parentId?: string
 }
 
 export interface MemoryItem {

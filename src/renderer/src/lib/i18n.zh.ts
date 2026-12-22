@@ -420,5 +420,9 @@ export const ZH: Record<string, string> = {
   Updated: '更新于',
   'Drag to reorder': '拖动排序',
   'Move {name} up': '上移「{name}」',
-  'Move {name} down': '下移「{name}」'
+  'Move {name} down': '下移「{name}」',
+  'Parent section': '上级分组',
+  'Top level': '顶层',
+  'Parent section for {name}': '「{name}」的上级分组',
+  'Drop on a section to nest under it': '拖到另一个分组上即可设为它的子分组'
 }

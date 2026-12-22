@@ -9,6 +9,8 @@ export interface WorkspaceMetadataGroup {
   id: string
   name: string
   collapsed?: boolean
+  /** Parent group id; null or '' clears it, absent leaves it as it is. */
+  parentId?: string | null
 }
 
 export interface WorkspaceMetadataBot {

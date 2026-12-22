@@ -1262,6 +1262,13 @@ export class RestApi {
         return true
       }
 
+      // Cheap read for desktop auto sync: the group tree and its revision, no messages (botark#75)
+      if (parts[2] === 'workspace' && parts[3] === 'groups' && parts.length === 4 && method === 'GET') {
+        const snapshot = this.snapshot()
+        sendJson(res, 200, { ok: true, groupsRev: snapshot.groupsRev ?? 0, groups: snapshot.groups })
+        return true
+      }
+
       if (parts[2] === 'workspace' && parts[3] === 'metadata' && parts.length === 4 && method === 'POST') {
         if (!this.applyWorkspaceMetadata) {
           throw new ApiError(501, 'workspace_metadata_unavailable', '当前运行模式不支持工作区元数据同步')

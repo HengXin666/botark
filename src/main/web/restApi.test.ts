@@ -290,6 +290,14 @@ describe('rest api v1', () => {
     }
   })
 
+  it('answers the group tree and its revision without the rest of the workspace', async () => {
+    const res = await json('/api/v1/workspace/groups', auth())
+    expect(res.status).toBe(200)
+    expect(res.body.groupsRev).toBe(0)
+    expect(res.body.groups).toEqual(snapshot.groups)
+    expect(res.body).not.toHaveProperty('messages')
+  })
+
   it('applies a workspace metadata patch through the admin REST API', async () => {
     const payload = {
       groups: [{ id: 'grp_pro1', name: 'Pro1' }],

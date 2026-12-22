@@ -16,7 +16,7 @@ import {
   type FleetStatus,
   type FleetPullRequest
 } from '@shared/fleet'
-import { GATEWAY_BASE, defaultMirrorSettings, pullWorkspace } from './remoteMirror'
+import { GATEWAY_BASE, defaultMirrorSettings, peekGroupsRev, pullWorkspace } from './remoteMirror'
 
 const PLAN_TIMEOUT_MS = 90000
 const RUN_TIMEOUT_MS = 60000
@@ -170,5 +170,12 @@ export function registerHarkFleetIpc(): void {
       throw new TypeError('Invalid workspace pull request')
     }
     return pullRemoteWorkspace(req)
+  })
+
+  ipcMain.handle(HARK_CHANNELS.mirrorRev, async (_event, request: unknown) => {
+    const req = (request ?? {}) as FleetPullRequest
+    if (typeof req !== 'object' || req === null) throw new TypeError('Invalid workspace rev request')
+    const fallback = defaultMirrorSettings()
+    return peekGroupsRev({ url: text(req.url) || text(fallback.url), token: text(req.token) || text(fallback.token) })
   })
 }

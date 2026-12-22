@@ -103,3 +103,74 @@ describe('metadata only sync', () => {
     expect(JSON.parse(init.body).quotas).toEqual([{ matchHandle: 'a@b.com', samples: [reading] }])
   })
 })
+
+describe('group tree sync', () => {
+  it('pulls parents, sorts siblings by the VPS order key and reports groupsRev', async () => {
+    systemAwareFetch
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            workspace: {
+              groupsRev: 7,
+              groups: [
+                { id: 'p', name: 'P' },
+                { id: 'c2', name: 'C2', parentId: 'p', order: 1 },
+                { id: 'x', name: 'X' },
+                { id: 'c1', name: 'C1', parentId: 'p', order: 0 }
+              ],
+              accounts: [],
+              bots: []
+            }
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, accounts: [] }), { status: 200 }))
+    const snapshot = await pullWorkspace({ url: 'https://vps.example', token: 'bk_test' })
+    expect(snapshot.groupsRev).toBe(7)
+    expect(snapshot.groups).toEqual([
+      { id: 'p', name: 'P' },
+      { id: 'c1', name: 'C1', parentId: 'p' },
+      { id: 'x', name: 'X' },
+      { id: 'c2', name: 'C2', parentId: 'p' }
+    ])
+  })
+
+  it('pushes parents mapped to VPS ids, sibling order and baseRev; a 409 becomes stale_rev', async () => {
+    const { mirrorMetadata } = await import('./remoteMirror')
+    const workspace = () =>
+      new Response(JSON.stringify({ ok: true, workspace: { groups: [{ id: 'vps-p', name: 'P' }], accounts: [] } }), {
+        status: 200
+      })
+    systemAwareFetch
+      .mockResolvedValueOnce(workspace())
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, groupsRev: 9 }), { status: 200 }))
+    const request = {
+      url: 'https://vps.example',
+      token: 'bk_test',
+      baseRev: 8,
+      groups: [
+        { id: 'p', name: 'P', parentId: null },
+        { id: 'c1', name: 'C1', parentId: 'p' },
+        { id: 'c2', name: 'C2', parentId: 'p' }
+      ],
+      bots: [{ email: 'a@b.com', name: 'Bot A', groupId: 'c1' }]
+    }
+    const result = await mirrorMetadata(request)
+    const [, init] = systemAwareFetch.mock.calls[1] as [string, { body: string }]
+    const body = JSON.parse(init.body)
+    expect(body.baseRev).toBe(8)
+    expect(body.groups).toEqual([
+      { id: 'vps-p', name: 'P', collapsed: false, parentId: null, order: 0 },
+      { id: 'c1', name: 'C1', collapsed: false, parentId: 'vps-p', order: 0 },
+      { id: 'c2', name: 'C2', collapsed: false, parentId: 'vps-p', order: 1 }
+    ])
+    expect(result.groupsRev).toBe(9)
+
+    systemAwareFetch
+      .mockResolvedValueOnce(workspace())
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: false, error: { code: 'stale_rev' } }), { status: 409 }))
+    await expect(mirrorMetadata(request)).rejects.toThrow(/stale_rev/)
+  })
+})

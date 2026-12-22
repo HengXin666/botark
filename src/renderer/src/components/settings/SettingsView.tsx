@@ -33,7 +33,7 @@ import { PaneHeader } from '@/components/layout/PaneHeader'
 import { MuseBatchImport } from '@/components/add-bot/MuseBatchImport'
 import { HarkPoolImport } from '@/components/settings/HarkPoolImport'
 import { RemoteMirror } from '@/components/settings/RemoteMirror'
-import { GroupReorderList } from '@/components/sidebar/GroupReorder'
+import { GroupParentSelect, GroupReorderList } from '@/components/sidebar/GroupReorder'
 import { FleetExpansion } from '@/components/settings/FleetExpansion'
 import { hotReloadAccounts } from '@/lib/accountHotReload'
 import { BotAvatar } from '@/components/ui/Avatar'
@@ -2594,6 +2594,7 @@ export function SettingsView() {
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5">
+                            <GroupParentSelect group={g} className="max-w-[160px]" />
                             <Button
                               size="sm"
                               variant="ghost"
@@ -2609,7 +2610,7 @@ export function SettingsView() {
                                 size="sm"
                                 variant="ghost"
                                 onClick={() => removeGroup(g.id)}
-                                title="删除分组（组内 Bot 自动移至默认分组）"
+                                title="删除分组（组内 Bot 移至上级分组或默认分组, 子分组上移一级）"
                               >
                                 <Trash2 className="size-3.5 text-status-error" />
                               </Button>

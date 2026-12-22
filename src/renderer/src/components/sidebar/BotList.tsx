@@ -1,4 +1,4 @@
-import { useCallback, useState, type KeyboardEvent } from 'react'
+import { useCallback, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { ChevronRight, FolderPlus, MoreHorizontal, Pencil, Settings2, Trash2 } from 'lucide-react'
 import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
@@ -10,6 +10,11 @@ import type { BotGroup } from '@/types'
 import { BotListItem } from './BotListItem'
 import { ConfigureSectionsDialog } from './ConfigureSectionsDialog'
 import { t } from '@/lib/i18n'
+import { subtreeIds, treeRows } from '@shared/groupTree'
+
+/** Drag payload for a section header; dropping it on another header nests it there. */
+const SECTION_DRAG = 'application/x-botark-section'
+const INDENT_PX = 12
 
 /** ↑/↓ move between rows; Enter opens the focused one. */
 function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
@@ -29,12 +34,23 @@ function SectionHeader({
   group,
   botCount,
   collapsed,
-  onToggle
+  onToggle,
+  nestTarget,
+  onNestDragStart,
+  onNestDragEnd,
+  onNestDragOver,
+  onNestDrop
 }: {
   group: BotGroup
   botCount: number
   collapsed: boolean
   onToggle: () => void
+  /** A section is being dragged over this header and may nest here. */
+  nestTarget: boolean
+  onNestDragStart: (event: DragEvent<HTMLElement>) => void
+  onNestDragEnd: () => void
+  onNestDragOver: (event: DragEvent<HTMLElement>) => void
+  onNestDrop: (event: DragEvent<HTMLElement>) => void
 }) {
   const renameGroup = useBotStore((s) => s.renameGroup)
   const removeGroup = useBotStore((s) => s.removeGroup)
@@ -45,7 +61,14 @@ function SectionHeader({
   const listId = `group-${group.id}`
 
   return (
-    <div className="group/section relative flex h-7 items-center gap-0.5">
+    <div
+      className={cn(
+        'group/section relative flex h-7 items-center gap-0.5 rounded-md',
+        nestTarget && 'bg-accent-100/60 ring-1 ring-accent-300'
+      )}
+      onDragOver={onNestDragOver}
+      onDrop={onNestDrop}
+    >
       {renaming ? (
         <div className="flex min-w-0 flex-1 items-center px-1.5">
           <InlineEdit
@@ -60,6 +83,10 @@ function SectionHeader({
       ) : (
         <button
           type="button"
+          draggable
+          onDragStart={onNestDragStart}
+          onDragEnd={onNestDragEnd}
+          title={t('Drop on a section to nest under it')}
           onClick={onToggle}
           aria-expanded={!collapsed}
           aria-controls={listId}
@@ -128,7 +155,10 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
   const toggleGroup = useBotStore((s) => s.toggleGroup)
   const addGroup = useBotStore((s) => s.addGroup)
   const reorderBot = useBotStore((s) => s.reorderBot)
+  const setGroupParent = useBotStore((s) => s.setGroupParent)
   const [dragId, setDragId] = useState<string | null>(null)
+  const [sectionDragId, setSectionDragId] = useState<string | null>(null)
+  const [nestOver, setNestOver] = useState<string | null>(null)
   const [dropAt, setDropAt] = useState<string | null>(null)
   const pinnedBots = bots.filter((b) => b.pinned)
   const [configureOpen, setConfigureOpen] = useState(false)
@@ -150,10 +180,30 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
   )
 
   // Always-on Grok-like section chrome — include empty sections so New section is visible.
-  const sections = groups.map((group) => ({
-    group,
-    bots: bots.filter((b) => b.groupId === group.id && !b.pinned)
-  }))
+  // Nested sections render depth-first; a collapsed section hides its whole subtree.
+  const sections = useMemo(
+    () =>
+      treeRows(groups)
+        .filter((row) => !row.ancestors.some((id) => collapsed[id]))
+        .map((row) => ({
+          group: row.group,
+          depth: row.depth,
+          bots: bots.filter((b) => b.groupId === row.group.id && !b.pinned),
+          subtreeBots: (() => {
+            const ids = subtreeIds(groups, row.group.id)
+            return bots.filter((b) => ids.has(b.groupId) && !b.pinned).length
+          })()
+        })),
+    [groups, bots, collapsed]
+  )
+  const blockedNest = useMemo(
+    () => (sectionDragId ? subtreeIds(groups, sectionDragId) : new Set<string>()),
+    [groups, sectionDragId]
+  )
+  const endSectionDrag = (): void => {
+    setSectionDragId(null)
+    setNestOver(null)
+  }
 
   // Compact Rail Mode (Grok Bot `isCollapsed`)
   if (sidebarCollapsed) {
@@ -235,13 +285,14 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
             </section>
           )}
 
-          {sections.map(({ group, bots: groupBots }) => {
+          {sections.map(({ group, depth, bots: groupBots, subtreeBots }) => {
             const isCollapsed = collapsed[group.id] === true
             const listId = `group-${group.id}`
             return (
               <section
                 key={group.id}
                 aria-labelledby={`${listId}-label`}
+                style={depth > 0 ? { paddingInlineStart: depth * INDENT_PX } : undefined}
                 onDragOver={(e) => dragId && e.preventDefault()}
                 onDrop={(e) => {
                   if (!dragId || e.defaultPrevented) return
@@ -253,9 +304,29 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
               >
                 <SectionHeader
                   group={group}
-                  botCount={groupBots.length}
+                  botCount={isCollapsed ? subtreeBots : groupBots.length}
                   collapsed={isCollapsed}
                   onToggle={() => toggleGroup(group.id)}
+                  nestTarget={nestOver === group.id}
+                  onNestDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData(SECTION_DRAG, group.id)
+                    setSectionDragId(group.id)
+                  }}
+                  onNestDragEnd={endSectionDrag}
+                  onNestDragOver={(e) => {
+                    if (!sectionDragId || blockedNest.has(group.id)) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    if (nestOver !== group.id) setNestOver(group.id)
+                  }}
+                  onNestDrop={(e) => {
+                    const id = e.dataTransfer.getData(SECTION_DRAG)
+                    if (!id) return
+                    e.preventDefault()
+                    setGroupParent(id, group.id)
+                    endSectionDrag()
+                  }}
                 />
                 {!isCollapsed && (
                   <ul id={listId} className="mt-0.5 flex flex-col gap-0.5">

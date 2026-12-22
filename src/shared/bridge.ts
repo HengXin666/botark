@@ -245,6 +245,8 @@ export interface HarkBridge {
   mirrorSettings(): Promise<{ url: string; token: string }>
   /** Read the remote workspace so the panel can diff accounts, names and groups. */
   mirrorPull(request?: FleetPullRequest): Promise<RemoteWorkspaceSnapshot>
+  /** VPS group tree revision only, or null when the VPS cannot tell; the cheap pre-check for auto sync. */
+  mirrorRev?(request?: FleetPullRequest): Promise<number | null>
   /** Read the gateway expansion plan. */
   fleetPlan(request: FleetPlanRequest): Promise<FleetPlan>
   /** Start one gateway expansion job. */
