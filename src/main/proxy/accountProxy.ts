@@ -545,32 +545,55 @@ export async function purgeBlockedProxyPool(): Promise<{ pool: number; accounts:
   })
 }
 
+/** Account id whose stored proxy belongs to the session at `storagePath`, if any. */
+export function storedAccountForStoragePath(storagePath: string | null | undefined, ids: readonly string[]): string | undefined {
+  if (!storagePath) return undefined
+  // Chromium names the directory after the partition (lowercased, without `persist:`).
+  const dir = storagePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop()?.toLowerCase()
+  if (!dir) return undefined
+  return ids.find((id) => partitionForAccount(id).replace(/^persist:/, "").toLowerCase() === dir)
+}
+
+let lazyProxyHookInstalled = false
+
 /**
- * Apply every stored account proxy before any window or request runs.
- * Partitions start direct after a restart; Hark (no connect step) used to
- * stay direct until the proxy was saved again.
+ * Enforce every stored account proxy before that account's partition runs.
+ *
+ * Opening a partition costs ~1.5 MB in the browser process plus a network
+ * context, LevelDB handles and a spellcheck dictionary. Opening all of them at
+ * startup (hundreds of accounts, most never touched this run) cost >1 GB, so
+ * partitions are now proxied the moment Electron creates them: the blocking
+ * rule is set synchronously inside `session.fromPartition()` (fail closed,
+ * before the caller can issue a request), then the real config is applied.
+ * Every platform path also awaits applyProxyToPartition before its own
+ * requests, so nothing ever goes out direct.
  */
 export async function applyAllStoredProxies(log: (msg: string, err: unknown) => void = console.warn): Promise<void> {
-  let ids: string[]
   try {
-    ids = Object.keys(readStore())
+    readStore()
   } catch (err) {
     log("[proxy] proxy store unreadable at startup", err)
-    return
   }
-  // Fail closed first (no decryption needed), so a slow keychain prompt
-  // never lets the first requests out with the real IP.
-  await Promise.all(
-    ids.map((id) =>
-      electronSession
-        .fromPartition(partitionForAccount(id))
-        .setProxy({ proxyRules: BLOCKING_PROXY_RULE, proxyBypassRules: "" })
-        .catch((err: unknown) => log(`[proxy] ${id} not blocked`, err))
-    )
-  )
-  await Promise.all(
-    ids.map((id) => applyProxyToPartition(id).catch((err) => log(`[proxy] ${id} not applied`, err)))
-  )
+  if (lazyProxyHookInstalled) return
+  lazyProxyHookInstalled = true
+  app.on("session-created", (ses) => {
+    let ids: string[]
+    try {
+      ids = Object.keys(readStore())
+    } catch (err) {
+      log("[proxy] proxy store unreadable", err)
+      return
+    }
+    const id = storedAccountForStoragePath(ses.storagePath, ids)
+    if (!id) return
+    ses
+      .setProxy({ proxyRules: BLOCKING_PROXY_RULE, proxyBypassRules: "" })
+      .catch((err: unknown) => log(`[proxy] ${id} not blocked`, err))
+    // Outside the session-created emit, so fromPartition() returns this session.
+    queueMicrotask(() => {
+      applyProxyToPartition(id).catch((err) => log(`[proxy] ${id} not applied`, err))
+    })
+  })
 }
 
 /**

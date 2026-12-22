@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
-import { RestApi } from './restApi'
+import { RestApi, SSE_HISTORY_MAX } from './restApi'
 import { decodeHistoryCursor } from '../hark/harkHistory'
 
 const TOKEN = 'test-api-token-1234567890'
@@ -426,6 +426,24 @@ describe('rest api v1', () => {
     const quota = await json('/api/v1/accounts/h1/quota', auth())
     expect(quota.status).toBe(200)
     expect(quota.body.quota).toMatchObject({ meters: { harkTokens: { dailyUsed: 10 } } })
+  })
+
+  it('caps the SSE replay buffer', () => {
+    let emit: (event: unknown) => void = () => undefined
+    const capped = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => snapshot,
+      invokeIpc: async () => ({ ok: false, status: 500 }),
+      apiToken: TOKEN,
+      subscribeEvents: (listener) => {
+        emit = listener
+        return () => undefined
+      }
+    })
+    for (let i = 0; i < SSE_HISTORY_MAX * 3; i++) emit({ type: 'status', accountId: 'h1', status: 'online', i })
+    const history = (capped as unknown as { sseHistory: unknown[] }).sseHistory
+    expect(history.length).toBe(SSE_HISTORY_MAX)
+    capped.dispose()
   })
 
   it('streams workspace events over SSE', async () => {

@@ -18,6 +18,7 @@ vi.mock("./harkProxyAuto", () => ({
 
 import {
   ACTIVITY_PUBLISH_COALESCE_MS,
+  messageDigest,
   unwatchAllHarkActivity,
   watchHarkActivity,
   type HarkActivityUpdate,
@@ -147,3 +148,13 @@ describe('active work reaches the concurrency monitor', () => {
     expect(harkConcurrencySnapshot().find((e) => e.accountId === 'acc-c')?.activeWork).toBe(2)
   })
 })
+
+describe("messageDigest", () => {
+  it("keeps a fixed-size digest instead of the message JSON", () => {
+    const big = { id: "m1", role: "assistant", content: "x".repeat(200_000) } as Parameters<typeof messageDigest>[0];
+    const digest = messageDigest(big);
+    expect(digest.length).toBeLessThanOrEqual(28);
+    expect(messageDigest({ ...big })).toBe(digest);
+    expect(messageDigest({ ...big, content: big.content + "y" })).not.toBe(digest);
+  });
+});

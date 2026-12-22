@@ -80,6 +80,9 @@ export interface RestApiOptions {
   webhooks?: WebhookService
 }
 
+/** Most SSE events kept for Last-Event-ID replay. */
+export const SSE_HISTORY_MAX = 1000
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -639,6 +642,8 @@ export class RestApi {
     this.sseHistory.push({ id, payload, at: now })
     const cutoff = now - 5 * 60_000
     while (this.sseHistory.length > 0 && this.sseHistory[0]!.at < cutoff) this.sseHistory.shift()
+    // Streaming deltas can produce thousands of events in five minutes; cap the replay buffer too.
+    if (this.sseHistory.length > SSE_HISTORY_MAX) this.sseHistory.splice(0, this.sseHistory.length - SSE_HISTORY_MAX)
     return payload
   }
 
