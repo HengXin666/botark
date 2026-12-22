@@ -4,6 +4,8 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-23
+
 ### Added
 - **回调新增 `run.started` / `run.failed`**: 收下一次发送后, 上游第一个思考 / 工具 / 正文片段到达时投一次 `run.started`; 上游失败 (连不上 / 出口 IP 被拒 → `upstream_unreachable`, 用量封顶 → `quota_limit` 并附 `{used,total,resetAt}`, 401 → `auth`, 其他 → `other`) 且回合还没开始时立刻投 `run.failed`, 之后不再投 `run.started`. 注册时 `events` 可选这两个, 只订 `message.completed` 的旧回调收不到; `notify:false` 对所有事件生效. Hark 任务以 `cost_capped` / `failed` 结束且没有输出时, `message.completed` 现在立即以 `status: "error"` 结束, 不再空等. (HengXin666/HX-AIOA#1055)
 - **Hey Momo 平台接入**: heymomo PlatformId + HeyMomoAdapter (Cookie 会话, SSE 流式). 主进程 heymomoClient / heymomoIpc / heymomoStore; AddBotDialog 新增粘贴 Cookie 的 HeyMomoConnectStep. (#74)
