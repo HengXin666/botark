@@ -125,12 +125,18 @@ allows `Authorization` and `Last-Event-ID`.
 
 ### Webhooks
 
-Register a callback for completed replies. The callback URL must be HTTPS and a
-key may own at most ten callbacks.
+Register a callback for completed replies and for the run lifecycle of a send.
+The callback URL must be HTTPS and a key may own at most ten callbacks.
+
+Events: `message.completed` (default when `events` is omitted), `run.started`
+and `run.failed`. Any other value is rejected with `400 invalid_events`. A
+callback only receives the events listed in its own `events`, so a callback
+registered with `["message.completed"]` (or without `events`) never receives the
+run events.
 
 | Method and path | Request | Response |
 | --- | --- | --- |
-| `POST /api/v1/webhooks` | `{url, events:["message.completed"], secret?}` | `{id,url,events,secret,createdAt}`; `secret` is returned only on creation |
+| `POST /api/v1/webhooks` | `{url, events?:["message.completed","run.started","run.failed"], secret?}` | `{id,url,events,secret,createdAt}`; `secret` is returned only on creation |
 | `GET /api/v1/webhooks` | - | `{webhooks:[{id,url,events,createdAt,lastDeliveryAt?,lastStatus?}]}` without secrets |
 | `PATCH /api/v1/webhooks/{id}` | `{url?,events?,rotateSecret?:true}` | Updated fields; `secret` is returned only when rotated |
 | `DELETE /api/v1/webhooks/{id}` | - | `{ok:true}` |
@@ -175,7 +181,69 @@ set to the last reply. Receivers that ignore `final` see one extra event for the
 last reply; deduplicate by `messageId`. The watching runs on BotArk, so the
 receiver no longer has to poll for later replies.
 
-Send endpoints accept `notify:false` to skip the callback for one message.
+`run.started` body, posted once per `replyTo` (the `messageId` the send endpoint
+returned) when the first upstream fragment of that run reaches BotArk: the
+agent's first thinking step, tool call or reply text. It is never posted on
+completion alone; when no live fragment was seen it is posted just before the
+first `message.completed` of the run. `at` is when BotArk saw the fragment (ms).
+
+```json
+{
+  "id": "evt_...",
+  "type": "run.started",
+  "createdAt": 1790000000000,
+  "botId": "bot1",
+  "accountId": "a1",
+  "projectId": "p1",
+  "replyTo": "m-sent",
+  "at": 1790000000000
+}
+```
+
+`run.failed` body, posted as soon as BotArk gives up on a send it already
+accepted (HTTP 200) because upstream failed before the run produced anything:
+
+```json
+{
+  "id": "evt_...",
+  "type": "run.failed",
+  "createdAt": 1790000000000,
+  "botId": "bot1",
+  "accountId": "a1",
+  "projectId": "p1",
+  "replyTo": "m-sent",
+  "reason": "quota_limit",
+  "error": "Usage limit reached",
+  "quota": { "used": 100000, "total": 100000, "resetAt": 1790006400000 }
+}
+```
+
+`reason` is one of:
+
+- `upstream_unreachable`: the connection to Hark failed (network, proxy, the
+  account's egress IP refused; Hark answers that with 403), either three reply
+  polls in a row or a whole 45 second sync window without a single answer.
+- `quota_limit`: Hark ended the job as `cost_capped` or reported a usage /
+  quota limit. `quota` is the exhausted Hark token meter (`used`, `total`,
+  `resetAt` in ms or `null`) when the billing summary answers within 3 seconds;
+  otherwise it is omitted.
+- `auth`: Hark answered 401 (signed out / session expired), or a non-egress 403.
+- `other`: anything else (for example a Hark job that ended as `failed`).
+
+A run gets at most one of `run.started` / `run.failed`: after `run.failed`
+there is no `run.started` for that `replyTo`, and a failure after the run
+started is reported only as `message.completed` with `status: "error"`.
+`run.failed` is followed by the usual `message.completed` (`status: "error"`)
+for the same `replyTo`. A send that fails before BotArk accepts it gets an HTTP
+error from the send endpoint and no webhook. Ordering between events is not
+guaranteed under retries; use `replyTo` and `createdAt`.
+
+Per successful run a callback subscribed to all three events receives
+`run.started` + one `message.completed` per reply + the `final` marker (usually
+3 deliveries); a failed run receives `run.failed` + one `message.completed`.
+
+Send endpoints accept `notify:false` to skip every callback (all events) for
+one message.
 
 ### `GET /api/v1/accounts`
 

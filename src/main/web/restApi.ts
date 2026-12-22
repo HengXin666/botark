@@ -17,6 +17,7 @@ import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { parseHarkConversations, parseHarkStatuses } from '@shared/harkProjects'
 import { WebhookError } from './webhookStore'
 import type { WebhookService } from './webhookService'
+import { RunTracker, classifyRunFailure, quotaFromHarkSummary, type RunFailedReason, type RunQuota } from './runEvents'
 import { handleAccountOpsRoute } from './restApiAccountOps'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -30,6 +31,8 @@ const REPLY_POLL_MS = 45_000
 const REPLY_WATCH_MAX_MS = 30 * 60_000
 const REPLY_POLL_MAX_ERRORS = 3
 const REPLY_POLL_RETRY_MS = 5_000
+// run.failed with quota_limit carries a quota snapshot; never hold the event longer than this for it
+const RUN_QUOTA_WAIT_MS = 3_000
 // 首条回复后继续盯后续回复: Hark 还在跑这个会话就一直盯 (长任务回复可能隔很久), 不再跑且没新回复才算回合结束;
 // 取不到会话状态时才退回按静默算; 整个回合最长盯这么久
 const FOLLOW_QUIET_MS = 30 * 60_000
@@ -496,6 +499,8 @@ export class RestApi {
   // account|project -> status text shown when its reply settled. Hark's sync stream can keep
   // reporting that line as busy after the turn ended; drop it until something new happens.
   private readonly relaySettled = new Map<string, string>()
+  // REST sends still owed a webhook run.started / run.failed, by replyTo
+  private readonly runs = new RunTracker()
 
   dispose(): void {
     this.unsubscribeEvents?.()
@@ -560,6 +565,7 @@ export class RestApi {
     const event = raw as Record<string, unknown>
     const accountId = stringValue(event['accountId'])
     if (!accountId) return
+    this.noteRunFragment(event)
     if (event['type'] === 'activity') {
       const projectId = stringValue(event['conversationId'])
       const busy = event['busy'] === true
@@ -607,6 +613,56 @@ export class RestApi {
     } else {
       this.relaySettled.delete(settledKey)
     }
+  }
+
+  /**
+   * webhook run.started on the first upstream fragment of a REST send: Hark's pollReply watch tags
+   * thinking (busy activity) and text / tool stream events of its own reply with `replyTo`; the reply's
+   * own id (hark_<responseMessageId>) matches too. An empty `done` stream (error-only reply, timeout
+   * marker) is no fragment, so a failed run never reports started first.
+   */
+  private noteRunFragment(event: Record<string, unknown>): void {
+    const fragment =
+      event['type'] === 'activity'
+        ? event['busy'] === true && Boolean(stringValue(event['activityText']))
+        : event['type'] === 'stream' &&
+          Boolean((typeof event['text'] === 'string' && event['text'].trim()) || (Array.isArray(event['tools']) && event['tools'].length))
+    if (!fragment) return
+    const replyTo = stringValue(event['replyTo'])
+    const messageId = stringValue(event['messageId'])
+    if (replyTo) this.runStarted(replyTo)
+    else if (messageId && messageId !== 'hark_timeout') this.runStarted(rawId(messageId))
+  }
+
+  private runStarted(replyTo: string): void {
+    const run = this.runs.start(replyTo)
+    if (!run) return
+    // Never let a webhook problem break the live relay or the reply watcher
+    try {
+      void this.webhooks?.runStarted(run.keyId, run)?.catch(() => undefined)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** webhook run.failed for a send whose run never started; quota_limit waits briefly for a quota snapshot. */
+  private async runFailed(replyTo: string, reason: RunFailedReason, error: string): Promise<boolean> {
+    const run = this.runs.fail(replyTo)
+    if (!run) return false
+    let quota: RunQuota | null = null
+    if (reason === 'quota_limit') {
+      const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), RUN_QUOTA_WAIT_MS).unref?.())
+      quota = await Promise.race([
+        this.harkRpc({ accountId: run.accountId, op: 'call', method: 'GET', path: '/billing/summary' }).then(quotaFromHarkSummary, () => null),
+        timeout
+      ])
+    }
+    try {
+      await this.webhooks?.runFailed(run.keyId, { ...run, reason, error, quota })
+    } catch {
+      /* the caller still sends message.completed */
+    }
+    return true
   }
 
   private relayActivityState(accountId: string, projectId: string, busy: boolean, text: string): void {
@@ -913,6 +969,12 @@ export class RestApi {
     const hasWebhook = notify && this.webhooks?.hasActive(keyId)
     if (this.sseClients.size === 0 && !hasWebhook) return
     const bot = botId ?? projectId
+    const replyTo = responseMessageId || ''
+    // Track before the first poll: its live fragments reach relayHarkEvent while pollReply is still waiting
+    if (notify && hasWebhook && replyTo) this.runs.track({ keyId, replyTo, botId: bot, accountId, projectId })
+    // Upstream failed before any fragment of this run: run.failed (once). The caller still sends message.completed.
+    const failed = (reason: RunFailedReason, error: string): Promise<boolean> =>
+      notify && hasWebhook && replyTo ? this.runFailed(replyTo, reason, error) : Promise.resolve(false)
     const finish = (status: 'done' | 'error' | 'interrupted', messageId: string, preview: string, error: string | null, toolCalls: number, final = false): void => {
       if (!notify) return
       this.webhooks?.complete(keyId, {
@@ -967,7 +1029,11 @@ export class RestApi {
         } catch (error) {
           errors += 1
           if (errors >= REPLY_POLL_MAX_ERRORS) {
-            finish('error', 'api-reply', '', error instanceof Error ? error.message : String(error), 0)
+            const message = error instanceof Error ? error.message : String(error)
+            const status = error instanceof ApiError ? error.status : undefined
+            const code = error instanceof ApiError ? error.code : undefined
+            await failed(classifyRunFailure({ status, code, message }), message)
+            finish('error', 'api-reply', '', message, 0)
             return
           }
           await new Promise((resolve) => setTimeout(resolve, REPLY_POLL_RETRY_MS))
@@ -977,12 +1043,33 @@ export class RestApi {
         const replyError = reply ? stringValue(reply['error']) : stringValue(data['error'])
         const text = reply ? stringValue(reply['content']) || stringValue(reply['text']) : ''
         const messageId = stringValue(reply?.['id']) || 'api-reply'
-        if (replyError && !text) {
-          finish('error', messageId, '', replyError, 0)
+        const jobStatus = reply ? stringValue(reply['jobStatus']) : ''
+        const tools = reply && Array.isArray(reply['tools']) ? reply['tools'].length : 0
+        // Hark ended the job without any output (usage cap / failure): same as an error-only reply
+        const jobFailed = !text && !tools && /^(failed|cost_capped)$/i.test(jobStatus)
+        if ((replyError || jobFailed) && !text) {
+          const error = replyError || 'Hark job ' + jobStatus
+          await failed(classifyRunFailure({ message: error, jobStatus }), error)
+          finish('error', messageId, '', error, 0)
           return
         }
-        // Older pollReply results carry no done flag: treat any text as settled (previous behavior)
+        // The whole window passed without the sync connection answering once: upstream unreachable
+        const unreachable = !reply && data['unreachable'] && typeof data['unreachable'] === 'object' ? (data['unreachable'] as Record<string, unknown>) : null
+        if (unreachable && replyTo && this.runs.pending(replyTo)) {
+          const error = stringValue(unreachable['error']) || 'Hark 同步连接不可达'
+          const status = typeof unreachable['status'] === 'number' ? unreachable['status'] : undefined
+          // A 403 from Hark here is the egress IP being refused, like harkRpc's hark_forbidden; a sync
+          // connection that never answered is unreachable unless the error says quota / auth
+          const classified = classifyRunFailure({ status, code: status === 403 ? 'hark_forbidden' : undefined, message: error })
+          if (await failed(classified === 'other' ? 'upstream_unreachable' : classified, error)) {
+            finish('error', 'api-reply', '', error, 0)
+            return
+          }
+        }
         const media = reply ? mediaOf(reply) : {}
+        // Fallback when no tagged live fragment reached relayHarkEvent: the first poll that carries output
+        if (reply && (text || tools || media.media)) this.runStarted(replyTo)
+        // Older pollReply results carry no done flag: treat any text as settled (previous behavior)
         const done = typeof data['done'] === 'boolean' ? data['done'] : Boolean(reply && (text || media.media))
         if (!done || !reply || !(text || media.media)) continue
         publish(reply)

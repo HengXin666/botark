@@ -23,7 +23,12 @@ const a = (id: string, content: string) => ({ id, role: 'assistant', content })
 async function run(replies: Array<Record<string, unknown>>, status: Record<string, string> | (() => Record<string, string>), want = 99, prior: Array<Record<string, unknown>> = []) {
   const events: MessageCompletedInfo[] = []
   const polls: Array<Record<string, unknown>> = []
-  const webhooks = { hasActive: () => true, complete: async (_key: string, info: MessageCompletedInfo) => void events.push(info) } as unknown as WebhookService
+  const webhooks = {
+    hasActive: () => true,
+    complete: async (_key: string, info: MessageCompletedInfo) => void events.push(info),
+    runStarted: async () => undefined,
+    runFailed: async () => undefined
+  } as unknown as WebhookService
   const api = new RestApi({
     version: '1.0.0-test',
     getSnapshot: () => snapshot,

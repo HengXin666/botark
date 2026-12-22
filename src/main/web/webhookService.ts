@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
-import { WEBHOOK_EVENT_COMPLETED, WebhookStore, type StoredWebhook, type WebhookView } from './webhookStore'
+import { WEBHOOK_EVENT_COMPLETED, WEBHOOK_EVENT_RUN_FAILED, WEBHOOK_EVENT_RUN_STARTED, WebhookStore, type StoredWebhook, type WebhookView } from './webhookStore'
+import type { RunFailedReason, RunQuota } from './runEvents'
 
 const BACKOFF_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000, 6 * 60 * 60_000]
 const GIVE_UP_MS = 24 * 60 * 60_000
@@ -19,6 +20,21 @@ export type MessageCompletedInfo = {
   // 回合结束标记: 这一回合不会再有回复 (只在首条之后的跟进结束时投一次)
   final?: boolean
 }
+
+export type RunInfo = {
+  botId: string
+  accountId: string
+  projectId: string
+  replyTo: string
+}
+
+export type RunFailedInfo = RunInfo & {
+  reason: RunFailedReason
+  error: string
+  quota?: RunQuota | null
+}
+
+const ERROR_MAX = 500
 
 export type DeliveryResult = { statusCode: number | null; durationMs: number; error?: string }
 
@@ -78,8 +94,43 @@ export class WebhookService {
       toolCalls: Math.max(0, Math.floor(info.toolCalls)),
       final: Boolean(info.final)
     }
+    this.emit(keyId, event)
+  }
+
+  /** run.started: the first upstream thinking / tool / text fragment for the send `replyTo` arrived. */
+  async runStarted(keyId: string, info: RunInfo, at = Date.now()): Promise<void> {
+    this.emit(keyId, {
+      id: 'evt_' + randomUUID(),
+      type: WEBHOOK_EVENT_RUN_STARTED,
+      createdAt: Date.now(),
+      botId: info.botId,
+      accountId: info.accountId,
+      projectId: info.projectId,
+      replyTo: info.replyTo,
+      at
+    })
+  }
+
+  /** run.failed: the gateway accepted the send but forwarding to / hearing back from upstream failed. */
+  async runFailed(keyId: string, info: RunFailedInfo): Promise<void> {
+    this.emit(keyId, {
+      id: 'evt_' + randomUUID(),
+      type: WEBHOOK_EVENT_RUN_FAILED,
+      createdAt: Date.now(),
+      botId: info.botId,
+      accountId: info.accountId,
+      projectId: info.projectId,
+      replyTo: info.replyTo,
+      reason: info.reason,
+      error: String(info.error || '').slice(0, ERROR_MAX),
+      ...(info.quota ? { quota: { used: info.quota.used, total: info.quota.total, resetAt: info.quota.resetAt } } : {})
+    })
+  }
+
+  /** Queue one delivery per active webhook subscribed to `event.type`; same signing / retry for every event. */
+  private emit(keyId: string, event: { id: string; type: string; createdAt: number } & Record<string, unknown>): void {
     const body = JSON.stringify(event)
-    const hooks = this.store.list(keyId).filter((hook) => hook.disabledAt === undefined && hook.events.includes(WEBHOOK_EVENT_COMPLETED))
+    const hooks = this.store.list(keyId).filter((hook) => hook.disabledAt === undefined && hook.events.includes(event.type))
     if (hooks.length === 0) return
     for (const hook of hooks) {
       // One delivery id per webhook so retries for several hooks never overwrite each other

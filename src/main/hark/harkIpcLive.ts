@@ -176,6 +176,13 @@ export async function pollReplyOp(
           msg.thought?.trim() ||
           "";
 
+        // A real message of this send's watch (not the placeholder for bare
+        // conversation narration): tag it so the REST API can fire webhook
+        // run.started on the first thinking / tool / text fragment.
+        const replyTo =
+          req.responseMessageId && syncState.messages.has(msg.id)
+            ? req.responseMessageId
+            : undefined;
         if (!done && activePhrase) {
           broadcast({
             type: "activity",
@@ -184,6 +191,7 @@ export async function pollReplyOp(
             activityCode: "working",
             activityText: activePhrase.slice(0, 160),
             busy: true,
+            ...(replyTo ? { replyTo, messageId: `hark_${msg.id}` } : {}),
           });
         }
 
@@ -203,6 +211,7 @@ export async function pollReplyOp(
           messageId: `hark_${msg.id}`,
           text,
           done,
+          ...(replyTo ? { replyTo } : {}),
           ...(tools ? { tools } : {}),
           ...(media ? { media } : {}),
           ...(richWidgets ? { richWidgets } : {}),
@@ -271,6 +280,8 @@ export async function pollReplyOp(
       messages: watched.messages,
       reply: null,
       timedOut: true,
+      // The sync connection never answered during this window (proxy / IP / network)
+      ...(watched.unreachable ? { unreachable: watched.unreachable } : {}),
     },
   };
 }
