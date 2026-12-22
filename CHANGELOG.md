@@ -4,6 +4,11 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.3] - 2026-12-23
+
+### Changed
+- **Muse rotate 诊断**: Muse rotate 无可用出口的 409 文案带上试过的候选数, 服务日志记录 `[muse-proxy] rotate assigned/no accepted exit` 与 probed, 便于定位 10s 期限内扫了多少出口.
+
 ## [1.13.2] - 2026-12-23
 
 ### Fixed

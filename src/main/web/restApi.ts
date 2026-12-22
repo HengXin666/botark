@@ -1590,7 +1590,7 @@ export class RestApi {
         const account = this.findAccount(this.snapshot(), parts[3])
         const result = (await this.invokeIpc(PROXY_ROTATE_CHANNEL, [parts[3], accountPlatform(account)])) as Record<string, unknown> | null
         if (!result || result['assigned'] !== true) {
-          throw new ApiError(409, 'proxy_pool_exhausted', '代理池里没有可用的空闲节点')
+          throw new ApiError(409, 'proxy_pool_exhausted', `代理池里没有可用的空闲节点（试了 ${Number(result?.['probed'] ?? 0)} 个）`)
         }
         sendJson(res, 200, {
           ok: true,

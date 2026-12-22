@@ -433,6 +433,10 @@ export function registerMuseIpc(): void {
           result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit, assignOptions)
         }
       }
+      if (platform === 'muse') {
+        if (result.assigned) console.info('[muse-proxy] rotate assigned', accountId.slice(0, 21), 'probed', result.probed)
+        else console.warn('[muse-proxy] rotate no accepted exit', accountId.slice(0, 21), 'probed', result.probed, 'blocked', result.blocked ?? 0, 'removed', result.removed)
+      }
       if (!result.assigned) return result
       await managerFor(event).applyAccountProxy(accountId).catch(() => undefined)
       rebindNonMuseAccountStreams(accountId)
