@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-23
+
+### Fixed
+- **网页端 Muse 换出口**: REST `POST /api/v1/accounts/:id/proxy/rotate` 没把账号平台传给分配器 (Hark 专用探活、Muse 旧出口冷却都没启用); 现在传账号平台, 且 Muse 账号用 `leaseThrough` 做 muse.ai 准出探测 (HTTP 503 `lease_rejected` 判 refused), 与客户端自动换出口一致, 不再挑到 muse.ai 拒绝的出口.
+
+### Validation
+- `TZ=UTC npx vitest run` 116 个文件 823 个用例通过, `npm run typecheck`、`npm run build` 通过.
+
 ## [1.13.0] - 2026-12-23
 
 ### Added

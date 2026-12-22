@@ -20,7 +20,7 @@ const waiters: Array<() => void> = []
 let running = 0
 
 /** Ask muse.ai for this account's VM lease through `cfg`, in a throwaway in-memory partition. */
-async function leaseThrough(accountId: string, cfg: AccountProxy.MuseProxyConfig): Promise<Verdict> {
+export async function leaseThrough(accountId: string, cfg: AccountProxy.MuseProxyConfig): Promise<Verdict> {
   const { session } = await import('electron')
   const { partitionForAccount } = await import('../webContentsViewManager')
   const { registerProxyCredentials } = await import('../proxy/proxyCredentials')

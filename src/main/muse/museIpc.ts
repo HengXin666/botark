@@ -27,6 +27,7 @@ import { rebindGrokAccountWatch } from '../grok/grokWatchManager'
 import { rebindDotAccountNetwork } from '../dot/dotClient'
 import { cancelHarkWatch } from '../hark/harkClient'
 import { importRemoteMuseAccount, listRemoteMuseImports, type MuseRemoteImportInput } from './remoteMuseStore'
+import { leaseThrough } from './museEgress'
 
 const managers = new Map<number, MuseSessionManager>()
 
@@ -412,21 +413,22 @@ export function registerMuseIpc(): void {
     MUSE_CHANNELS.assignNextAvailableProxy,
     async (event, accountId: unknown, platformId: unknown, reclaimAccountIds: unknown) => {
       if (typeof accountId !== 'string' || !accountId) throw new TypeError('Invalid accountId')
-      const platform = platformId === 'hark' ? 'hark' : undefined
+      const platform = platformId === 'hark' ? 'hark' : platformId === 'meta-muse' ? 'muse' : undefined
+      const checkExit = platform === 'muse' ? (cfg: MuseProxyConfig) => leaseThrough(accountId, cfg) : undefined
       const reclaim = Array.isArray(reclaimAccountIds)
         ? reclaimAccountIds.filter((id): id is string => typeof id === 'string' && Boolean(id))
         : []
-      let result = await assignOneUnusedProxy(accountId, platform, reclaim)
+      let result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit)
       if (!result.assigned && result.probed === 0) {
         const imported = await fillPoolFromMihomoBindings().catch(() => 0)
-        if (imported > 0) result = await assignOneUnusedProxy(accountId, platform, reclaim)
+        if (imported > 0) result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit)
       }
       if (!result.assigned) {
         // UR is the primary residential source. Import it whenever no existing
         // free node worked, not only when the pool had zero slots.
         const synced = await syncUrPool().catch(() => null)
         if (synced?.configured && (synced.imported > 0 || synced.selected > 0)) {
-          result = await assignOneUnusedProxy(accountId, platform, reclaim)
+          result = await assignOneUnusedProxy(accountId, platform, reclaim, checkExit)
         }
       }
       if (!result.assigned) return result

@@ -428,6 +428,7 @@ describe('rest api v1', () => {
     expect(rotated.status).toBe(200)
     expect(rotated.body).toMatchObject({ proxy: { mode: 'http', host: '10.0.0.2', port: 8080 }, probed: 3, removed: 1 })
     expect(JSON.stringify(rotated.body)).not.toContain('hasPassword')
+    expect(calls.find((call) => call.channel === 'bothub:muse:proxy-pool:assign-next')!.args).toEqual(['h1', 'hark'])
   })
 
   it('returns Hark quota and unsupported platforms cleanly', async () => {

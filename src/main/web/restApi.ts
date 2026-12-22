@@ -1587,8 +1587,8 @@ export class RestApi {
       }
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'proxy' && parts[5] === 'rotate' && parts.length === 6 && method === 'POST') {
-        this.findAccount(this.snapshot(), parts[3])
-        const result = (await this.invokeIpc(PROXY_ROTATE_CHANNEL, [parts[3]])) as Record<string, unknown> | null
+        const account = this.findAccount(this.snapshot(), parts[3])
+        const result = (await this.invokeIpc(PROXY_ROTATE_CHANNEL, [parts[3], accountPlatform(account)])) as Record<string, unknown> | null
         if (!result || result['assigned'] !== true) {
           throw new ApiError(409, 'proxy_pool_exhausted', '代理池里没有可用的空闲节点')
         }
