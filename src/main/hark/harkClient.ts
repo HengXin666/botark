@@ -1899,9 +1899,20 @@ export async function watchHarkConversationSync(
     timeoutMs?: number
     onUpdate?: (msg: HarkChatMessage, state: HarkConversationSyncState) => void
   } = {}
-): Promise<{ reply: HarkChatMessage | null; messages: HarkChatMessage[] }> {
+): Promise<{ reply: HarkChatMessage | null; messages: HarkChatMessage[]; unreachable?: { error: string; status?: number } }> {
   const ses = await preparedSessionForAccount(accountId)
   ensureHarkAutoProxy(accountId)
+  // Whether the sync connection answered at least once in this window; when it never did, report the
+  // last network error so the REST reply watcher can tell "upstream unreachable" from "nothing yet".
+  let reached = false
+  let netError: { error: string; status?: number } | null = null
+  const noteNetError = (error: unknown): void => {
+    const status = (error as { status?: unknown } | null)?.status
+    netError = {
+      error: error instanceof Error ? error.message : String(error),
+      ...(typeof status === 'number' && status > 0 ? { status } : {})
+    }
+  }
   const managerId = randomUUID()
   const timeoutMs = opts.timeoutMs ?? 90_000
   const deadline = Date.now() + timeoutMs
@@ -1994,6 +2005,7 @@ export async function watchHarkConversationSync(
           signal: ac.signal
         })) as { frames?: string[]; cursor?: string; floor?: string } | null
         if (pollRes && Array.isArray(pollRes.frames)) {
+          reached = true
           noteHarkNetworkSuccess(accountId)
           first = false
           if (pollRes.cursor) cursor = pollRes.cursor
@@ -2004,8 +2016,11 @@ export async function watchHarkConversationSync(
             }
           }
         }
-      } catch {
-        if (!ac.signal.aborted && !finished) noteHarkNetworkFailure(accountId, 'send poll')
+      } catch (error) {
+        if (!ac.signal.aborted && !finished) {
+          noteNetError(error)
+          noteHarkNetworkFailure(accountId, 'send poll')
+        }
       }
       if (finished || ac.signal.aborted) return
       await new Promise((r) => setTimeout(r, 1200))
@@ -2035,7 +2050,9 @@ export async function watchHarkConversationSync(
           signal: ac.signal
         })
 
+        if (!res.ok) noteNetError(Object.assign(new Error(`Hark sync stream HTTP ${res.status}`), { status: res.status }))
         if (res.ok && res.body && res.headers.get('content-type')?.includes('text/event-stream')) {
+          reached = true
           noteHarkNetworkSuccess(accountId)
           const reader = res.body.getReader()
           const decoder = new TextDecoder()
@@ -2078,8 +2095,11 @@ export async function watchHarkConversationSync(
             }
           }
         }
-      } catch {
-        if (!ac.signal.aborted && !finished) noteHarkNetworkFailure(accountId, 'send stream')
+      } catch (error) {
+        if (!ac.signal.aborted && !finished) {
+          noteNetError(error)
+          noteHarkNetworkFailure(accountId, 'send stream')
+        }
       }
       if (finished || ac.signal.aborted) return
       await new Promise((r) => setTimeout(r, 1200))
@@ -2097,7 +2117,9 @@ export async function watchHarkConversationSync(
     activeHarkWatches.remove(accountId, watchToken)
   }
 
-  return { reply: lastReply, messages: syncState.orderedMessages() }
+  // Assigned inside the loops' closures, so TS would narrow it to null here without the cast
+  const unreachable = !reached && !lastReply ? (netError as { error: string; status?: number } | null) : null
+  return { reply: lastReply, messages: syncState.orderedMessages(), ...(unreachable ? { unreachable } : {}) }
 }
 
 export function conversationIdFromPayload(payload: unknown): string | undefined {

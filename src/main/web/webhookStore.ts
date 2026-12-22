@@ -3,6 +3,10 @@ import { join } from 'node:path'
 import { readJsonFile, writeJsonAtomic } from '../jsonFile'
 
 export const WEBHOOK_EVENT_COMPLETED = 'message.completed'
+export const WEBHOOK_EVENT_RUN_STARTED = 'run.started'
+export const WEBHOOK_EVENT_RUN_FAILED = 'run.failed'
+/** Events a webhook may subscribe to; a webhook only receives the ones in its own `events`. */
+export const WEBHOOK_EVENTS: readonly string[] = [WEBHOOK_EVENT_COMPLETED, WEBHOOK_EVENT_RUN_STARTED, WEBHOOK_EVENT_RUN_FAILED]
 export const WEBHOOK_MAX_PER_KEY = 10
 export const WEBHOOK_MAX_URL = 2048
 
@@ -83,8 +87,8 @@ function normalizeEvents(value: unknown): string[] {
   if (value === undefined) return [WEBHOOK_EVENT_COMPLETED]
   if (!Array.isArray(value) || value.length === 0) throw new WebhookError(400, 'invalid_events', 'events 必须是非空数组')
   const events = [...new Set(value.map((item) => String(item)))]
-  if (events.some((event) => event !== WEBHOOK_EVENT_COMPLETED)) {
-    throw new WebhookError(400, 'invalid_events', '只支持 message.completed')
+  if (events.some((event) => !WEBHOOK_EVENTS.includes(event))) {
+    throw new WebhookError(400, 'invalid_events', '只支持 ' + WEBHOOK_EVENTS.join(', '))
   }
   return events
 }
