@@ -35,6 +35,8 @@ describe('buildMihomoConfig load balancing', () => {
     expect(groups).toHaveLength(1)
     expect(groups[0]).toMatchObject({ type: 'load-balance', strategy: 'round-robin' })
     expect(groups[0]['proxies']).toEqual(['n0', 'n1', 'n2'])
+    // A dead upstream must be skipped quickly, not stay selectable for 5 minutes.
+    expect(groups[0]['interval']).toBe(60)
     expect(new Set(listeners.map((l) => l['port'])).size).toBe(1)
   })
 

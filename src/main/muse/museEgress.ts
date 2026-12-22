@@ -13,6 +13,8 @@ interface Deps extends Pick<typeof AccountProxy, 'loadProxyConfig' | 'assignOneU
 }
 
 const MAX_CONCURRENT_SWAPS = 2
+/** One lease probe must not make a swap batch wait out the shared 20s request budget. */
+const LEASE_PROBE_TIMEOUT_MS = 8_000
 const inflight = new Map<string, Promise<boolean>>()
 const waiters: Array<() => void> = []
 let running = 0
@@ -34,7 +36,14 @@ async function leaseThrough(accountId: string, cfg: AccountProxy.MuseProxyConfig
     }
     registerProxyCredentials(cfg.host!, cfg.port!, cfg.username, cfg.password)
     await probe.setProxy({ proxyRules: `${cfg.mode === 'socks5h' ? 'socks5' : cfg.mode}://${cfg.host}:${cfg.port}`, proxyBypassRules: '<local>' })
-    await new MuseControlPlane((url, init) => probe.fetch(url, { credentials: 'include', ...init })).leaseVm()
+    const deadline = AbortSignal.timeout(LEASE_PROBE_TIMEOUT_MS)
+    await new MuseControlPlane((url, init) =>
+      probe.fetch(url, {
+        credentials: 'include',
+        ...init,
+        signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline
+      })
+    ).leaseVm()
     return 'ok'
   } catch (e) {
     if (e instanceof MuseControlPlaneError && e.code === 'egress' && e.status === undefined) return 'dead'

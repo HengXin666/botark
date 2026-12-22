@@ -54,6 +54,9 @@ const START_TIMEOUT_MS = 8000
 const READY_POLL_MS = 100
 const PROBE_URL = 'http://www.gstatic.com/generate_204'
 const CONTROLLER_SOCKET_NAME = 'controller.sock'
+/** How often a load-balance upstream is health-checked; a dead node is skipped after this. */
+const HEALTH_CHECK_INTERVAL_S = 60
+const RELOAD_TIMEOUT_MS = 3000
 
 let child: ChildProcess | null = null
 let loadBalanceNodes: MihomoNode[] = []
@@ -208,7 +211,7 @@ export function buildMihomoConfig(input?: {
       proxies: nodeProxies.map((p) => p['name']),
       strategy: 'round-robin',
       url: PROBE_URL,
-      interval: 300
+      interval: HEALTH_CHECK_INTERVAL_S
     })
   }
   if (relayProxies.length > 0) {
@@ -288,10 +291,48 @@ async function waitForReady(proc: ChildProcess): Promise<boolean> {
   return false
 }
 
+/**
+ * Ask the running controller to reload its config in place. Unlike a process
+ * restart this keeps every live socket (accounts on LOAD_BALANCE_PORT keep
+ * their connection instead of losing it for up to START_TIMEOUT_MS).
+ */
+function reloadControllerConfig(cfgPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const body = JSON.stringify({ path: cfgPath })
+    const req = http.request(
+      {
+        socketPath: controllerSocketPath(),
+        path: '/configs?force=true',
+        method: 'PUT',
+        timeout: RELOAD_TIMEOUT_MS,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          Authorization: 'Bearer ' + controllerSecret
+        }
+      },
+      (res) => {
+        res.resume()
+        res.on('end', () => resolve(res.statusCode === 204 || res.statusCode === 200))
+      }
+    )
+    req.on('error', () => resolve(false))
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(false)
+    })
+    req.end(body)
+  })
+}
+
 async function writeAndRestart(): Promise<void> {
   const dir = configDir()
   const cfgPath = join(dir, 'config.json')
   writeFileSync(cfgPath, JSON.stringify(buildMihomoConfig({ auth: relayAuth() }), null, 2), 'utf8')
+  if (child && !child.killed && child.exitCode === null && (await reloadControllerConfig(cfgPath))) {
+    log('[mihomo] reloaded pid=' + (child.pid || 0) + ' nodes=' + loadBalanceNodes.length)
+    return
+  }
   stopChild()
   try {
     const sock = controllerSocketPath()

@@ -212,4 +212,45 @@ describe('assignOneUnusedProxy', () => {
     // 共享的负载均衡口不绑给任何账号, 也不进冷却 (第二次照样能挑到)
     expect(readPool().map((s) => [s.id, s.assignedAccountId])).toEqual([['px_mihomo_lb', undefined]])
   })
+
+  it('takes the first accepted exit without waiting for the slowest dead candidate', async () => {
+    writeFileSync(poolPath(), JSON.stringify([
+      { id: 'fast', enc: enc({ mode: 'http', host: '10.3.0.2', port: 8080 }) },
+      { id: 'hang-1', enc: enc({ mode: 'http', host: '10.3.0.3', port: 8080 }) },
+      { id: 'hang-2', enc: enc({ mode: 'http', host: '10.3.0.4', port: 8080 }) },
+      { id: 'refused', enc: enc({ mode: 'http', host: '10.3.0.1', port: 8080 }) }
+    ]))
+    const check = async (cfg: { host?: string }): Promise<'ok' | 'refused' | 'dead'> => {
+      if (cfg.host === '10.3.0.2') return 'ok'
+      if (cfg.host === '10.3.0.1') return 'refused'
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      return 'dead'
+    }
+    const started = Date.now()
+    const result = await assignOneUnusedProxy('acc1', 'muse', [], check)
+    expect(result.assigned).toBe(true)
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  it('still probes the whole budget when every candidate is dead', async () => {
+    writeFileSync(poolPath(), JSON.stringify(Array.from({ length: 10 }, (_, i) => ({
+      id: 'dead-' + i,
+      enc: enc({ mode: 'http', host: '10.4.0.' + (i + 1), port: 8080 })
+    }))))
+    const check = async (): Promise<'dead'> => 'dead'
+    const result = await assignOneUnusedProxy('acc1', 'muse', [], check)
+    expect(result).toMatchObject({ assigned: false, probed: 10, removed: 10 })
+    expect(readPool()).toHaveLength(0)
+  })
+
+  it('finds a live exit after the first batch is all dead', async () => {
+    writeFileSync(poolPath(), JSON.stringify(Array.from({ length: 10 }, (_, i) => ({
+      id: 'tail-' + i,
+      enc: enc({ mode: 'http', host: '10.5.0.' + (i + 1), port: 8080 })
+    }))))
+    const check = async (cfg: { host?: string }): Promise<'ok' | 'dead'> =>
+      cfg.host === '10.5.0.10' ? 'ok' : 'dead'
+    const result = await assignOneUnusedProxy('acc1', 'muse', [], check)
+    expect(result.assigned).toBe(true)
+  })
 })

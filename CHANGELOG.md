@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-23
+
+### Fixed
+- **Muse 换出口卡顿**: 换出口探测 (leaseThrough) 此前按批 `Promise.all`, 一个死候选的 20s 超时会拖住同批全部结果; 现在任一候选回 `ok` 就立刻结束整轮探测, 单个 lease 探测另设 8s 截止. 内置 mihomo 的 `botark-load-balance` 探活间隔 300s -> 60s. 节点表更新改为外部控制器 `PUT /configs?force=true` 热重载, 不再 kill 重开 mihomo 进程, 走 18800 的账号连接不再全断 (此前最多 8s).
+
+### Validation
+- Muse 换出口优化: `TZ=UTC npx vitest run` 114 个文件 801 个用例通过, `npm run typecheck`、`npm run build` 通过; 隔离 mihomo 1.19.30 实测同一 pid 完成 `PUT /configs?force=true` 热重载, reload 后既有连接继续收发; 换出口探测单测: 同批 2s 死节点不再拖住 (返回 <1s).
+
 ## [1.12.0] - 2026-12-23
 
 ### Added

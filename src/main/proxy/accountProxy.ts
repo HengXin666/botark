@@ -679,7 +679,8 @@ export async function assignOneUnusedProxy(
           !coolingDown(s)
       )
     )
-    const probeSlots = async (slots: typeof freeSlots, deadIds: Set<string>) => {
+    type PoolSlot = (typeof freeSlots)[number]
+    const probeSlots = async (slots: PoolSlot[], deadIds: Set<string>) => {
       const urCount = slots.filter((slot) => slot.source === 'ur').length
       // Hark needs a node that can actually reach app.hark.com. Keep the search
       // bounded: if 96 nodes all fail the Hark edge, another 300 probes will
@@ -690,34 +691,74 @@ export async function assignOneUnusedProxy(
       let probed = 0
       // A site check signs in through each exit; keep that fan-out small.
       const batchSize = checkExit ? 6 : 32
-      for (let i = 0; i < budget; i += batchSize) {
-        const slice = slots.slice(i, Math.min(i + batchSize, budget))
-        const results = await Promise.all(slice.map(async (slot) => {
-          const cfg = await decryptPoolItem(slot)
-          if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port || isBlockedProxyHost(cfg.host)) {
-            return { id: slot.id, ok: false, reachable: false, blocked: false }
-          }
-          if (checkExit) {
-            const verdict = await checkExit(cfg)
-            return { id: slot.id, ok: verdict === 'ok', reachable: verdict !== 'dead', blocked: verdict === 'refused' }
-          }
-          if (harkOnly) {
-            const probe = await probeHarkProxyNode(cfg, 12_000)
-            return { id: slot.id, ok: probe.ok, reachable: probe.reachable, blocked: !probe.ok && probe.reachable }
-          }
-          const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
-          return { id: slot.id, ok: probe.ok, reachable: probe.ok, blocked: false }
-        }))
-        probed += results.length
-        for (const r of results) {
-          if (r.ok) liveIds.add(r.id)
-          else if (!r.reachable) deadIds.add(r.id)
-          else if (r.blocked) {
-            blocked += 1
-            coolDownSlot(slots.find((slot) => slot.id === r.id))
-          }
+      const probeOne = async (slot: PoolSlot) => {
+        const cfg = await decryptPoolItem(slot)
+        if (!cfg || cfg.mode === "direct" || !cfg.host || !cfg.port || isBlockedProxyHost(cfg.host)) {
+          return { slot, ok: false, reachable: false, blocked: false }
         }
-        if (liveIds.size > 0) break // one working node is enough for a single account
+        if (checkExit) {
+          const verdict = await checkExit(cfg)
+          return { slot, ok: verdict === 'ok', reachable: verdict !== 'dead', blocked: verdict === 'refused' }
+        }
+        if (harkOnly) {
+          const probe = await probeHarkProxyNode(cfg, 12_000)
+          return { slot, ok: probe.ok, reachable: probe.reachable, blocked: !probe.ok && probe.reachable }
+        }
+        const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
+        return { slot, ok: probe.ok, reachable: probe.ok, blocked: false }
+      }
+      const settle = (r: Awaited<ReturnType<typeof probeOne>>): void => {
+        probed += 1
+        if (r.ok) liveIds.add(r.slot.id)
+        else if (!r.reachable) deadIds.add(r.slot.id)
+        else if (r.blocked) {
+          blocked += 1
+          coolDownSlot(r.slot)
+        }
+      }
+
+      // Take the first usable answer instead of Promise.all'ing a whole batch:
+      // a dead candidate in the batch otherwise holds every answer hostage on
+      // its 8-20s lease timeout before the one good exit is even looked at.
+      let next = 0
+      let pending = 0
+      const answered: Array<Awaited<ReturnType<typeof probeOne>>> = []
+      let wake: (() => void) | undefined
+      const notify = (): void => {
+        const w = wake
+        wake = undefined
+        w?.()
+      }
+      const launch = (slot: PoolSlot): void => {
+        pending += 1
+        void probeOne(slot)
+          .then((r) => {
+            answered.push(r)
+            notify()
+          })
+          .catch(() => {
+            answered.push({ slot, ok: false, reachable: false, blocked: false })
+            notify()
+          })
+          .finally(() => {
+            pending -= 1
+            notify()
+          })
+      }
+      while (liveIds.size === 0 && (next < budget || pending > 0)) {
+        while (next < budget && pending < batchSize) launch(slots[next++]!)
+        if (answered.length === 0) {
+          if (pending === 0) break
+          await new Promise<void>((resolve) => (wake = resolve))
+        }
+        while (answered.length > 0) settle(answered.shift()!)
+        if (liveIds.size > 0) {
+          // Let probes that already have an answer join the pick so a batch
+          // with several live nodes still chooses one at random.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          while (answered.length > 0) settle(answered.shift()!)
+          break
+        }
       }
       // Several nodes in the batch may work: take one at random, not pool order.
       const live = [...liveIds]
