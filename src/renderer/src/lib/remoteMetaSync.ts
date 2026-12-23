@@ -10,6 +10,7 @@ import {
   metadataSignature,
   metadataSyncReady,
   autoSyncToVps,
+  cleanupLegacyAioaSyncState,
   syncWithVpsIfChanged
 } from '@/lib/remoteMirror'
 
@@ -142,6 +143,8 @@ function webGateway(): boolean {
 /** Desktop only: the VPS web UI is the target and must not push to itself. */
 export function startMetadataAutoSync(): () => void {
   if (webGateway()) return () => undefined
+  // v1.13.7 wrote the VPS-wide HX-AIOA tree into the sync base; drop only those keys before syncing.
+  cleanupLegacyAioaSyncState()
   const stopTriggers = createVpsSyncTriggers({
     whenReady: hydrated,
     sync: (force) => syncWithVpsIfChanged(force),

@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
-import { retiredGroupIds, WORKSPACE_METADATA_CHANNEL } from '@shared/workspaceMetadata'
+import { retiredGroupIds, stripAioaFromPayload, WORKSPACE_METADATA_CHANNEL } from '@shared/workspaceMetadata'
 import { applyMobileWorkspaceMetadataPatch, getMobileWorkspaceSnapshot } from '../mobileSync/mobileSyncIpc'
 import { staleGroupsRev } from '../mobileSync/workspaceMetadataPatch'
 
@@ -85,7 +85,8 @@ export async function applyWorkspaceMetadataPatch(
   if (stale !== null) return { ok: false, code: 'stale_rev', groupsRev: stale }
   // The desktop sends its full group list; remember which ids it stopped
   // sending so every receiver can drop them once they are empty.
-  const payload = { ...(incoming as object), retiredGroupIds: retiredGroupIds(readSavedWorkspaceMetadata(), incoming) }
+  const clean = stripAioaFromPayload({ ...(incoming as Record<string, unknown>) })
+  const payload = { ...clean, retiredGroupIds: retiredGroupIds(readSavedWorkspaceMetadata(), clean) }
   // Persist so a browser that opens later (or was offline during the push)
   // still starts with the local workspace's group names and bot names.
   writeFileSync(workspaceMetadataPath(), JSON.stringify(payload, null, 2), { mode: 0o600 })

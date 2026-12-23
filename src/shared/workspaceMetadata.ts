@@ -1,4 +1,5 @@
 import type { QuotaSample } from './quotaUsage'
+import { aioaOwnedGroupIds, isAioaOwnedGroupId } from './workspaceAioa'
 
 /**
  * Metadata-only workspace patch used to align a remote BotArk with the local
@@ -66,10 +67,13 @@ const STAGING_NAMES = new Set<string>(Object.values(SYNC_STAGING_GROUPS).map((na
  * by hand on the receiver matches neither and is kept.
  */
 export function syncedGroupsToPrune(
-  groups: ReadonlyArray<{ id: string; name: string }>,
+  groups: ReadonlyArray<{ id: string; name: string; parentId?: string }>,
   occupied: ReadonlySet<string>,
   payload: { groups?: ReadonlyArray<{ id?: unknown }>; retiredGroupIds?: unknown; deleteGroupIds?: unknown }
 ): Set<string> {
+  // The VPS HX-AIOA usage tree (roots + synthetic platform/state groups) is
+  // never pruned by the desktop's sync layer.
+  const aioa = aioaOwnedGroupIds(groups)
   const sent = new Set<string>()
   for (const group of payload.groups ?? []) if (typeof group?.id === 'string') sent.add(group.id.trim())
   const out = new Set<string>()
@@ -77,7 +81,7 @@ export function syncedGroupsToPrune(
   const retired = new Set(Array.isArray(payload.retiredGroupIds) ? payload.retiredGroupIds : [])
   if (Array.isArray(payload.deleteGroupIds)) for (const id of payload.deleteGroupIds) retired.add(id)
   for (const group of groups) {
-    if (sent.has(group.id) || occupied.has(group.id)) continue
+    if (sent.has(group.id) || occupied.has(group.id) || aioa.has(group.id)) continue
     if (retired.has(group.id) || STAGING_NAMES.has(group.name.trim().toLowerCase())) out.add(group.id)
   }
   return out
@@ -96,7 +100,62 @@ function groupIdsOf(doc: unknown, key: 'groups' | 'retiredGroupIds'): string[] {
 export function retiredGroupIds(previous: unknown, next: unknown): string[] {
   const ids = new Set([...groupIdsOf(previous, 'retiredGroupIds'), ...groupIdsOf(previous, 'groups')])
   for (const id of groupIdsOf(next, 'groups')) ids.delete(id)
-  return [...ids]
+  const keep = aioaIdsOfDoc(previous)
+  return [...ids].filter((id) => !keep.has(id))
+}
+
+function aioaIdsOfDoc(doc: unknown): Set<string> {
+  const root = doc && typeof doc === 'object' ? (doc as Record<string, unknown>) : {}
+  const rows = Array.isArray(root['groups']) ? (root['groups'] as Array<Record<string, unknown>>) : []
+  return aioaOwnedGroupIds(
+    rows.flatMap((row) => {
+      if (!row || typeof row !== 'object') return []
+      const id = typeof row['id'] === 'string' ? row['id'].trim() : ''
+      if (!id) return []
+      const name = typeof row['name'] === 'string' ? row['name'] : ''
+      const parentId = typeof row['parentId'] === 'string' && row['parentId'].trim() ? row['parentId'].trim() : undefined
+      return [{ id, name, ...(parentId ? { parentId } : {}) }]
+    })
+  )
+}
+
+/**
+ * Remove the VPS-owned HX-AIOA tree from a metadata patch before it is
+ * stored or applied: an older desktop (v1.13.7) must not re-create it here,
+ * rename it, prune it or assign a bot back into it.
+ */
+export function stripAioaFromPayload<T extends Record<string, unknown>>(payload: T): T {
+  const rawGroups = Array.isArray(payload['groups'])
+    ? (payload['groups'] as Array<Record<string, unknown>>)
+    : []
+  const owned = aioaIdsOfDoc({ groups: rawGroups })
+  if (owned.size === 0) return payload
+  const groups = rawGroups.flatMap((group) => {
+    if (!group || typeof group !== 'object') return []
+    const id = typeof group['id'] === 'string' ? group['id'].trim() : ''
+    if (!id || owned.has(id)) return []
+    const next = { ...group }
+    if (typeof next['parentId'] === 'string' && owned.has(next['parentId'].trim())) {
+      delete next['parentId']
+    }
+    return [next]
+  })
+  const bots = Array.isArray(payload['bots'])
+    ? (payload['bots'] as Array<Record<string, unknown>>).filter((bot) => {
+        if (!bot || typeof bot !== 'object') return false
+        const groupId = typeof bot['groupId'] === 'string' ? bot['groupId'].trim() : ''
+        return !groupId || !owned.has(groupId)
+      })
+    : []
+  const filterIds = (value: unknown): unknown =>
+    Array.isArray(value) ? value.filter((id) => !(typeof id === 'string' && (owned.has(id) || isAioaOwnedGroupId(id)))) : value
+  return {
+    ...payload,
+    groups,
+    bots,
+    ...(Array.isArray(payload['retiredGroupIds']) ? { retiredGroupIds: filterIds(payload['retiredGroupIds']) } : {}),
+    ...(Array.isArray(payload['deleteGroupIds']) ? { deleteGroupIds: filterIds(payload['deleteGroupIds']) } : {})
+  }
 }
 
 /** The newest fresh reading per account and metric, keyed by the account's handle. */

@@ -1,4 +1,4 @@
-import { mirroredQuotaSamples, syncedGroupsToPrune, type WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
+import { mirroredQuotaSamples, stripAioaFromPayload, syncedGroupsToPrune, type WorkspaceMetadataPayload } from '@shared/workspaceMetadata'
 import type { QuotaSample } from '@shared/quotaUsage'
 import { orderLike } from '@shared/groupOrder'
 import { normalizeParents } from '@shared/groupTree'
@@ -36,8 +36,10 @@ function handleOf(account: unknown): string {
  */
 export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): WorkspaceMetadataResult {
   const state = useBotStore.getState()
-  const incomingGroups = Array.isArray(payload.groups) ? payload.groups : []
-  const incomingBots = Array.isArray(payload.bots) ? payload.bots : []
+  // A VPS patch carrying its HX-AIOA tree must not put it back into the desktop.
+  const clean = stripAioaFromPayload(payload as unknown as Record<string, unknown>) as unknown as WorkspaceMetadataPayload
+  const incomingGroups = Array.isArray(clean.groups) ? clean.groups : []
+  const incomingBots = Array.isArray(clean.bots) ? clean.bots : []
   const groups = state.groups.map((group) => ({ ...group }))
   const collapsedGroups = { ...state.collapsedGroups }
   let groupsCreated = 0
@@ -77,6 +79,7 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
     const name = text(incoming?.name)
     const groupId = text(incoming?.groupId)
     if (!handle || !name || !groupId) continue
+    if (!groups.some((group) => group.id === groupId)) continue
     botPatches.set(handle, {
       name,
       groupId,
@@ -100,7 +103,7 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
 
   // Staging groups emptied by this patch, and groups the desktop no longer
   // has, would otherwise linger as empty ghosts; hand-made groups stay.
-  const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), payload)
+  const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), clean)
   const nextGroups = groups.filter((group) => !prune.has(group.id))
 
   useBotStore.setState({ groups: normalizeParents(orderLike(nextGroups, incomingGroups)), bots, collapsedGroups })

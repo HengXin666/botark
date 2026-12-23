@@ -4,7 +4,8 @@ import type {
   MobileSyncedGroup,
   MobileWorkspaceSnapshot
 } from '@shared/mobileSync'
-import { syncedGroupsToPrune } from '@shared/workspaceMetadata'
+import { stripAioaFromPayload, syncedGroupsToPrune } from '@shared/workspaceMetadata'
+import { aioaOwnedGroupIds } from '@shared/workspaceAioa'
 import { orderLike } from '@shared/groupOrder'
 
 /** Imported account that may not have a bot in the mirrored workspace yet. */
@@ -137,7 +138,8 @@ export function applyWorkspaceMetadataPatch(
   payload: unknown,
   options: WorkspaceMetadataApplyOptions = {}
 ): { snapshot: MobileWorkspaceSnapshot; result: WorkspaceMetadataApplyResult } {
-  const incoming = normalizePayload(payload)
+  // An older desktop may still send its HX-AIOA usage tree; the VPS keeps its own.
+  const incoming = normalizePayload(stripAioaFromPayload(payload as Record<string, unknown>))
   const result: WorkspaceMetadataApplyResult = {
     groupsCreated: 0,
     groupsRenamed: 0,
@@ -178,6 +180,8 @@ export function applyWorkspaceMetadataPatch(
     const name = text(raw?.name)
     const groupId = text(raw?.groupId)
     if (!handle || !name || !groupId) continue
+    // A bot pointed at a group the patch stripped keeps its current group.
+    if (!groupIndex.has(groupId)) continue
     patches.set(handle, {
       name,
       groupId,
@@ -243,7 +247,8 @@ export function applyWorkspaceMetadataPatch(
   }
 
   const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), incoming)
-  const nextGroups = groups.filter((group) => !prune.has(group.id))
+  const owned = aioaOwnedGroupIds(groups)
+  const nextGroups = groups.filter((group) => !prune.has(group.id) || owned.has(group.id))
 
   result.botsUnmatched = snapshot.bots.length - result.botsMatched
   return {

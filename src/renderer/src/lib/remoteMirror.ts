@@ -7,12 +7,14 @@ import { useBotStore } from '@/store/botStore'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
 import type { QuotaSample } from '@shared/quotaUsage'
 import { quotasToMirror, type WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
+import { isAioaOwnedGroupId } from '@shared/workspaceAioa'
 import { handleOfBot } from '@shared/fleetDiff'
 import {
   autoChoices,
   baseFromView,
   planSync,
   resolveSync,
+  stripAioaFromSyncBase,
   type SyncBase,
   type SyncItem,
   type SyncPlan,
@@ -114,7 +116,8 @@ export async function ensureMirrorSettings(): Promise<RemoteMirrorSettings> {
 
 /** Groups as sent to the VPS: sidebar order, parent explicit (null for top level) so the VPS can clear it. */
 function treeGroups(): Array<{ id: string; name: string; parentId: string | null }> {
-  const groups = useBotStore.getState().groups
+  // The VPS keeps its own HX-AIOA usage tree; never send, rename or delete it.
+  const groups = useBotStore.getState().groups.filter((group) => !isAioaOwnedGroupId(group.id))
   const ids = new Set(groups.map((group) => group.id))
   return groups.map((group) => ({
     id: group.id,
@@ -155,6 +158,30 @@ function metadataRequest(): {
   bots: Array<{ email: string; name: string; groupId: string }>
 } {
   return { groups: treeGroups(), bots: localRows() }
+}
+
+/** Older desktops (v1.13.7) wrote the HX-AIOA tree into the sync base; drop only those keys. */
+function pruneAioaSyncBase(): void {
+  const bases = readBases()
+  let changed = false
+  const next: Record<string, SyncBase> = {}
+  for (const [url, base] of Object.entries(bases)) {
+    const clean = stripAioaFromSyncBase(base)
+    if (clean && JSON.stringify(clean) !== JSON.stringify(base)) changed = true
+    if (clean) next[url] = clean
+  }
+  if (changed) localStorage.setItem(SYNC_BASE_KEY, JSON.stringify(next))
+  for (const key of [META_SIGNATURE_KEY, SYNC_STATE_KEY, SYNC_PENDING_KEY]) {
+    if (localStorage.getItem(key) !== null) localStorage.removeItem(key)
+  }
+}
+
+export function cleanupLegacyAioaSyncState(): void {
+  try {
+    if (localStorage.getItem(SYNC_BASE_KEY) !== null) pruneAioaSyncBase()
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 /** What the VPS should hold: target plus groups, names, assignments and quota freshness, never tokens. */

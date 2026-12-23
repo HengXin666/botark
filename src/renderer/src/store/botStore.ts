@@ -5,7 +5,8 @@ import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type AttachmentMeta, type ConnectionStatus, type IncomingMessage, type PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
 import { moveById } from '@shared/groupOrder'
-import { migrateUsageGroupTree, usageRootOf, moveAmongSiblings, placeBeside, removeAndReparent, setParent } from '@shared/groupTree'
+import { moveAmongSiblings, placeBeside, removeAndReparent, setParent } from '@shared/groupTree'
+import { repairLegacyUsageGroups } from '@shared/groupTreeRepair'
 import { createSeed } from '@/data/seed'
 import type { AccountDraft, Bot, BotAccount, BotGroup, ChatMessage, ChatReplyTarget, NewBotInput } from '@/types'
 import { parseHarkConversations, parseHarkStatuses, type HarkProjectSummary } from '@shared/harkProjects'
@@ -91,6 +92,27 @@ function createWorkspaceStorage(): PersistStorage<Record<string, unknown>> {
 }
 
 const workspaceStorage = createWorkspaceStorage()
+
+/** Handles whose group an older desktop wrote into the VPS sync base (pre-upgrade evidence). */
+function legacySyncBaseGroups(): Map<string, string> {
+  const out = new Map<string, string>()
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem('botark-vps-sync-base-v1')
+    if (!raw) return out
+    const bases = JSON.parse(raw) as Record<string, Record<string, unknown>>
+    for (const base of Object.values(bases ?? {})) {
+      if (!base || typeof base !== 'object') continue
+      for (const [key, value] of Object.entries(base)) {
+        if (!key.startsWith('bot-group:') || typeof value !== 'string' || !value) continue
+        const handle = key.slice('bot-group:'.length)
+        if (!out.has(handle)) out.set(handle, value)
+      }
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  return out
+}
 
 const NO_REPLY_TEXT = '已送达，但没有收到回复'
 
@@ -333,38 +355,6 @@ function uniqueGroupName(groups: BotGroup[], base = 'New section'): string {
     const candidate = `${base} ${n}`
     if (!taken.has(candidate.toLowerCase())) return candidate
   }
-}
-
-function platformGroupLabel(platformId: PlatformId): string {
-  try {
-    return getPlatform(platformId).name
-  } catch {
-    return platformId
-  }
-}
-
-/**
- * Ensure a leaf below one of the three usage roots (HX-AIOA #906), making
- * the missing platform/purpose groups on demand. Two levels below the root:
- * 本地使用中/<平台>/<用途>.
- */
-function ensureUsageLeaf(
-  groups: BotGroup[],
-  rootId: string,
-  platformName: string,
-  leafName: string
-): { groups: BotGroup[]; id: string } {
-  let next = groups
-  let parentId = rootId
-  for (const name of [platformName, leafName]) {
-    let found = next.find((group) => group.parentId === parentId && group.name === name)
-    if (!found) {
-      found = { id: createId('grp'), name, parentId }
-      next = [...next, found]
-    }
-    parentId = found.id
-  }
-  return { groups: next, id: parentId }
 }
 
 const seed = createSeed()
@@ -801,26 +791,6 @@ export const useBotStore = create<BotHubState>()(
     selectBot: (botId) => {
       const before = get()
       const targetBot = before.bots.find((b) => b.id === botId)
-      // HX-AIOA #906's 本地使用中 marker: the selected bot is the one the
-      // desktop is using. The previous selection goes back to 未使用; a bot
-      // under AIOA使用中 is owned by AIOA dispatch and is never moved here.
-      let usageGroups = migrateUsageGroupTree(before.groups)
-      let usageBots = before.bots
-      const previousBot =
-        before.selectedBotId && before.selectedBotId !== botId
-          ? before.bots.find((b) => b.id === before.selectedBotId)
-          : undefined
-      if (previousBot && usageRootOf(usageGroups, previousBot.groupId) === 'g_root_local') {
-        const leaf = ensureUsageLeaf(usageGroups, 'g_root_idle', platformGroupLabel(previousBot.platformId), '空闲')
-        usageGroups = leaf.groups
-        usageBots = usageBots.map((b) => (b.id === previousBot.id ? { ...b, groupId: leaf.id } : b))
-      }
-      if (targetBot && usageRootOf(usageGroups, targetBot.groupId) !== 'g_root_aioa') {
-        const leaf = ensureUsageLeaf(usageGroups, 'g_root_local', platformGroupLabel(targetBot.platformId), '使用中')
-        usageGroups = leaf.groups
-        usageBots = usageBots.map((b) => (b.id === targetBot.id ? { ...b, groupId: leaf.id } : b))
-      }
-      if (usageGroups !== before.groups || usageBots !== before.bots) set({ groups: usageGroups, bots: usageBots })
       set((state) => {
         let nextAccounts = state.accounts
         if (targetBot) {
@@ -3034,13 +3004,22 @@ export const useBotStore = create<BotHubState>()(
     merge: (persisted, current) => {
       const restored = sanitizePersisted((persisted ?? {}) as Partial<BotHubState>)
       const resumeLast = restored.harkResumeLastConversation !== false
+      const repairedGroups = repairLegacyUsageGroups(
+        restored.groups ?? current.groups,
+        restored.bots ?? current.bots,
+        restored.accounts ?? current.accounts,
+        { baseGroupByHandle: legacySyncBaseGroups() }
+      )
+      const repairedCollapsed = { ...(restored.collapsedGroups ?? current.collapsedGroups) }
+      for (const id of repairedGroups.removedGroupIds) delete repairedCollapsed[id]
       return {
         ...current,
         ...restored,
-        groups: migrateUsageGroupTree(restored.groups ?? current.groups),
+        groups: repairedGroups.groups,
+        collapsedGroups: repairedCollapsed,
         // Hark restores the last active project when the user opted in (default).
         // If there is no project chat yet, the project page opens instead.
-        bots: (restored.bots ?? current.bots).map((bot) => {
+        bots: repairedGroups.bots.map((bot) => {
           if (bot.platformId !== 'hark') return bot
           const canResume = resumeLast && Boolean(bot.activeSessionId)
           return {

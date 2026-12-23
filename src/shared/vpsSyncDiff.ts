@@ -1,5 +1,6 @@
 import { SYNC_STAGING_GROUPS } from './workspaceMetadata'
 import { normalizeParents } from './groupTree'
+import { aioaOwnedGroupIds, isAioaOwnedGroupId } from './workspaceAioa'
 
 /**
  * Three-way diff between the desktop workspace, the VPS workspace and the
@@ -84,6 +85,62 @@ function isOrderKey(key: string): boolean {
 const UNKNOWN = '\u0000unknown'
 
 /** The VPS view with each group renamed to the local id it matches by id, then by name. */
+/** Drop the VPS HX-AIOA usage tree: the desktop never syncs, pulls or deletes it. */
+export function withoutAioaView(view: SyncView): SyncView {
+  const owned = aioaOwnedGroupIds(
+    view.groups.map((group) => ({ id: group.id, name: group.name, ...(group.parentId ? { parentId: group.parentId } : {}) }))
+  )
+  if (owned.size === 0) return view
+  return {
+    // A real group that hung under a synthetic group comes out at top level, not
+    // still pointing at a parent the desktop does not have.
+    groups: view.groups
+      .filter((group) => !owned.has(group.id))
+      .map((group) => {
+        if (!group.parentId || !owned.has(group.parentId)) return group
+        const { parentId: _drop, ...rest } = group
+        return rest
+      }),
+    bots: view.bots.filter((bot) => !owned.has(bot.groupId))
+  }
+}
+
+export function stripAioaFromSyncBase(base: SyncBase | null): SyncBase | null {
+  if (!base) return base
+  // The usage roots and every synthetic group v1.13.7 added live in the base
+  // under their own ids; rebuild the tree they describe so the same rule the
+  // views use also catches the platform/state groups, not just `g_<hex>`.
+  const groups = Object.entries(base).flatMap(([key, name]) => {
+    if (!key.startsWith('group:') || typeof name !== 'string') return []
+    const id = key.slice('group:'.length)
+    const parent = base[PARENT + id]
+    return [
+      {
+        id,
+        name: name === UNKNOWN ? '' : name,
+        ...(typeof parent === 'string' && parent && parent !== UNKNOWN ? { parentId: parent } : {})
+      }
+    ]
+  })
+  const owned = aioaOwnedGroupIds(groups, { requireRoot: false })
+  if (owned.size === 0) return base
+  const out: SyncBase = {}
+  for (const [key, value] of Object.entries(base)) {
+    if (key.startsWith('group:') && owned.has(key.slice('group:'.length))) continue
+    if (key.startsWith(PARENT) && owned.has(key.slice(PARENT.length))) continue
+    if (key.startsWith(CHILD_ORDER) && owned.has(key.slice(CHILD_ORDER.length))) continue
+    if (key.startsWith(PARENT) && typeof value === 'string' && owned.has(value)) continue
+    if (key.startsWith('bot-group:') && value !== null && owned.has(value)) continue
+    out[key] = value
+  }
+  // Sibling lists no longer mention the removed ids.
+  for (const [key, value] of Object.entries(out)) {
+    if (!isOrderKey(key) || typeof value !== 'string' || value === UNKNOWN) continue
+    out[key] = value.split('\n').filter((id) => !owned.has(id)).join('\n')
+  }
+  return out
+}
+
 export function alignRemote(
   local: SyncView,
   remote: SyncView,
@@ -204,6 +261,9 @@ function parentRidesGroup(key: string, l: Flat, r: Flat): boolean {
  * account cannot be pulled and a desktop-only one is imported, not merged.
  */
 export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | null): SyncPlan {
+  local = withoutAioaView(local)
+  remoteRaw = withoutAioaView(remoteRaw)
+  base = stripAioaFromSyncBase(base)
   const known = Object.entries(base ?? {}).flatMap(([key, name]) =>
     key.startsWith('group:') && typeof name === 'string' && name !== UNKNOWN ? [{ id: key.slice(6), name }] : []
   )
@@ -355,6 +415,7 @@ export function resolveSync(plan: SyncPlan, items: SyncItem[]): SyncResolution {
   const deleteGroupIds = items
     .filter((item) => item.kind === 'group' && item.remote !== null && push.get(item.key) === null)
     .map((item) => plan.remoteIdOf.get(item.subject) ?? item.subject)
+    .filter((id) => !isAioaOwnedGroupId(id))
   return {
     local: unflatten(local, hints, handles),
     push: unflatten(push, [plan.remoteOrder, plan.localOrder], handles),
