@@ -914,7 +914,24 @@ export class MuseSessionManager {
     params: unknown,
     conversationId?: string
   ): Promise<unknown> {
-    const ack = (await this.rpcRaw(accountId, 'chat.stream', params)) as Record<string, unknown>
+    let ack: Record<string, unknown>
+    try {
+      ack = (await this.rpcRaw(accountId, 'chat.stream', params)) as Record<string, unknown>
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('No chat composer found in muse.ai DOM')) {
+        // Page was not hydrated (we saw this after egress swaps with a timed-out
+        // muse.ai load). Kick a reload so the watchdog installs the hook again,
+        // and surface a short retryable message instead of the raw DOM error.
+        const session = this.sessions.get(accountId)
+        const view = session && this.views.getView(session.viewId)
+        if (view && !view.webContents.isDestroyed()) {
+          session!.lastReloadAt = Date.now()
+          view.webContents.reloadIgnoringCache()
+        }
+        throw new Error('Muse 页面还没加载好（找不到聊天输入框），已重新加载 muse.ai，请重试')
+      }
+      throw error
+    }
 
     // DOM fallback path already scraped page text.
     if (ack && ack['ok'] === true && ack['mode'] === 'dom') {

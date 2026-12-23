@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.5] - 2026-12-23
+
+### Fixed
+- **Muse 偶发 No chat composer found in muse.ai DOM**: 页面没加载完时 (muse.ai ERR_TIMED_OUT / VM wake / 换出口后), DOM 回退 (hook=dom) 第一次找不到输入框就抛错. 现在 DOM 回退最多等 5 秒 (20×250ms) 等输入框出现, hook 的 ready 也只在真实找到输入框后才为 true; 仍找不到时重载一次 muse.ai 并给出「Muse 页面还没加载好（找不到聊天输入框），已重新加载 muse.ai，请重试」的可读提示.
+
+### Validation
+- 新增 `src/main/muse/hookScript.test.ts` (等待后出现 composer 成功 / 一直无 composer 5 秒后抛错); `TZ=UTC npx vitest run` 117 个文件 826 个用例通过, `npm run typecheck` 通过.
+
 ## [1.13.4] - 2026-12-23
 
 ### Fixed

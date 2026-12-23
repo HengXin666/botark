@@ -95,10 +95,18 @@ export const MUSE_HOOK_SCRIPT = String.raw`
     return false;
   }
 
+  function findComposer() {
+    const editors = []
+      .concat(Array.from(document.querySelectorAll('[contenteditable="true"]')))
+      .concat(Array.from(document.querySelectorAll('textarea')))
+      .concat(Array.from(document.querySelectorAll('[role="textbox"]')));
+    return editors.find((e) => e.offsetParent !== null) || editors[0] || null;
+  }
+
   function scanDomAutomation() {
     if (state.hook === 'sendRequest' && state.sendRequest) return true;
     state.hook = 'dom';
-    state.ready = true;
+    state.ready = Boolean(findComposer());
     state.sendRequest = null;
     return true;
   }
@@ -134,12 +142,14 @@ export const MUSE_HOOK_SCRIPT = String.raw`
       return state.sendRequest(method, params == null ? {} : params);
     },
     async domSendChat(text) {
-      const editors = []
-        .concat(Array.from(document.querySelectorAll('[contenteditable="true"]')))
-        .concat(Array.from(document.querySelectorAll('textarea')))
-        .concat(Array.from(document.querySelectorAll('[role="textbox"]')));
-      const el = editors.find((e) => e.offsetParent !== null) || editors[0];
-      if (!el) throw new Error('No chat composer found in muse.ai DOM');
+      let el = findComposer();
+      // The page can still be hydrating right after a load / VM wake / egress
+      // swap. Wait for the composer instead of failing on the first paint.
+      for (let i = 0; !el && i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        el = findComposer();
+      }
+      if (!el) throw new Error('No chat composer found in muse.ai DOM (page still loading)');
       el.focus();
       if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
         const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
