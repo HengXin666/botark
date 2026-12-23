@@ -28,6 +28,8 @@ export interface BotGroup {
   name: string
   /** Parent section for nested sidebars; absent (or dangling) means top level. */
   parentId?: string
+  /** Sibling order from HX-AIOA's group tree (#906); lower first. */
+  order?: number
 }
 
 export interface MemoryItem {

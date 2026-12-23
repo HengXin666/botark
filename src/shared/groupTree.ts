@@ -7,6 +7,108 @@
 export interface TreeGroup {
   id: string
   parentId?: string
+  /** Sibling sort key written by HX-AIOA (#906); lower first, absent means array order. */
+  order?: number
+}
+
+/**
+ * HX-AIOA #906's three usage-state roots. First level is fixed to these
+ * three; the second is the platform and the third is the purpose. Keep the
+ * ids identical to HX-AIOA so its metadata patches and ours land in the same
+ * groups.
+ */
+export const USAGE_ROOT_GROUPS = [
+  { id: 'g_root_aioa', name: 'AIOA使用中', order: 0 },
+  { id: 'g_root_local', name: '本地使用中', order: 1 },
+  { id: 'g_root_idle', name: '未使用', order: 2 }
+] as const
+export const USAGE_GROUP_DEPTH_MAX = 3
+const USAGE_ROOT_IDS: ReadonlySet<string> = new Set(USAGE_ROOT_GROUPS.map((group) => group.id))
+
+/** Which usage root a group belongs to (looks all the way up), or undefined when no root applies. */
+export function usageRootOf(groups: ReadonlyArray<TreeGroup>, id: string): string | undefined {
+  const byId = new Map(groups.map((group) => [group.id, group]))
+  const seen = new Set<string>()
+  let at: string | undefined = id
+  while (at && !seen.has(at)) {
+    if (USAGE_ROOT_IDS.has(at)) return at
+    seen.add(at)
+    at = byId.get(at)?.parentId
+  }
+  return undefined
+}
+
+/** The level a group sits at: 1 for a usage root, 2 for a platform, 3 for a purpose leaf. */
+export function groupLevel(groups: ReadonlyArray<TreeGroup>, id: string): number {
+  const byId = new Map(groups.map((group) => [group.id, group]))
+  const seen = new Set<string>()
+  let level = 1
+  let at: string | undefined = byId.get(id)?.parentId
+  while (at && !seen.has(at) && byId.has(at)) {
+    seen.add(at)
+    level += 1
+    at = byId.get(at)?.parentId
+  }
+  return level
+}
+
+/** How many levels the subtree at `id` spans, including `id` itself. */
+export function subtreeHeight(groups: ReadonlyArray<TreeGroup>, id: string): number {
+  let height = 0
+  let frontier = [id]
+  const seen = new Set([id])
+  while (frontier.length) {
+    height += 1
+    const next: string[] = []
+    for (const group of groups) {
+      if (!group.parentId || !frontier.includes(group.parentId) || seen.has(group.id)) continue
+      seen.add(group.id)
+      next.push(group.id)
+    }
+    frontier = next
+  }
+  return height
+}
+
+/** HX-AIOA #906: a group tree is at most three levels (usage root / platform / leaf). */
+export function wouldExceedGroupLevel(
+  groups: ReadonlyArray<TreeGroup>,
+  id: string,
+  parentId: string | null | undefined
+): boolean {
+  if (!parentId || !groups.some((group) => group.id === parentId)) return false
+  return groupLevel(groups, parentId) + subtreeHeight(groups, id) > USAGE_GROUP_DEPTH_MAX
+}
+
+/**
+ * HX-AIOA #906 flat-to-tree migration: add the three usage roots and hang
+ * existing top-level groups under them (known names where HX-AIOA has a
+ * name map, everything else under 未使用). Ids and members are untouched;
+ * a tree that already carries a parent is left as is.
+ */
+const USAGE_FLAT_MOVES: Record<string, { parentId: string; name: string }> = {
+  '[工作区]': { parentId: 'g_root_idle', name: '满额度' },
+  满额度: { parentId: 'g_root_idle', name: '满额度' },
+  AIOA: { parentId: 'g_root_aioa', name: '待命' },
+  待命: { parentId: 'g_root_aioa', name: '待命' },
+  额度0: { parentId: 'g_root_idle', name: '额度0' }
+}
+
+export function migrateUsageGroupTree<T extends TreeGroup & { name: string }>(groups: T[]): T[] {
+  const ids = new Set(groups.map((group) => group.id))
+  const missingRoots = USAGE_ROOT_GROUPS.filter((root) => !ids.has(root.id)).map(
+    (root) => ({ id: root.id, name: root.name, order: root.order }) as unknown as T
+  )
+  const hasTree = groups.some((group) => Boolean(group.parentId))
+  if (hasTree) return missingRoots.length ? [...missingRoots, ...groups] : groups
+  if (groups.length === 0) return missingRoots.length ? missingRoots : groups
+  const moved = groups.map((group) => {
+    if (USAGE_ROOT_IDS.has(group.id)) return group
+    const to = USAGE_FLAT_MOVES[group.name] ?? { parentId: 'g_root_idle', name: group.name }
+    return { ...group, parentId: to.parentId, name: to.name }
+  })
+  const same = !missingRoots.length && moved.every((group, index) => group === groups[index])
+  return same ? groups : [...missingRoots, ...moved]
 }
 
 /** True when making `parentId` the parent of `id` would put `id` under itself. */
@@ -131,6 +233,7 @@ export function setParent<T extends TreeGroup>(groups: T[], id: string, parentId
   const current = groups[from]!
   if ((current.parentId ?? null) === target) return groups
   if (wouldCycle(groups, id, target)) return groups
+  if (wouldExceedGroupLevel(groups, id, target)) return groups
   const { parentId: _drop, ...rest } = current
   const moved = (target ? { ...rest, parentId: target } : rest) as T
   const without = groups.filter((group) => group.id !== id)
@@ -182,6 +285,7 @@ export function placeBeside<T extends TreeGroup>(groups: T[], id: string, target
   if (!target || !moving) return groups
   const parent = target.parentId ?? null
   if (wouldCycle(groups, id, parent)) return groups
+  if (wouldExceedGroupLevel(groups, id, parent)) return groups
   const { parentId: _drop, ...rest } = moving
   const moved = (parent ? { ...rest, parentId: parent } : rest) as T
   const without = groups.filter((group) => group.id !== id)

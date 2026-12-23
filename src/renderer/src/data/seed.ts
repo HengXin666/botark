@@ -1,4 +1,5 @@
 import type { Bot, BotAccount, BotGroup, ChatMessage } from '@/types'
+import { migrateUsageGroupTree } from '@shared/groupTree'
 
 /**
  * Initial workspace. Real Muse mode starts empty so accounts come from
@@ -14,7 +15,7 @@ export interface SeedData {
 
 export function createSeed(_now = Date.now()): SeedData {
   return {
-    groups: [{ id: 'g-work', name: 'Workspace' }],
+    groups: migrateUsageGroupTree([{ id: 'g-work', name: 'Workspace' }]),
     bots: [],
     accounts: {},
     messages: {}

@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.7] - 2026-12-23
+
+### Added
+- **HX-AIOA #906 三类使用归属分组树**: 侧栏一级固定 `AIOA使用中` / `本地使用中` / `未使用` 三个根 (id 与 HX-AIOA 相同: `g_root_aioa` / `g_root_local` / `g_root_idle`), 旧扁平分组按 HX-AIOA 的映射自动挂到根下 (`AIOA`/`待命`→AIOA使用中, `满额度`/`额度0`→未使用, 其余→未使用), 原 id 与成员不变; 最多三级 (setParent/placeBeside 超 3 级拒绝); 读取 HX-AIOA metadata 的 `order` 排序. 桌面选中 Bot 即标记进 `本地使用中/<平台>/使用中`, 换选后上一只回 `未使用/<平台>/空闲` (AIOA使用中 的不动). (botark#75 第 3 条, HX-AIOA#906)
+
+### Validation
+- `TZ=UTC npx vitest run` 119 个文件 854 个用例通过; `npm run typecheck`、`npm run build` 通过; Playwright 真实渲染器 (vite + seeded 扁平 workspace) 验证迁移后三根可见, `selectBot` 后路径 `本地使用中/Dot/使用中`.
+
 ## [1.13.6] - 2026-12-23
 
 ### Fixed

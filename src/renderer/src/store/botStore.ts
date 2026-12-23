@@ -5,7 +5,7 @@ import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type AttachmentMeta, type ConnectionStatus, type IncomingMessage, type PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
 import { moveById } from '@shared/groupOrder'
-import { moveAmongSiblings, placeBeside, removeAndReparent, setParent } from '@shared/groupTree'
+import { migrateUsageGroupTree, usageRootOf, moveAmongSiblings, placeBeside, removeAndReparent, setParent } from '@shared/groupTree'
 import { createSeed } from '@/data/seed'
 import type { AccountDraft, Bot, BotAccount, BotGroup, ChatMessage, ChatReplyTarget, NewBotInput } from '@/types'
 import { parseHarkConversations, parseHarkStatuses, type HarkProjectSummary } from '@shared/harkProjects'
@@ -333,6 +333,38 @@ function uniqueGroupName(groups: BotGroup[], base = 'New section'): string {
     const candidate = `${base} ${n}`
     if (!taken.has(candidate.toLowerCase())) return candidate
   }
+}
+
+function platformGroupLabel(platformId: PlatformId): string {
+  try {
+    return getPlatform(platformId).name
+  } catch {
+    return platformId
+  }
+}
+
+/**
+ * Ensure a leaf below one of the three usage roots (HX-AIOA #906), making
+ * the missing platform/purpose groups on demand. Two levels below the root:
+ * 本地使用中/<平台>/<用途>.
+ */
+function ensureUsageLeaf(
+  groups: BotGroup[],
+  rootId: string,
+  platformName: string,
+  leafName: string
+): { groups: BotGroup[]; id: string } {
+  let next = groups
+  let parentId = rootId
+  for (const name of [platformName, leafName]) {
+    let found = next.find((group) => group.parentId === parentId && group.name === name)
+    if (!found) {
+      found = { id: createId('grp'), name, parentId }
+      next = [...next, found]
+    }
+    parentId = found.id
+  }
+  return { groups: next, id: parentId }
 }
 
 const seed = createSeed()
@@ -769,6 +801,26 @@ export const useBotStore = create<BotHubState>()(
     selectBot: (botId) => {
       const before = get()
       const targetBot = before.bots.find((b) => b.id === botId)
+      // HX-AIOA #906's 本地使用中 marker: the selected bot is the one the
+      // desktop is using. The previous selection goes back to 未使用; a bot
+      // under AIOA使用中 is owned by AIOA dispatch and is never moved here.
+      let usageGroups = migrateUsageGroupTree(before.groups)
+      let usageBots = before.bots
+      const previousBot =
+        before.selectedBotId && before.selectedBotId !== botId
+          ? before.bots.find((b) => b.id === before.selectedBotId)
+          : undefined
+      if (previousBot && usageRootOf(usageGroups, previousBot.groupId) === 'g_root_local') {
+        const leaf = ensureUsageLeaf(usageGroups, 'g_root_idle', platformGroupLabel(previousBot.platformId), '空闲')
+        usageGroups = leaf.groups
+        usageBots = usageBots.map((b) => (b.id === previousBot.id ? { ...b, groupId: leaf.id } : b))
+      }
+      if (targetBot && usageRootOf(usageGroups, targetBot.groupId) !== 'g_root_aioa') {
+        const leaf = ensureUsageLeaf(usageGroups, 'g_root_local', platformGroupLabel(targetBot.platformId), '使用中')
+        usageGroups = leaf.groups
+        usageBots = usageBots.map((b) => (b.id === targetBot.id ? { ...b, groupId: leaf.id } : b))
+      }
+      if (usageGroups !== before.groups || usageBots !== before.bots) set({ groups: usageGroups, bots: usageBots })
       set((state) => {
         let nextAccounts = state.accounts
         if (targetBot) {
@@ -2985,6 +3037,7 @@ export const useBotStore = create<BotHubState>()(
       return {
         ...current,
         ...restored,
+        groups: migrateUsageGroupTree(restored.groups ?? current.groups),
         // Hark restores the last active project when the user opted in (default).
         // If there is no project chat yet, the project page opens instead.
         bots: (restored.bots ?? current.bots).map((bot) => {

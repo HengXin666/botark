@@ -42,4 +42,14 @@ describe('orderLike', () => {
     expect(orderLike(items, g('a', 'b', 'c'))).toBe(items)
     expect(orderLike(items, [])).toBe(items)
   })
+
+  it('honours the numeric order HX-AIOA sends over the array position', () => {
+    const items = g('a', 'b', 'c')
+    const patch = [
+      { id: 'a', order: 2 },
+      { id: 'b', order: 0 },
+      { id: 'c', order: 1 }
+    ]
+    expect(ids(orderLike(items, patch))).toEqual(['b', 'c', 'a'])
+  })
 })

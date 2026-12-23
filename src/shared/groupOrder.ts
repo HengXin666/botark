@@ -20,11 +20,21 @@ export function moveById<T extends { id: string }>(items: T[], id: string, toInd
  * already hold. Items it does not name keep their slot, so a section made
  * only on the receiver stays where its owner put it.
  */
-export function orderLike<T extends { id: string }>(items: T[], ordered: ReadonlyArray<{ id?: unknown }>): T[] {
+export function orderLike<T extends { id: string }>(
+  items: T[],
+  ordered: ReadonlyArray<{ id?: unknown; order?: unknown }>
+): T[] {
+  // HX-AIOA #906 sends a numeric order beside every group; respect it when
+  // present and fall back to the patch array order for old senders.
+  const rows = ordered.map((row, at) => ({
+    id: typeof row?.id === 'string' ? row.id.trim() : '',
+    at,
+    order: typeof row?.order === 'number' && Number.isFinite(row.order) ? row.order : at
+  }))
+  rows.sort((a, b) => a.order - b.order || a.at - b.at)
   const rank = new Map<string, number>()
-  for (const row of ordered) {
-    const id = typeof row?.id === 'string' ? row.id.trim() : ''
-    if (id && !rank.has(id)) rank.set(id, rank.size)
+  for (const row of rows) {
+    if (row.id && !rank.has(row.id)) rank.set(row.id, rank.size)
   }
   const named = items.filter((item) => rank.has(item.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!)
   let slot = 0

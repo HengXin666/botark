@@ -11,6 +11,8 @@ export interface WorkspaceMetadataGroup {
   collapsed?: boolean
   /** Parent group id; null or '' clears it, absent leaves it as it is. */
   parentId?: string | null
+  /** Sibling sort key (HX-AIOA#906); lower first. */
+  order?: number
 }
 
 export interface WorkspaceMetadataBot {

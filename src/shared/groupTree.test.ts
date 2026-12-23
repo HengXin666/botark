@@ -74,4 +74,10 @@ describe('group tree', () => {
     expect(treeRows(beside).map((row) => row.group.id)).toEqual(['a', 'b', 'a1', 'a1x', 'a2'])
     expect(placeBeside(tree, 'a', 'a1x')).toBe(tree)
   })
+
+  it('stops a move that would make the tree deeper than three levels (HX-AIOA #906)', () => {
+    const deep = setParent(tree, 'b', 'a1x')
+    expect(deep).toBe(tree) // a1x is already level 3, a child would be level 4
+    expect(setParent(tree, 'b', 'a1')).not.toBe(tree) // level 2 is fine
+  })
 })

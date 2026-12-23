@@ -58,6 +58,10 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
       groupsCreated += 1
     }
     if (typeof incoming.collapsed === 'boolean') collapsedGroups[id] = incoming.collapsed
+    if (typeof incoming?.order === 'number' && Number.isFinite(incoming.order)) {
+      const index = groups.findIndex((group) => group.id === id)
+      if (index >= 0) groups[index] = { ...groups[index]!, order: incoming.order }
+    }
     // Nesting travels only when the sender knows about it; absent keeps ours.
     if (incoming && 'parentId' in incoming) {
       const index = groups.findIndex((group) => group.id === id)
