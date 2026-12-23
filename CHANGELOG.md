@@ -4,6 +4,16 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.8] - 2026-12-24
+
+### Fixed
+- **撤销 v1.13.7 的 AIOA 三根/合成分组树，恢复纯用户嵌套分组**: 移除 `AIOA使用中` / `本地使用中` / `未使用` 三根、平台合成组 (`Hark`/`Meta Muse` 等) 与 `使用中`/`空闲` 状态组，以及最多三级限制和选中 bot 自动移组。启动加载工作区时自动清理这些合成组、把真实子组提升到顶层（保留 `定时任务` → `Pro2` 这类真实嵌套），并把落进合成组的 bot 还原：先按历史同步基线 (`bot-group:<handle>`)，再按升级前快照的已知归属，最后按平台最大真实组兜底，不丢 bot；修复幂等。
+- **同步层保护 VPS 的 AIOA 树**: 同步 diff / metadata patch / web·mobile 接收端 / renderer bridge 都会剥离 AIOA 合成组，`resolveSync` 不把 AIOA 组加入 `deleteGroupIds`，本地同步基线里的 AIOA 键在启动同步前清理（保留 `botark-remote-mirror-v1` 的地址与 token）。桌面既不删除也不拉回 VPS 的 AIOA 树。
+
+### Validation
+- `TZ=UTC npx vitest run` 120 个文件 859+ 用例通过；`npm run typecheck`、`npm run build` 通过。
+- 用复制到独立数据目录的用户工作区在 Xvfb 隔离实例中启动新构建：侧栏恢复 8 个真实分组、619 个 bot；7 只错置 bot 回到 `HX-Pxy`(4) / `Pro2`(1) / `mmee`(2)；三根/合成组消失；本地同步基线的 AIOA 键被清掉，只保留真实组。未操作正在运行的用户实例。
+
 ## [1.13.7] - 2026-12-23
 
 ### Added
