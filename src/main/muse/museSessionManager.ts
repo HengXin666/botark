@@ -32,7 +32,7 @@ import {
   isAllowedMuseUrl,
   isMuseCheckpointUrl
 } from './museLoginHelpers'
-import { fetchInviteSummary, fetchSubscription } from '../muse-native/quota'
+import { fetchInviteSummary, fetchSubscription, MuseQuotaError, sanitizeMuseQuotaErrorText } from '../muse-native/quota'
 import {
   fetchInvite,
   redeemInviteCode,
@@ -65,6 +65,28 @@ import { raiseWindow } from '../mainWindowFocus'
 
 const MUSE_ORIGIN = 'https://muse.ai'
 const QUOTA_POLL_MS = 60_000
+
+function mergeMuseFetchHeaders(initHeaders: RequestInit['headers'], additions: Record<string, string>): Record<string, string> {
+  const merged: Record<string, string> = {}
+  const seen = new Set<string>()
+  if (initHeaders) {
+    if (Array.isArray(initHeaders)) {
+      for (const [key, value] of initHeaders) {
+        merged[key] = value
+        seen.add(key.toLowerCase())
+      }
+    } else {
+      for (const [key, value] of Object.entries(initHeaders)) {
+        merged[key] = String(value)
+        seen.add(key.toLowerCase())
+      }
+    }
+  }
+  for (const [key, value] of Object.entries(additions)) {
+    if (!seen.has(key.toLowerCase())) merged[key] = value
+  }
+  return merged
+}
 
 interface AccountSession {
   accountId: string
@@ -1149,7 +1171,28 @@ export class MuseSessionManager {
 
   private partitionFetch(accountId: string) {
     const ses = electronSession.fromPartition(partitionForAccount(accountId))
-    return (url: string, init?: RequestInit) => ses.fetch(url, init)
+    const cleanUa = cleanMuseChromeUserAgent(ses.getUserAgent())
+    const chromeMajor = /Chrome\/(\d+)/.exec(cleanUa)?.[1] ?? '120'
+    const platform = /Windows/i.test(cleanUa) ? 'Windows' : /Macintosh|Mac OS X/i.test(cleanUa) ? 'macOS' : 'Linux'
+    return (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const additions: Record<string, string> = {}
+      if (/^https:\/\/(?:[a-z0-9-]+\.)?muse\.ai(?::|\/|$)/i.test(url)) {
+        additions['User-Agent'] = cleanUa
+        additions['Sec-CH-UA'] = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not?A_Brand";v="24"`
+        additions['Sec-CH-UA-Mobile'] = '?0'
+        additions['Sec-CH-UA-Platform'] = `"${platform}"`
+        additions['Sec-Fetch-Site'] = 'same-origin'
+        additions['Sec-Fetch-Dest'] = 'empty'
+        additions['Referer'] = `${MUSE_ORIGIN}/`
+        if (method !== 'GET' && method !== 'HEAD') {
+          additions['Origin'] = MUSE_ORIGIN
+          additions['Sec-Fetch-Mode'] = 'cors'
+        }
+      }
+      const headers = mergeMuseFetchHeaders(init?.headers, additions)
+      return ses.fetch(url, { credentials: 'include', ...init, headers })
+    }
   }
 
   getQuota(accountId: string): MuseQuotaSnapshot | null {
@@ -1172,7 +1215,7 @@ export class MuseSessionManager {
         this.emit({ type: 'quota', accountId, snapshot: snap })
         return snap
       }
-      const native = await fetchSubscription(this.partitionFetch(accountId), { includeAgreement: false })
+      const native = await fetchSubscription(this.partitionFetch(accountId), { includeAgreement: false, accountId })
       const invite = await fetchInviteSummary(this.partitionFetch(accountId))
       const snap: MuseQuotaSnapshot = {
         fetchedAt: native.fetchedAt,
@@ -1188,13 +1231,17 @@ export class MuseSessionManager {
       this.emit({ type: 'quota', accountId, snapshot: snap })
       return snap
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error)
+      const msg = sanitizeMuseQuotaErrorText(error instanceof Error ? error.message : String(error))
+      const errorCode = error instanceof MuseQuotaError ? error.code : 'http'
+      const errorStatus = error instanceof MuseQuotaError ? error.status : undefined
       const snap: MuseQuotaSnapshot = {
         fetchedAt: Date.now(),
         stale: true,
         success: false,
         subscription: prev?.subscription ?? null,
-        error: msg.slice(0, 200)
+        error: msg,
+        errorCode,
+        ...(errorStatus ? { errorStatus } : {})
       }
       if (session) session.quota = snap
       this.emit({ type: 'quota', accountId, snapshot: snap })

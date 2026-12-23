@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.6] - 2026-12-23
+
+### Fixed
+- **Muse 额度管理刷新永远失效**: 对齐上游 qybaihe/botark 的 Muse quota 实现 (我们缺了 a77c5fb + d3530b06 两轮修复). 换入上游完整 `src/main/muse-native/quota.ts`: 多路由 HTML/chunk 候选发现 + 真实 POST 校验 + React Flight `$` 引用解析 + RSC/只读 REST 兜底 + 15s/12s/20s 超时; `partitionFetch` 补 Chrome UA/Sec-CH-UA/Sec-Fetch-Site/Dest/Mode/Origin 头 (缺了会被 Meta 边缘 403, 旧代码还误判 signed_out), 并传 accountId 让 action id 缓存按账号+部署; snapshot 增 errorCode/errorStatus.
+
+### Validation
+- 上游 quota 回归 24 用例通过; `TZ=UTC npx vitest run` 118 个文件 850 个用例通过, `npm run typecheck` 通过.
+
 ## [1.13.5] - 2026-12-23
 
 ### Fixed

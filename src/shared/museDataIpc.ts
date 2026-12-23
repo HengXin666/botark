@@ -48,6 +48,8 @@ export type MuseMainEvent =
   | { type: 'connectors'; accountId: string; connectors: MuseConnectorView[] }
   | { type: 'remoteImport'; account: MuseRemoteImportRecord }
 
+export type MuseQuotaErrorCode = 'signed_out' | 'action_not_found' | 'parse' | 'http' | 'challenge' | 'timeout' | 'aborted'
+
 /** Renderer-safe quota snapshot (no cookies/tokens). */
 export interface MuseQuotaSnapshot {
   fetchedAt: number
@@ -55,6 +57,8 @@ export interface MuseQuotaSnapshot {
   success: boolean
   subscription: MuseSubscriptionView | null
   error?: string
+  errorCode?: MuseQuotaErrorCode
+  errorStatus?: number
   inviteUsesRemaining?: number | null
 }
 
