@@ -5,7 +5,7 @@ import type {
   MobileWorkspaceSnapshot
 } from '@shared/mobileSync'
 import { stripAioaFromPayload, syncedGroupsToPrune } from '@shared/workspaceMetadata'
-import { aioaOwnedGroupIds } from '@shared/workspaceAioa'
+import { aioaProtectedGroupIds } from '@shared/workspaceAioa'
 import { orderLike } from '@shared/groupOrder'
 
 /** Imported account that may not have a bot in the mirrored workspace yet. */
@@ -153,6 +153,9 @@ export function applyWorkspaceMetadataPatch(
 
   const groups: MobileSyncedGroup[] = snapshot.groups.map((group) => ({ ...group }))
   const groupIndex = new Map<string, MobileSyncedGroup>(groups.map((group) => [group.id, group]))
+  // The VPS HX-AIOA subtree (roots, synthetic groups and real groups nested
+  // under them) keeps its parent/order no matter what a desktop sends.
+  const protectedIds = aioaProtectedGroupIds(groups)
   for (const raw of incoming.groups) {
     const id = text(raw?.id)
     const name = text(raw?.name)
@@ -164,7 +167,7 @@ export function applyWorkspaceMetadataPatch(
         result.groupsRenamed += 1
       }
       if (typeof raw?.collapsed === 'boolean') existing.collapsed = raw.collapsed
-      applyTreeFields(existing, raw)
+      if (!protectedIds.has(id)) applyTreeFields(existing, raw)
       continue
     }
     const created: MobileSyncedGroup = { id, name, collapsed: raw?.collapsed === true }
@@ -247,8 +250,8 @@ export function applyWorkspaceMetadataPatch(
   }
 
   const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), incoming)
-  const owned = aioaOwnedGroupIds(groups)
-  const nextGroups = groups.filter((group) => !prune.has(group.id) || owned.has(group.id))
+  const protectedAfter = aioaProtectedGroupIds(groups)
+  const nextGroups = groups.filter((group) => !prune.has(group.id) || protectedAfter.has(group.id))
 
   result.botsUnmatched = snapshot.bots.length - result.botsMatched
   return {

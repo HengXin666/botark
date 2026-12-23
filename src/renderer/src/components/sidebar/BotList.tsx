@@ -11,6 +11,7 @@ import { BotListItem } from './BotListItem'
 import { ConfigureSectionsDialog } from './ConfigureSectionsDialog'
 import { t } from '@/lib/i18n'
 import { subtreeIds, treeRows } from '@shared/groupTree'
+import { classifyBot, loadVpsAioaHandles, usageCounts, type UsageCategory } from '@shared/usageCategories'
 
 /** Drag payload for a section header; dropping it on another header nests it there. */
 const SECTION_DRAG = 'application/x-botark-section'
@@ -151,6 +152,7 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
   const collapsed = useBotStore((s) => s.collapsedGroups)
   const sidebarCollapsed = useBotStore((s) => s.sidebarCollapsed)
   const selectedBotId = useBotStore((s) => s.selectedBotId)
+  const messages = useBotStore((s) => s.messages)
   const selectBot = useBotStore((s) => s.selectBot)
   const toggleGroup = useBotStore((s) => s.toggleGroup)
   const addGroup = useBotStore((s) => s.addGroup)
@@ -160,7 +162,6 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
   const [sectionDragId, setSectionDragId] = useState<string | null>(null)
   const [nestOver, setNestOver] = useState<string | null>(null)
   const [dropAt, setDropAt] = useState<string | null>(null)
-  const pinnedBots = bots.filter((b) => b.pinned)
   const [configureOpen, setConfigureOpen] = useState(false)
 
   // Selecting a row is also a read of that bot's pending Hark work: clear the
@@ -179,6 +180,44 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
     [selectBot]
   )
 
+  // Usage split (HX-AIOA #906): a pure view over the real groups, never persisted.
+  const [usageFilter, setUsageFilter] = useState<UsageCategory | 'all'>('all')
+  const vpsHandles = useMemo(() => loadVpsAioaHandles(), [bots.length])
+  const usage = useMemo(() => usageCounts(bots, accounts, messages, vpsHandles), [bots, accounts, messages, vpsHandles])
+  const visibleBots = useMemo(
+    () =>
+      usageFilter === 'all'
+        ? bots
+        : bots.filter((bot) => classifyBot(bot, accounts, messages, vpsHandles) === usageFilter),
+    [bots, accounts, messages, vpsHandles, usageFilter]
+  )
+  const filteredPinned = useMemo(() => visibleBots.filter((b) => b.pinned), [visibleBots])
+  const filterBarItems: { key: UsageCategory | 'all'; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: usage.total },
+    { key: 'local', label: 'In use locally', count: usage.local },
+    { key: 'vps', label: 'VPS only', count: usage.vps },
+    { key: 'pure', label: 'Unused (clean)', count: usage.pure }
+  ]
+  const filterBar = (
+    <div role="group" aria-label={t('Usage split')} className="sticky top-0 z-10 flex items-center gap-1 bg-sidebar/95 px-1 py-1 backdrop-blur">
+      {filterBarItems.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          aria-pressed={usageFilter === item.key}
+          onClick={() => setUsageFilter(item.key)}
+          className={cn(
+            'flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors',
+            usageFilter === item.key ? 'bg-accent-100 text-ink shadow-sm' : 'text-ink-muted hover:bg-hover hover:text-ink-secondary'
+          )}
+        >
+          <span className="truncate">{t(item.label)}</span>
+          <span className="tabular-nums opacity-70">{item.count}</span>
+        </button>
+      ))}
+    </div>
+  )
+
   // Always-on Grok-like section chrome — include empty sections so New section is visible.
   // Nested sections render depth-first; a collapsed section hides its whole subtree.
   const sections = useMemo(
@@ -188,13 +227,13 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
         .map((row) => ({
           group: row.group,
           depth: row.depth,
-          bots: bots.filter((b) => b.groupId === row.group.id && !b.pinned),
+          bots: visibleBots.filter((b) => b.groupId === row.group.id && !b.pinned),
           subtreeBots: (() => {
             const ids = subtreeIds(groups, row.group.id)
-            return bots.filter((b) => ids.has(b.groupId) && !b.pinned).length
+            return visibleBots.filter((b) => ids.has(b.groupId) && !b.pinned).length
           })()
         })),
-    [groups, bots, collapsed]
+    [groups, visibleBots, collapsed]
   )
   const blockedNest = useMemo(
     () => (sectionDragId ? subtreeIds(groups, sectionDragId) : new Set<string>()),
@@ -210,7 +249,7 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
     return (
       <div className="flex h-full min-h-0 w-full flex-col items-center overflow-y-auto" onKeyDown={moveBetweenRows}>
         <div className="flex flex-col items-center gap-1.5 py-1">
-          {pinnedBots.map((bot) => (
+          {filteredPinned.map((bot) => (
             <BotListItem
               key={bot.id}
               bot={bot}
@@ -221,7 +260,7 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
               onSelect={handleSelectBot}
             />
           ))}
-          {pinnedBots.length > 0 && sections.some((s) => s.bots.length > 0) && (
+          {filteredPinned.length > 0 && sections.some((s) => s.bots.length > 0) && (
             <div className="my-1 h-px w-6 rounded-full bg-ink/10" aria-hidden />
           )}
           {sections
@@ -253,24 +292,25 @@ export function BotList({ mobile = false }: { mobile?: boolean } = {}) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto" onKeyDown={moveBetweenRows}>
         <div className="flex flex-col gap-2.5 px-0 pt-0.5">
+          {filterBar}
           {/* Grok Bot Pinned Tiles Grid (`sand-pinned-grid`) */}
-          {pinnedBots.length > 0 && (
+          {filteredPinned.length > 0 && (
             <section aria-label={t('Pinned')} className="px-0.5 pb-1">
               <div
                 className={cn(
                   'grid gap-1.5',
                   mobile
-                    ? pinnedBots.length === 1
+                    ? filteredPinned.length === 1
                       ? 'grid-cols-1'
                       : 'grid-cols-2'
-                    : pinnedBots.length === 1
+                    : filteredPinned.length === 1
                       ? 'grid-cols-2'
-                      : pinnedBots.length === 2
+                      : filteredPinned.length === 2
                         ? 'grid-cols-2'
                         : 'grid-cols-3'
                 )}
               >
-                {pinnedBots.map((bot) => (
+                {filteredPinned.map((bot) => (
                   <BotListItem
                     key={bot.id}
                     bot={bot}

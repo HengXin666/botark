@@ -7,7 +7,8 @@ import { useBotStore } from '@/store/botStore'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
 import type { QuotaSample } from '@shared/quotaUsage'
 import { quotasToMirror, type WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
-import { isAioaOwnedGroupId } from '@shared/workspaceAioa'
+import { aioaProtectedGroupIds, isAioaOwnedGroupId } from '@shared/workspaceAioa'
+import { loadVpsAioaHandles, saveVpsAioaHandles } from '@shared/usageCategories'
 import { handleOfBot } from '@shared/fleetDiff'
 import {
   autoChoices,
@@ -276,6 +277,20 @@ export async function planVpsSync(): Promise<SyncPlan> {
     groups: remote.groups,
     bots: remote.bots.map((bot) => ({ ...bot, handle: bot.handle.trim().toLowerCase() }))
   }
+  // Remember which VPS handles live inside the HX-AIOA subtree so the usage
+  // filter can show them as "VPS only" without touching the real tree.
+  try {
+    const protectedIds = aioaProtectedGroupIds(remoteView.groups)
+    if (protectedIds.size > 0) {
+      saveVpsAioaHandles(
+        remoteView.bots
+          .filter((bot) => protectedIds.has(bot.groupId))
+          .map((bot) => bot.handle)
+      )
+    }
+  } catch {
+    /* storage unavailable */
+  }
   const plan = planSync(localView(), remoteView, loadSyncBase(settings.url.trim()))
   if (typeof remote.groupsRev === 'number') plan.remoteRev = remote.groupsRev
   return plan
@@ -289,12 +304,12 @@ function applyLocalView(view: SyncView): void {
     return { ...existing, id: group.id, name: group.name, ...(group.parentId ? { parentId: group.parentId } : {}) }
   })
   if (groups.length === 0) return
-  const kept = new Set(groups.map((group) => group.id))
   const byHandle = new Map(view.bots.map((bot) => [bot.handle, bot]))
   const bots = state.bots.map((bot) => {
     const pick = byHandle.get(handleOfBot(bot, state.accounts))
-    const next = pick ? { ...bot, name: pick.name, groupId: pick.groupId } : bot
-    return kept.has(next.groupId) ? next : { ...next, groupId: groups[0]!.id }
+    // A bot whose group is not part of the synced view (for example one that
+    // sits in a VPS AIOA group) keeps its group: never drop it into groups[0].
+    return pick ? { ...bot, name: pick.name, groupId: pick.groupId } : bot
   })
   withoutRecording(() => useBotStore.setState({ groups, bots }))
 }
@@ -310,14 +325,26 @@ export async function applyVpsSync(plan: SyncPlan, items: SyncItem[]): Promise<H
   const resolved = resolveSync(plan, items)
   if (items.some((item) => item.choice === 'remote')) applyLocalView(resolved.local)
   const shared = new Set(resolved.push.bots.map((bot) => bot.handle))
+  // Bots the VPS keeps inside its HX-AIOA subtree are VPS-only: never send
+  // them (or their group) back from the desktop.
+  const vpsHandles = loadVpsAioaHandles()
+  const aioaIds = new Set(plan.aioaParentIds)
   const bots = [
     ...resolved.push.bots.map((bot) => ({ email: bot.handle, name: bot.name, groupId: bot.groupId })),
-    ...localRows().filter((row) => !shared.has(row.email))
+    ...localRows().filter(
+      (row) => !shared.has(row.email) && !vpsHandles.has(row.email) && !aioaIds.has(row.groupId)
+    )
   ]
   const result = await bridge.mirrorMetadata({
     url: settings.url,
     token: settings.token,
-    groups: resolved.push.groups.map((group) => ({ id: group.id, name: group.name, parentId: group.parentId ?? null })),
+    // A group whose parent is owned by the VPS AIOA tree is sent without a
+    // parentId instead of null, so a payload never flattens it.
+    groups: resolved.push.groups.map((group) =>
+      aioaIds.has(group.id)
+        ? { id: group.id, name: group.name }
+        : { id: group.id, name: group.name, parentId: group.parentId ?? null }
+    ),
     bots,
     quotas: localQuotas(),
     deleteGroupIds: resolved.deleteGroupIds,

@@ -29,9 +29,9 @@ describe('syncedGroupsToPrune', () => {
     { id: 'kept', name: 'Pro1' }
   ]
 
-  it('drops empty staging and retired groups but never a hand-made or occupied one', () => {
+  it('drops empty staging groups but never a hand-made, occupied or retired one', () => {
     const prune = syncedGroupsToPrune(groups, new Set(['log']), { groups: [{ id: 'kept' }], retiredGroupIds: ['old'] })
-    expect([...prune].sort()).toEqual(['muse', 'old', 'stage'])
+    expect([...prune].sort()).toEqual(['muse', 'stage'])
   })
 
   it('keeps a staging group the desktop itself sends', () => {

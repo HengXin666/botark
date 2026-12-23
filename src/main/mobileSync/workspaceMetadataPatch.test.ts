@@ -167,9 +167,9 @@ describe('ghost groups after a mirror patch', () => {
     return snapshot
   }
 
-  it('drops the emptied staging group and groups the mirror stopped sending, keeps hand-made ones', () => {
+  it('drops the emptied staging group but keeps hand-made and retired ones', () => {
     const { snapshot } = applyWorkspaceMetadataPatch(vpsSnapshot(), { ...payload, retiredGroupIds: ['grp_old'] })
-    expect(snapshot.groups.map((group) => group.id)).toEqual(['g-work', 'grp_hand', 'grp_pro2', 'grp_pro1'])
+    expect(snapshot.groups.map((group) => group.id)).toEqual(['g-work', 'grp_hand', 'grp_old', 'grp_pro2', 'grp_pro1'])
   })
 
   it('keeps a staging group that still holds an unplaced bot', () => {

@@ -1,5 +1,5 @@
 import type { QuotaSample } from './quotaUsage'
-import { aioaOwnedGroupIds, isAioaOwnedGroupId } from './workspaceAioa'
+import { aioaOwnedGroupIds, aioaProtectedGroupIds, isAioaOwnedGroupId } from './workspaceAioa'
 
 /**
  * Metadata-only workspace patch used to align a remote BotArk with the local
@@ -71,18 +71,21 @@ export function syncedGroupsToPrune(
   occupied: ReadonlySet<string>,
   payload: { groups?: ReadonlyArray<{ id?: unknown }>; retiredGroupIds?: unknown; deleteGroupIds?: unknown }
 ): Set<string> {
-  // The VPS HX-AIOA usage tree (roots + synthetic platform/state groups) is
-  // never pruned by the desktop's sync layer.
-  const aioa = aioaOwnedGroupIds(groups)
+  // The VPS HX-AIOA tree (roots, synthetic groups and every real group nested
+  // under them) is never pruned by the desktop's sync layer.
+  const aioa = aioaProtectedGroupIds(groups)
   const sent = new Set<string>()
   for (const group of payload.groups ?? []) if (typeof group?.id === 'string') sent.add(group.id.trim())
   const out = new Set<string>()
   if (sent.size === 0) return out
-  const retired = new Set(Array.isArray(payload.retiredGroupIds) ? payload.retiredGroupIds : [])
-  if (Array.isArray(payload.deleteGroupIds)) for (const id of payload.deleteGroupIds) retired.add(id)
+  // Only explicit deletes and empty staging groups are pruned. `retiredGroupIds`
+  // is a bookkeeping list from earlier pushes: an old group that is simply
+  // absent from one payload may still be a real user group (mmee) and must
+  // not disappear just because it went empty for a moment.
+  const deletes = new Set(Array.isArray(payload.deleteGroupIds) ? payload.deleteGroupIds : [])
   for (const group of groups) {
     if (sent.has(group.id) || occupied.has(group.id) || aioa.has(group.id)) continue
-    if (retired.has(group.id) || STAGING_NAMES.has(group.name.trim().toLowerCase())) out.add(group.id)
+    if (deletes.has(group.id) || STAGING_NAMES.has(group.name.trim().toLowerCase())) out.add(group.id)
   }
   return out
 }
@@ -100,23 +103,26 @@ function groupIdsOf(doc: unknown, key: 'groups' | 'retiredGroupIds'): string[] {
 export function retiredGroupIds(previous: unknown, next: unknown): string[] {
   const ids = new Set([...groupIdsOf(previous, 'retiredGroupIds'), ...groupIdsOf(previous, 'groups')])
   for (const id of groupIdsOf(next, 'groups')) ids.delete(id)
+  // Never retire the VPS AIOA tree nor any real group nested under its roots.
   const keep = aioaIdsOfDoc(previous)
   return [...ids].filter((id) => !keep.has(id))
 }
 
-function aioaIdsOfDoc(doc: unknown): Set<string> {
+function groupsOfDoc(doc: unknown): Array<{ id: string; name: string; parentId?: string }> {
   const root = doc && typeof doc === 'object' ? (doc as Record<string, unknown>) : {}
   const rows = Array.isArray(root['groups']) ? (root['groups'] as Array<Record<string, unknown>>) : []
-  return aioaOwnedGroupIds(
-    rows.flatMap((row) => {
-      if (!row || typeof row !== 'object') return []
-      const id = typeof row['id'] === 'string' ? row['id'].trim() : ''
-      if (!id) return []
-      const name = typeof row['name'] === 'string' ? row['name'] : ''
-      const parentId = typeof row['parentId'] === 'string' && row['parentId'].trim() ? row['parentId'].trim() : undefined
-      return [{ id, name, ...(parentId ? { parentId } : {}) }]
-    })
-  )
+  return rows.flatMap((row) => {
+    if (!row || typeof row !== 'object') return []
+    const id = typeof row['id'] === 'string' ? row['id'].trim() : ''
+    if (!id) return []
+    const name = typeof row['name'] === 'string' ? row['name'] : ''
+    const parentId = typeof row['parentId'] === 'string' && row['parentId'].trim() ? row['parentId'].trim() : undefined
+    return [{ id, name, ...(parentId ? { parentId } : {}) }]
+  })
+}
+
+function aioaIdsOfDoc(doc: unknown): Set<string> {
+  return aioaProtectedGroupIds(groupsOfDoc(doc))
 }
 
 /**
@@ -128,7 +134,20 @@ export function stripAioaFromPayload<T extends Record<string, unknown>>(payload:
   const rawGroups = Array.isArray(payload['groups'])
     ? (payload['groups'] as Array<Record<string, unknown>>)
     : []
-  const owned = aioaIdsOfDoc({ groups: rawGroups })
+  // Only the synthetic AIOA tree is stripped here: real user groups (even ones
+  // that still point at an AIOA root in an older payload) stay, with the
+  // parent removed so the VPS keeps owning their nesting.
+  const owned = aioaOwnedGroupIds(
+    rawGroups.flatMap((group) => {
+      if (!group || typeof group !== 'object') return []
+      const id = typeof group['id'] === 'string' ? group['id'].trim() : ''
+      if (!id) return []
+      const name = typeof group['name'] === 'string' ? group['name'] : ''
+      const parentId =
+        typeof group['parentId'] === 'string' && group['parentId'].trim() ? group['parentId'].trim() : undefined
+      return [{ id, name, ...(parentId ? { parentId } : {}) }]
+    })
+  )
   if (owned.size === 0) return payload
   const groups = rawGroups.flatMap((group) => {
     if (!group || typeof group !== 'object') return []

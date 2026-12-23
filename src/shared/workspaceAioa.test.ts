@@ -103,6 +103,6 @@ describe('AIOA-owned groups', () => {
       new Set(),
       { groups: [{ id: 'g-work' }], retiredGroupIds: ['g_root_aioa', 'grp_old'] }
     )
-    expect([...prune].sort()).toEqual(['grp_old', 'muse'])
+    expect([...prune].sort()).toEqual(['muse'])
   })
 })

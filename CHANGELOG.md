@@ -4,6 +4,16 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.9] - 2026-12-24
+
+### Fixed
+- **停止把真实分组与 `mmee` 清掉**: 同步剪枝不再因 `retiredGroupIds`/`deleteGroupIds` 删除非暂存的真实分组，远端缺失的真实分组改为从本地推送重建，不再在本地删除；远端删除的分组也不会再从桌面消失。
+- **保护 VPS HX-AIOA 整棵子树**: 同步视图只保留 AIOA 根下真实分组的名字与 bot，父级和同级顺序交还 VPS；metadata patch 忽略这些分组的 `parentId`/顺序，剪枝跳过整棵子树；`applyLocalView` 不再把失组 bot 塞回 `groups[0]`。
+- **桌面侧栏三分类视图**: 新增 `全部` / `本地使用中` / `VPS 独占` / `未使用（纯净）` 过滤条，基于消息、会话、Hark 项目和 VPS AIOA handle 派生，不持久化、不改真实分组树。
+
+### Validation
+- `TZ=UTC npx vitest run` 120 文件 859 用例通过；`npm run typecheck`、`npm run build` 通过。
+
 ## [1.13.8] - 2026-12-24
 
 ### Fixed

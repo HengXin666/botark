@@ -102,3 +102,26 @@ export function aioaOwnedGroupIds(
 export function isAioaOwnedGroup(group: AioaLikeGroup, all: ReadonlyArray<AioaLikeGroup>): boolean {
   return aioaOwnedGroupIds(all).has(group.id)
 }
+
+/**
+ * The whole VPS HX-AIOA tree that must survive desktop sync untouched: every
+ * synthetic group plus every real group nested under an AIOA root (待命,
+ * HX-Pxy, Pro2, 定时任务, mmee, ...). Never delete or flatten these from a
+ * sync or metadata patch: the desktop does not hold the roots and would
+ * otherwise send them as top-level groups.
+ */
+export function aioaProtectedGroupIds(groups: ReadonlyArray<AioaLikeGroup>): Set<string> {
+  const owned = aioaOwnedGroupIds(groups)
+  const out = new Set<string>(owned)
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const group of groups) {
+      if (group.parentId && out.has(group.parentId) && !out.has(group.id)) {
+        out.add(group.id)
+        grew = true
+      }
+    }
+  }
+  return out
+}

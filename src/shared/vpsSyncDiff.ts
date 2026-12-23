@@ -1,6 +1,6 @@
 import { SYNC_STAGING_GROUPS } from './workspaceMetadata'
 import { normalizeParents } from './groupTree'
-import { aioaOwnedGroupIds, isAioaOwnedGroupId } from './workspaceAioa'
+import { aioaOwnedGroupIds, aioaProtectedGroupIds, isAioaOwnedGroupId } from './workspaceAioa'
 
 /**
  * Three-way diff between the desktop workspace, the VPS workspace and the
@@ -13,6 +13,8 @@ export interface SyncGroup {
   name: string
   /** Parent group id; absent for top level. */
   parentId?: string
+  /** Real group under the VPS HX-AIOA tree: its parent and sibling order are owned by the VPS. */
+  aioaParent?: boolean
 }
 
 export interface SyncBot {
@@ -65,6 +67,8 @@ export interface SyncPlan {
   remoteIdOf: Map<string, string>
   /** VPS group tree revision the remote view was read at, when it reports one. */
   remoteRev?: number
+  /** Real groups nested under the VPS HX-AIOA roots: never sent with a parent or order. */
+  aioaParentIds: string[]
 }
 
 const STAGING = new Set<string>(Object.values(SYNC_STAGING_GROUPS).map((name) => name.toLowerCase()))
@@ -92,14 +96,14 @@ export function withoutAioaView(view: SyncView): SyncView {
   )
   if (owned.size === 0) return view
   return {
-    // A real group that hung under a synthetic group comes out at top level, not
-    // still pointing at a parent the desktop does not have.
+    // A real group that hung under a synthetic group comes out at top level and
+    // is flagged so the diff leaves its parent and order to the VPS.
     groups: view.groups
       .filter((group) => !owned.has(group.id))
       .map((group) => {
         if (!group.parentId || !owned.has(group.parentId)) return group
         const { parentId: _drop, ...rest } = group
-        return rest
+        return { ...rest, aioaParent: true }
       }),
     bots: view.bots.filter((bot) => !owned.has(bot.groupId))
   }
@@ -109,7 +113,9 @@ export function stripAioaFromSyncBase(base: SyncBase | null): SyncBase | null {
   if (!base) return base
   // The usage roots and every synthetic group v1.13.7 added live in the base
   // under their own ids; rebuild the tree they describe so the same rule the
-  // views use also catches the platform/state groups, not just `g_<hex>`.
+  // views use also catches the platform/state groups, not just `g_<hex>`. Real
+  // groups nested under the AIOA roots stay in the base, only without the
+  // parent/order link the desktop cannot own.
   const groups = Object.entries(base).flatMap(([key, name]) => {
     if (!key.startsWith('group:') || typeof name !== 'string') return []
     const id = key.slice('group:'.length)
@@ -122,16 +128,26 @@ export function stripAioaFromSyncBase(base: SyncBase | null): SyncBase | null {
       }
     ]
   })
-  const owned = aioaOwnedGroupIds(groups, { requireRoot: false })
+  const owned = aioaOwnedGroupIds(groups)
+  const protectedIds = aioaProtectedGroupIds(groups)
   if (owned.size === 0) return base
   const out: SyncBase = {}
   for (const [key, value] of Object.entries(base)) {
     if (key.startsWith('group:') && owned.has(key.slice('group:'.length))) continue
     if (key.startsWith(PARENT) && owned.has(key.slice(PARENT.length))) continue
     if (key.startsWith(CHILD_ORDER) && owned.has(key.slice(CHILD_ORDER.length))) continue
-    if (key.startsWith(PARENT) && typeof value === 'string' && owned.has(value)) continue
-    if (key.startsWith('bot-group:') && value !== null && owned.has(value)) continue
+    if (key.startsWith(PARENT) && typeof value === 'string' && (owned.has(value) || protectedIds.has(key.slice(PARENT.length)))) continue
+    // Keep a bot whose group is a real group nested under an AIOA root; drop
+    // bots that sit directly in a synthetic group.
+    if (key.startsWith('bot-group:') && value !== null && owned.has(value) && !(protectedIds.has(value) && !owned.has(value))) continue
     out[key] = value
+  }
+  // Bot assignments to a real group whose only parent link was stripped stay.
+  for (const key of Object.keys(base)) {
+    if (!key.startsWith('bot-group:')) continue
+    const value: string | null | undefined = base[key]
+    const groupKey = typeof value === 'string' ? 'group:' + value : ''
+    if (groupKey && out[groupKey] !== undefined) out[key] = value
   }
   // Sibling lists no longer mention the removed ids.
   for (const [key, value] of Object.entries(out)) {
@@ -181,6 +197,9 @@ function flatten(view: SyncView, handles: ReadonlySet<string>, ordered: Readonly
   const lists = new Map<string, string[]>([[ORDER_KEY, []]])
   for (const group of groups) {
     flat.set('group:' + group.id, group.name)
+    // A real group under the VPS AIOA tree keeps only its name in the diff:
+    // its parent and sibling order belong to the VPS workspace.
+    if (group.aioaParent) continue
     flat.set(PARENT + group.id, group.parentId ?? '')
     if (!ordered.has(group.id)) continue
     const key = orderKeyOf(group.parentId)
@@ -261,8 +280,37 @@ function parentRidesGroup(key: string, l: Flat, r: Flat): boolean {
  * account cannot be pulled and a desktop-only one is imported, not merged.
  */
 export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | null): SyncPlan {
-  local = withoutAioaView(local)
+  // The VPS AIOA tree: synthetic groups plus every real group nested under an
+  // AIOA root. The synthetic part is dropped from both views; the real groups
+  // stay syncable by name and bots, but their parent and sibling order are
+  // owned by the VPS and never enter the diff.
+  const protectedIds = aioaProtectedGroupIds(remoteRaw.groups)
+  // Real groups under an AIOA root stay syncable by name and bots, but their
+  // parent and sibling order belong to the VPS. Flag the desktop's copies of
+  // those groups the same way so neither side sends a parent for them.
+  const protectedNames = new Set(
+    remoteRaw.groups
+      .filter((group) => protectedIds.has(group.id) && !aioaOwnedGroupIds([group]).has(group.id))
+      .map((group) => group.name.trim().toLowerCase())
+  )
+  const flagProtected = (view: SyncView): SyncView => ({
+    ...view,
+    groups: view.groups.map((group) =>
+      group.parentId && protectedIds.has(group.parentId)
+        ? { ...group, parentId: undefined, aioaParent: true }
+        : group
+    )
+  })
+  local = withoutAioaView(flagProtected(local))
   remoteRaw = withoutAioaView(remoteRaw)
+  // Local copies of a protected real group may lack the AIOA parent link
+  // (the desktop lost it); freeze their parent/order too, matched by name.
+  local = {
+    ...local,
+    groups: local.groups.map((group) =>
+      protectedNames.has(group.name.trim().toLowerCase()) ? { ...group, parentId: undefined, aioaParent: true } : group
+    )
+  }
   base = stripAioaFromSyncBase(base)
   const known = Object.entries(base ?? {}).flatMap(([key, name]) =>
     key.startsWith('group:') && typeof name === 'string' && name !== UNKNOWN ? [{ id: key.slice(6), name }] : []
@@ -285,6 +333,12 @@ export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | 
     const lv = l.get(key) ?? null
     const rv = r.get(key) ?? null
     if (lv === rv || isPlumbing(key, lv, rv) || parentRidesGroup(key, l, r)) continue
+    // Parent and sibling order of a real group under the AIOA tree stay with
+    // the VPS: never plan those keys as changes.
+    if (
+      (key.startsWith(PARENT) && protectedNames.has((local.groups.find((g) => g.id === key.slice(PARENT.length))?.name ?? '').trim().toLowerCase())) ||
+      (key.startsWith(CHILD_ORDER) && protectedNames.has((local.groups.find((g) => g.id === key.slice(CHILD_ORDER.length))?.name ?? '').trim().toLowerCase()))
+    ) continue
     // A base from before nesting knew its groups only at top level.
     const legacyParent = key.startsWith(PARENT) && b && !(key in b) && 'group:' + key.slice(PARENT.length) in b
     const known = b ? (key in b ? b[key]! : legacyParent ? '' : null) : undefined
@@ -292,6 +346,12 @@ export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | 
       isOrderKey(key) && typeof known === 'string' && known !== UNKNOWN
         ? orderSide(lv, rv, known)
         : sideOf(lv, rv, known === UNKNOWN ? undefined : known)
+    // A real group the VPS lost is never silently dropped on the desktop:
+    // push the local row back instead of reporting a local-only deletion.
+    if (key.startsWith('group:') && lv !== null && rv === null) {
+      items.push({ key, ...kindOf(key), local: lv, remote: rv, side: 'local', choice: 'local' })
+      continue
+    }
     items.push({ key, ...kindOf(key), local: lv, remote: rv, side, choice: side === 'both' ? 'skip' : side })
   }
   return {
@@ -301,7 +361,8 @@ export function planSync(local: SyncView, remoteRaw: SyncView, base: SyncBase | 
     base: b,
     localOrder: local.groups.map((group) => group.id),
     remoteOrder: remote.groups.map((group) => group.id),
-    remoteIdOf
+    remoteIdOf,
+    aioaParentIds: [...protectedIds]
   }
 }
 
@@ -415,7 +476,7 @@ export function resolveSync(plan: SyncPlan, items: SyncItem[]): SyncResolution {
   const deleteGroupIds = items
     .filter((item) => item.kind === 'group' && item.remote !== null && push.get(item.key) === null)
     .map((item) => plan.remoteIdOf.get(item.subject) ?? item.subject)
-    .filter((id) => !isAioaOwnedGroupId(id))
+    .filter((id) => !isAioaOwnedGroupId(id) && !plan.aioaParentIds.includes(id))
   return {
     local: unflatten(local, hints, handles),
     push: unflatten(push, [plan.remoteOrder, plan.localOrder], handles),
