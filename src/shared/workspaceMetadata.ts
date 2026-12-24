@@ -14,6 +14,9 @@ export interface WorkspaceMetadataGroup {
   parentId?: string | null
   /** Sibling sort key (HX-AIOA#906); lower first. */
   order?: number
+  /** Part of the desktop-owned 本地使用中 marker subtree on the VPS (not synthetic AIOA-owned). */
+  localUsage?: boolean
+  localLocked?: boolean
 }
 
 export interface WorkspaceMetadataBot {
@@ -22,6 +25,8 @@ export interface WorkspaceMetadataBot {
   name: string
   groupId: string
   pinned?: boolean
+  /** Locked for local-only use: VPS REST and HX-AIOA must refuse remote sends/dispatch. */
+  localLocked?: boolean
 }
 
 /** A quota reading without the desktop's account id; the receiver keys it by handle. */
@@ -41,6 +46,8 @@ export interface WorkspaceMetadataPayload {
   retiredGroupIds?: string[]
   /** Groups the sender chose to delete on the receiver after a sync diff; removed once empty. */
   deleteGroupIds?: string[]
+  /** Lowercase account handles locked for local-only use. */
+  localLocks?: string[]
 }
 
 export const WORKSPACE_METADATA_CHANNEL = 'botark:workspace:metadata'
@@ -134,27 +141,68 @@ export function stripAioaFromPayload<T extends Record<string, unknown>>(payload:
   const rawGroups = Array.isArray(payload['groups'])
     ? (payload['groups'] as Array<Record<string, unknown>>)
     : []
-  // Only the synthetic AIOA tree is stripped here: real user groups (even ones
-  // that still point at an AIOA root in an older payload) stay, with the
-  // parent removed so the VPS keeps owning their nesting.
-  const owned = aioaOwnedGroupIds(
+  // The desktop's 本地使用中 marker subtree is explicit (localUsage: true on its
+  // rows). Keep it intact (including its parentId chain to g_root_local, which
+  // is NOT sent in the payload — VPS already holds g_root_local on its side).
+  const explicitLocalUsage = new Set<string>()
+  for (const group of rawGroups) {
+    if (group && typeof group === 'object' && group['localUsage'] === true && typeof group['id'] === 'string' && group['id'].trim()) {
+      explicitLocalUsage.add(group['id'].trim())
+    }
+  }
+  const markerIds = new Set<string>()
+  if (explicitLocalUsage.size > 0) {
+    const byId = new Map<string, Record<string, unknown>>()
+    for (const g of rawGroups) {
+      if (g && typeof g === 'object' && typeof g['id'] === 'string') byId.set(g['id'] as string, g)
+    }
+    for (const id of explicitLocalUsage) {
+      let at: string | undefined = id
+      const seen = new Set<string>()
+      while (at && !seen.has(at)) {
+        seen.add(at)
+        if (at !== 'g_root_local' && at !== 'g_root_aioa' && at !== 'g_root_idle') markerIds.add(at)
+        const parentVal: unknown = byId.get(at)?.['parentId']
+        at = typeof parentVal === 'string' && parentVal.trim() ? parentVal.trim() : undefined
+      }
+    }
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const g of rawGroups) {
+        if (!g || typeof g !== 'object') continue
+        const id = typeof g['id'] === 'string' ? g['id'] : ''
+        const parent = typeof g['parentId'] === 'string' ? g['parentId'] : ''
+        if (id && parent && markerIds.has(parent) && id !== 'g_root_local' && id !== 'g_root_aioa' && id !== 'g_root_idle') {
+          if (!markerIds.has(id)) grew = true
+          markerIds.add(id)
+        }
+      }
+    }
+  }
+
+  // For ownership detection, exclude our marker rows (and substitute a virtual
+  // root parent only for top-level marker platform rows whose parent is g_root_local).
+  const ownedAll = aioaOwnedGroupIds(
     rawGroups.flatMap((group) => {
       if (!group || typeof group !== 'object') return []
       const id = typeof group['id'] === 'string' ? group['id'].trim() : ''
-      if (!id) return []
+      if (!id || markerIds.has(id)) return []
       const name = typeof group['name'] === 'string' ? group['name'] : ''
       const parentId =
         typeof group['parentId'] === 'string' && group['parentId'].trim() ? group['parentId'].trim() : undefined
       return [{ id, name, ...(parentId ? { parentId } : {}) }]
     })
   )
-  if (owned.size === 0) return payload
+  if (ownedAll.size === 0) return payload
+  const keepRootLocal = explicitLocalUsage.size > 0
   const groups = rawGroups.flatMap((group) => {
     if (!group || typeof group !== 'object') return []
     const id = typeof group['id'] === 'string' ? group['id'].trim() : ''
-    if (!id || owned.has(id)) return []
+    if (!id || (ownedAll.has(id) && !(keepRootLocal && id === 'g_root_local'))) return []
     const next = { ...group }
-    if (typeof next['parentId'] === 'string' && owned.has(next['parentId'].trim())) {
+    if (markerIds.has(id)) return [next]
+    if (typeof next['parentId'] === 'string' && ownedAll.has(next['parentId'].trim())) {
       delete next['parentId']
     }
     return [next]
@@ -163,11 +211,11 @@ export function stripAioaFromPayload<T extends Record<string, unknown>>(payload:
     ? (payload['bots'] as Array<Record<string, unknown>>).filter((bot) => {
         if (!bot || typeof bot !== 'object') return false
         const groupId = typeof bot['groupId'] === 'string' ? bot['groupId'].trim() : ''
-        return !groupId || !owned.has(groupId)
+        return !groupId || !ownedAll.has(groupId)
       })
     : []
   const filterIds = (value: unknown): unknown =>
-    Array.isArray(value) ? value.filter((id) => !(typeof id === 'string' && (owned.has(id) || isAioaOwnedGroupId(id)))) : value
+    Array.isArray(value) ? value.filter((id) => !(typeof id === 'string' && (ownedAll.has(id) || (isAioaOwnedGroupId(id) && !markerIds.has(id))))) : value
   return {
     ...payload,
     groups,

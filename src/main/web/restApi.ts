@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiKeyIdentity } from '@shared/apiKeys'
 import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
+import { LOCAL_ONLY_ERROR_CODE, LOCAL_ONLY_MESSAGE, isAccountLockedForRemote, isRemoteLockEnforced } from '../remoteLockGuard'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { parseHarkConversations, parseHarkStatuses } from '@shared/harkProjects'
 import { WebhookError } from './webhookStore'
@@ -835,6 +836,15 @@ export class RestApi {
     return snapshot
   }
 
+  private assertNotLocallyLocked(accountId: string): void {
+    if (!accountId || !isRemoteLockEnforced()) return
+    let snap: MobileWorkspaceSnapshot | null = null
+    try { snap = this.getSnapshot() } catch { snap = null }
+    if (isAccountLockedForRemote(snap, accountId)) {
+      throw new ApiError(403, LOCAL_ONLY_ERROR_CODE, LOCAL_ONLY_MESSAGE)
+    }
+  }
+
   private findAccount(snapshot: MobileWorkspaceSnapshot, accountId: string): Record<string, unknown> {
     const account = snapshot.accounts[accountId] as unknown as Record<string, unknown> | undefined
     if (!account) throw new ApiError(404, 'account_not_found', '账号不存在')
@@ -879,6 +889,7 @@ export class RestApi {
     notify = true,
     media: RestMessageMedia[] = []
   ): Promise<Record<string, unknown>> {
+    this.assertNotLocallyLocked(accountId)
     const snapshot = this.snapshot()
     const account = this.findAccount(snapshot, accountId)
     if (accountPlatform(account) !== 'hark') {
@@ -1519,6 +1530,7 @@ export class RestApi {
         if (accountPlatform(account) !== 'hark') {
           throw new ApiError(501, 'platform_not_supported', '项目接口先支持 Hark')
         }
+        this.assertNotLocallyLocked(parts[3]!)
         const body = await readJsonBody(req)
         const title = stringValue(body['title'])
         const data = (await this.harkRpc({ accountId: parts[3], op: 'createProject', ...(title ? { title } : {}) })) as Record<string, unknown>

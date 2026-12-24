@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.10] - 2026-12-25
+
+### Added
+- **本地使用中 标记写回 VPS 与账号/分组远程调度锁定**：桌面把本机正在用的非 AIOA 独占 Bot 标到 VPS 的 `本地使用中/<平台>/使用中`（localUsage 组），支持右键 Bot「禁止远程调度（仅本地）」或分组菜单「锁定整组禁止远程调度」，写入 `本地使用中/<平台>/本地锁定` + `localLocks`；VPS REST 与 Hark RPC（sendMessage/createProject）对锁定账号返回 403 `account_locked_local_only`，本机桌面不受限。
+
+### Fixed
+- **侧栏「本地使用中」过滤计数恒为 0**：v1.13.9 误把整棵 VPS 子树（含全部真实组）的 619 个 handle 全部记为 `VPS only`；现在只把 `AIOA使用中` 根下的非 localUsage handle 记为 VPS 独占，并自动清理被污染的旧 key。
+
 ## [1.13.9] - 2026-12-24
 
 ### Fixed

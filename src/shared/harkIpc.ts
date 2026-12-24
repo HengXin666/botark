@@ -148,6 +148,13 @@ export interface HarkMirrorRequest {
   metadata?: boolean
   /** VPS groupsRev the plan read; a stale one is refused with a stale_rev error. */
   baseRev?: number
+  /** Lowercase account handles locked for local-only use. */
+  localLocks?: string[]
+  replaceLocalUsage?: boolean
+  /** Extra desktop-owned 本地使用中 marker groups to upsert on VPS. */
+  localUsageGroups?: Array<{ id: string; name: string; parentId?: string | null; localUsage?: boolean; localLocked?: boolean; order?: number }>
+  /** Extra bots to place into 本地使用中 groups on VPS (keyed by email handle). */
+  localUsageBots?: Array<{ email: string; groupId: string }>
 }
 
 export interface HarkMirrorCounts {

@@ -5,10 +5,12 @@
 export type UsageCategory = 'local' | 'vps' | 'pure'
 
 /** Account handles the VPS HX-AIOA tree owns, persisted before the tree is stripped from sync views. */
-export const VPS_AIOA_HANDLES_KEY = 'botark-vps-aioa-handles-v1'
+export const VPS_AIOA_HANDLES_KEY = 'botark-vps-aioa-handles-v2'
+const LEGACY_VPS_AIOA_HANDLES_KEY = 'botark-vps-aioa-handles-v1'
 
 export interface UsageBotLike {
   id: string
+  localLocked?: boolean
   activeAccountId?: string
   accountIds?: string[]
   activeSessionId?: string
@@ -23,6 +25,8 @@ export interface UsageAccountLike {
 
 export function loadVpsAioaHandles(): Set<string> {
   try {
+    // One-time cleanup of the v1.13.9 key that wrongly held every VPS handle.
+    localStorage.removeItem(LEGACY_VPS_AIOA_HANDLES_KEY)
     const raw = localStorage.getItem(VPS_AIOA_HANDLES_KEY)
     if (!raw) return new Set()
     const parsed = JSON.parse(raw) as unknown
@@ -69,6 +73,7 @@ export function classifyBot(
   const statuses = bot.harkProjectStatuses
   const hasStatuses = Boolean(statuses && typeof statuses === 'object' && Object.keys(statuses).length > 0)
   const usedLocally =
+    bot.localLocked === true ||
     marked ||
     hasMessages ||
     Boolean(bot.activeSessionId) ||

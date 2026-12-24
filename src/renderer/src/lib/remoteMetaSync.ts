@@ -11,7 +11,8 @@ import {
   metadataSyncReady,
   autoSyncToVps,
   cleanupLegacyAioaSyncState,
-  syncWithVpsIfChanged
+  syncWithVpsIfChanged,
+  scheduleLocalUsageMarkerPush
 } from '@/lib/remoteMirror'
 
 export const AUTO_SYNC_DELAY_MS = 5_000
@@ -145,6 +146,8 @@ export function startMetadataAutoSync(): () => void {
   if (webGateway()) return () => undefined
   // v1.13.7 wrote the VPS-wide HX-AIOA tree into the sync base; drop only those keys before syncing.
   cleanupLegacyAioaSyncState()
+  // Push 本地使用中 marker + locks shortly after start and whenever locks or bots move.
+  scheduleLocalUsageMarkerPush(1_500)
   const stopTriggers = createVpsSyncTriggers({
     whenReady: hydrated,
     sync: (force) => syncWithVpsIfChanged(force),
@@ -163,7 +166,12 @@ export function startMetadataAutoSync(): () => void {
     ready: metadataSyncReady,
     push: autoSyncToVps,
     subscribe: (listener) => {
-      const stopStore = useBotStore.subscribe(listener)
+      const stopStore = useBotStore.subscribe((state, prev) => {
+        if (state.remoteLock !== prev.remoteLock || state.bots !== prev.bots || state.selectedBotId !== prev.selectedBotId) {
+          scheduleLocalUsageMarkerPush(1_500)
+        }
+        listener()
+      })
       const stopQuota = subscribeQuotaSamples(listener)
       return () => {
         stopStore()

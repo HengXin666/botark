@@ -22,6 +22,7 @@ export interface AioaLikeGroup {
   id: string
   name?: string
   parentId?: string
+  localUsage?: boolean
 }
 
 export function isAioaRootGroupId(id: string): boolean {
@@ -61,11 +62,24 @@ export function aioaOwnedGroupIds(
     // when only one of them still has a row (older bases kept references only).
     for (const id of AIOA_ROOT_IDS) owned.add(id)
   }
+  // Desktop-written 本地使用中 marker groups carry localUsage: true (and their descendants).
+  const localUsageIds = new Set<string>()
+  for (const g of groups) if (g.localUsage) localUsageIds.add(g.id)
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const g of groups) {
+      if (g.parentId && localUsageIds.has(g.parentId) && !localUsageIds.has(g.id)) {
+        localUsageIds.add(g.id)
+        grew = true
+      }
+    }
+  }
   const parentIsRootOrMissing = (group: AioaLikeGroup): boolean => {
     if (!group.parentId) return true
     return AIOA_ROOT_IDS.has(group.parentId) || !byId.has(group.parentId)
   }
   for (const group of groups) {
+    if (localUsageIds.has(group.id)) continue
     if (isAioaOwnedGroupId(group.id)) {
       owned.add(group.id)
       continue
@@ -119,6 +133,31 @@ export function aioaProtectedGroupIds(groups: ReadonlyArray<AioaLikeGroup>): Set
     for (const group of groups) {
       if (group.parentId && out.has(group.parentId) && !out.has(group.id)) {
         out.add(group.id)
+        grew = true
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * Subset of AIOA groups whose bots are truly VPS/AIOA-owned (never reclassified
+ * as desktop-local): groups strictly under the AIOA使用中 root (`g_root_aioa`).
+ * Bots under 未使用/本地使用中 or plain user groups (Workspace, mmee, Pro1...) are
+ * normal desktop bots even when HX-AIOA mounted them under a root.
+ */
+export function vpsExclusiveAioaGroupIds(groups: ReadonlyArray<AioaLikeGroup>): Set<string> {
+  const out = new Set<string>()
+  const hasAioaRoot = groups.some((g) => g.id === 'g_root_aioa')
+  if (!hasAioaRoot) return out
+  const outIds = new Set<string>(['g_root_aioa'])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const g of groups) {
+      if (g.parentId && outIds.has(g.parentId) && !outIds.has(g.id)) {
+        outIds.add(g.id)
+        out.add(g.id)
         grew = true
       }
     }

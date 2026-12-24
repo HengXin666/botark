@@ -24,6 +24,8 @@ export interface MobileSyncedAccount {
   handle: string
   status: MobileConnectionStatus
   statusDetail?: string
+  /** Local-only remote-dispatch lock (BotArk desktop lock). */
+  localLocked?: boolean
 }
 
 export interface MobileSyncedGroup {
@@ -34,6 +36,9 @@ export interface MobileSyncedGroup {
   parentId?: string
   /** Sort key among siblings (HX-AIOA#906). */
   order?: number
+  /** Desktop-owned 本地使用中 marker group (not VPS AIOA dispatch tree). */
+  localUsage?: boolean
+  localLocked?: boolean
 }
 
 export interface MobileSyncedHarkProject {
@@ -67,6 +72,7 @@ export interface MobileSyncedBot {
   activityBusy?: boolean
   activityText?: string
   lastActivityAt: number
+  localLocked?: boolean
 }
 
 export interface MobileSyncedMessage {
@@ -94,6 +100,8 @@ export interface MobileWorkspaceSnapshot {
   accounts: Record<string, MobileSyncedAccount>
   messages: Record<string, MobileSyncedMessage[]>
   approvals: Record<string, HermesApprovalView[]>
+  /** Lowercase account handles locked for local-only use (forbidden from remote dispatch). */
+  localLocks?: string[]
 }
 
 export interface MobileProxyNode {

@@ -36,6 +36,8 @@ import {
   type HarkUploadedAttachment
 } from './harkClient'
 import { cancelHarkLogin, hasOpenHarkLogin, onHarkLoginEvent, openHarkLoginWindow } from './harkLogin'
+import { getMobileWorkspaceSnapshot } from '../mobileSync/mobileSyncIpc'
+import { LOCAL_ONLY_ERROR_CODE, LOCAL_ONLY_MESSAGE, isAccountLockedForRemote, isHarkSendOrCreateOp, isRemoteLockEnforced } from '../remoteLockGuard'
 import { defaultMirrorSettings, mirrorMetadata, mirrorWorkspace } from './remoteMirror'
 import { registerHarkFleetIpc } from './fleetGateway'
 import { importRemoteHarkAccount, listRemoteHarkImports } from './remoteHarkStore'
@@ -487,6 +489,11 @@ export function registerHarkIpc(): void {
     const req = request as HarkRpcRequest
     if (typeof req.accountId !== 'string' || typeof req.op !== 'string') {
       return { ok: false as const, status: 0, message: 'accountId and op required' }
+    }
+    if (isRemoteLockEnforced() && isHarkSendOrCreateOp(req.op)) {
+      if (isAccountLockedForRemote(getMobileWorkspaceSnapshot(), req.accountId)) {
+        return { ok: false as const, status: 403, code: LOCAL_ONLY_ERROR_CODE, message: LOCAL_ONLY_MESSAGE }
+      }
     }
     return withHarkConnection(req.accountId, () => runHarkRpc(req))
   })

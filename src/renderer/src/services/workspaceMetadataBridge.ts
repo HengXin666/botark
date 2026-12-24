@@ -38,8 +38,23 @@ export function applyWorkspaceMetadata(payload: WorkspaceMetadataPayload): Works
   const state = useBotStore.getState()
   // A VPS patch carrying its HX-AIOA tree must not put it back into the desktop.
   const clean = stripAioaFromPayload(payload as unknown as Record<string, unknown>) as unknown as WorkspaceMetadataPayload
-  const incomingGroups = Array.isArray(clean.groups) ? clean.groups : []
-  const incomingBots = Array.isArray(clean.bots) ? clean.bots : []
+  const cleanRecord = clean as unknown as Record<string, unknown>
+  // Browser tabs apply patches over WS, never echo desktop-only 本地使用中 marker groups into the desktop store.
+  const allRows = Array.isArray(clean.groups) ? (clean.groups as unknown as Array<Record<string, unknown>>) : []
+  const byId = new Map(allRows.map((g) => [String(g.id), g]))
+  const markerIds = new Set<string>()
+  for (const g of allRows) if (g['localUsage'] === true) markerIds.add(String(g.id))
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const g of allRows) {
+      const p = g['parentId']
+      if (typeof p === 'string' && markerIds.has(p) && !markerIds.has(String(g.id))) { markerIds.add(String(g.id)); grew = true }
+    }
+  }
+  void byId
+  const incomingGroups = allRows.filter((g) => !markerIds.has(String(g.id))) as unknown as typeof clean.groups
+  const incomingBots = (Array.isArray(clean.bots) ? clean.bots : []).filter((b) => !markerIds.has(text(b?.groupId)))
+  void cleanRecord
   const groups = state.groups.map((group) => ({ ...group }))
   const collapsedGroups = { ...state.collapsedGroups }
   let groupsCreated = 0

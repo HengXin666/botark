@@ -16,10 +16,13 @@ import type { WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
 export interface MirrorGroup {
   id: string
   name: string
+  order?: number
   /** Parent group id; null asks the VPS to clear it. Absent leaves the VPS value alone. */
   parentId?: string | null
+  localUsage?: boolean
+  localLocked?: boolean
 }
-export interface MirrorBot { email: string; name: string; groupId: string }
+export interface MirrorBot { email: string; name: string; groupId: string; localLocked?: boolean }
 
 export interface MirrorRequest {
   url?: unknown
@@ -31,6 +34,12 @@ export interface MirrorRequest {
   metadata?: unknown
   /** The VPS `groupsRev` the caller's plan read; the VPS answers 409 stale_rev when it moved on. */
   baseRev?: unknown
+  /** Lowercase account handles locked for local-only use. */
+  localLocks?: unknown
+  /** Extra desktop-owned 本地使用中 marker groups to upsert on VPS. */
+  localUsageGroups?: unknown
+  /** Extra bots to place into 本地使用中 groups on VPS. */
+  localUsageBots?: unknown
 }
 
 export interface MirrorResult {
@@ -63,6 +72,9 @@ function parseGroups(raw: unknown): MirrorGroup[] {
     if (!id || !name) continue
     const group: MirrorGroup = { id, name }
     if ('parentId' in row) group.parentId = text((row as MirrorGroup).parentId) || null
+    if (typeof (row as MirrorGroup).order === 'number') group.order = (row as MirrorGroup).order
+    if ((row as MirrorGroup).localUsage === true) group.localUsage = true
+    if ((row as MirrorGroup).localLocked === true) group.localLocked = true
     out.push(group)
   }
   return out
@@ -76,7 +88,11 @@ function parseBots(raw: unknown): MirrorBot[] {
     const email = text((row as MirrorBot).email).toLowerCase()
     const name = text((row as MirrorBot).name)
     const groupId = text((row as MirrorBot).groupId)
-    if (email && name && groupId) out.push({ email, name, groupId })
+    if (email && name && groupId) {
+      const bot: MirrorBot = { email, name, groupId }
+      if ((row as MirrorBot).localLocked === true) bot.localLocked = true
+      out.push(bot)
+    }
   }
   return out
 }
@@ -174,8 +190,10 @@ function remoteGroupIds(local: MirrorGroup[], remote: MirrorGroup[]): Map<string
 }
 
 interface MetadataPayload {
-  groups: Array<{ id: string; name: string; collapsed: boolean; parentId?: string | null; order?: number }>
-  bots: Array<{ matchHandle: string; name: string; groupId: string }>
+  groups: Array<{ id: string; name: string; collapsed: boolean; parentId?: string | null; order?: number; localUsage?: boolean; localLocked?: boolean }>
+  bots: Array<{ matchHandle: string; name: string; groupId: string; localLocked?: boolean }>
+  localLocks?: string[]
+  replaceLocalUsage?: boolean
   quotas: WorkspaceMetadataQuota[]
   deleteGroupIds?: string[]
   baseRev?: number
@@ -208,6 +226,11 @@ function metadataPayload(
         out.order = siblings.get(key) ?? 0
         siblings.set(key, out.order + 1)
       }
+      if (group.localUsage) {
+        out.localUsage = true
+        if (group.parentId === undefined) out.order = group.order ?? 1
+      }
+      if (group.localLocked) out.localLocked = true
       return out
     }),
     bots: bots.map((bot) => ({
@@ -246,11 +269,71 @@ export async function mirrorMetadata(request: MirrorRequest): Promise<HarkMetada
   const token = text(request.token)
   const groups = parseGroups(request.groups)
   const bots = parseBots(request.bots)
+  const extraGroups = Array.isArray(request.localUsageGroups) ? parseGroups(request.localUsageGroups) : []
+  for (const g of extraGroups) if (!groups.some((x) => x.id === g.id)) groups.push(g)
+  const botsByEmail = new Map(bots.map((b) => [b.email, b]))
+  const extraBotByEmail = new Map<string, { email: string; groupId: string }>()
+  if (Array.isArray(request.localUsageBots)) {
+    for (const row of request.localUsageBots) {
+      const r = row as { email?: unknown; groupId?: unknown } | null
+      const email = text(r?.email).toLowerCase()
+      const groupId = text(r?.groupId)
+      if (email && groupId) extraBotByEmail.set(email, { email, groupId })
+    }
+  }
+  const extraPlaceByEmail = new Map(extraBotByEmail)
+  for (const [email, row] of extraBotByEmail) {
+    const existingBot = botsByEmail.get(email)
+    if (existingBot && !existingBot.localLocked) {
+      // Move only into a localUsage leaf (never steal a normal user group slot unexpectedly: caller opts in via localUsageBots).
+      existingBot.groupId = row.groupId
+    }
+  }
+  for (const [, row] of extraPlaceByEmail) {
+    if (!botsByEmail.has(row.email)) {
+      botsByEmail.set(row.email, { email: row.email, name: row.email.split('@')[0] || row.email, groupId: row.groupId })
+    }
+  }
   if (!base || !token) throw new Error('VPS 地址或 API Key 为空')
-  if (bots.length === 0) throw new Error('没有可同步的 Hark bot')
-  const existing = workspaceOf(await readJson(base, token, '/api/v1/workspace'))
-  const payload = metadataPayload(groups, bots, existing.groups, parseQuotas(request.quotas))
-  const deleteGroupIds = parseIds(request.deleteGroupIds)
+  if (botsByEmail.size === 0) throw new Error('没有可同步的 Hark bot')
+  const mergedBots = [...botsByEmail.values()]
+  const rawWs = await readJson(base, token, '/api/v1/workspace')
+  const existing = workspaceOf(rawWs)
+  const locks = new Set<string>()
+  const prevLocks = recordOf(recordOf(rawWs).workspace ?? rawWs)['localLocks']
+  if (Array.isArray(prevLocks)) for (const h of prevLocks) if (typeof h === 'string' && h.trim()) locks.add(h.trim().toLowerCase())
+  if (Array.isArray(request.localLocks)) {
+    locks.clear()
+    for (const h of request.localLocks) if (typeof h === 'string' && h.trim()) locks.add(h.trim().toLowerCase())
+  }
+  const lockList = [...locks].sort()
+  const localGroupIds = new Set(groups.filter((g) => g.localUsage).map((g) => g.id))
+  for (let changed = true; changed; ) {
+    changed = false
+    for (const g of groups) {
+      if (g.parentId && localGroupIds.has(g.parentId) && !localGroupIds.has(g.id)) {
+        localGroupIds.add(g.id)
+        changed = true
+      }
+    }
+  }
+  const effectiveGroups = groups.map((g) => ({
+    ...g,
+    localUsage: g.localUsage || localGroupIds.has(g.id) || undefined,
+    localLocked: g.localLocked || undefined
+  }))
+  const payload = metadataPayload(effectiveGroups, mergedBots, existing.groups, parseQuotas(request.quotas))
+  const leafGroup = new Map<string, boolean>()
+  for (const g of effectiveGroups) if (g.localUsage || localGroupIds.has(g.id)) leafGroup.set(g.id, g.name === '本地锁定')
+  for (const b of payload.bots) {
+    if (locks.has(b.matchHandle) || leafGroup.get(b.groupId)) b.localLocked = true
+  }
+  // Marker sync writes the explicit 本地使用中 subtree; ordinary two-way sync leaves VPS marker groups untouched.
+  if (extraGroups.length > 0 || request.localLocks !== undefined) {
+    payload.localLocks = lockList
+    payload.replaceLocalUsage = true
+  }
+  const deleteGroupIds = parseIds(request.deleteGroupIds).filter((id) => !localGroupIds.has(id))
   if (deleteGroupIds.length) payload.deleteGroupIds = deleteGroupIds
   if (typeof request.baseRev === 'number' && Number.isFinite(request.baseRev)) payload.baseRev = request.baseRev
   const posted = await postMetadata(base, token, payload)
@@ -429,12 +512,16 @@ export async function pullWorkspace(request: FleetPullRequest): Promise<RemoteWo
   }
 
   const rev = root.groupsRev
+  const localLocks = Array.isArray(root.localLocks)
+    ? root.localLocks.filter((h): h is string => typeof h === 'string' && h.trim().length > 0).map((h) => h.trim().toLowerCase())
+    : undefined
   return {
     groups,
     accounts: handles,
     imports: importHandles,
     bots,
-    ...(typeof rev === 'number' && Number.isFinite(rev) ? { groupsRev: rev } : {})
+    ...(typeof rev === 'number' && Number.isFinite(rev) ? { groupsRev: rev } : {}),
+    ...(localLocks ? { localLocks } : {})
   }
 }
 
@@ -443,7 +530,7 @@ export async function pullWorkspace(request: FleetPullRequest): Promise<RemoteWo
  * writers (HX-AIOA#906) set, falling back to array position.
  */
 export function remoteTree(rows: unknown[]): RemoteWorkspaceSnapshot['groups'] {
-  const parsed: Array<{ id: string; name: string; parentId?: string; order: number; at: number }> = []
+  const parsed: Array<{ id: string; name: string; parentId?: string; order: number; at: number; localUsage?: boolean; localLocked?: boolean }> = []
   rows.forEach((item, at) => {
     const row = recordOf(item)
     const id = text(row.id)
@@ -451,7 +538,7 @@ export function remoteTree(rows: unknown[]): RemoteWorkspaceSnapshot['groups'] {
     if (!id || !name) return
     const parentId = text(row.parentId)
     const order = typeof row.order === 'number' && Number.isFinite(row.order) ? row.order : at
-    parsed.push({ id, name, ...(parentId && parentId !== id ? { parentId } : {}), order, at })
+    parsed.push({ id, name, ...(parentId && parentId !== id ? { parentId } : {}), order, at, ...(row.localUsage === true ? { localUsage: true } : {}), ...(row.localLocked === true ? { localLocked: true } : {}) })
   })
   // Stable sort within each sibling list only; the slots each list holds stay put.
   const bySibling = new Map<string, typeof parsed>()
@@ -466,7 +553,7 @@ export function remoteTree(rows: unknown[]): RemoteWorkspaceSnapshot['groups'] {
     const index = cursor.get(key) ?? 0
     cursor.set(key, index + 1)
     const group = bySibling.get(key)![index]!
-    return { id: group.id, name: group.name, ...(group.parentId ? { parentId: group.parentId } : {}) }
+    return { id: group.id, name: group.name, ...(group.parentId ? { parentId: group.parentId } : {}), ...(group.localUsage ? { localUsage: true } : {}), ...(group.localLocked ? { localLocked: true } : {}) }
   })
 }
 

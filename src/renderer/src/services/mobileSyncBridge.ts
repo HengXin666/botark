@@ -9,6 +9,7 @@ import type {
 } from '@shared/mobileSync'
 import { getBridge } from '@/lib/bridge'
 import { useBotStore } from '@/store/botStore'
+import { effectiveLockedAccountIds } from '@shared/localLock'
 
 const MAX_MESSAGES_PER_BOT = 60
 
@@ -16,15 +17,25 @@ const latestApprovals: Record<string, HermesApprovalView[]> = {}
 
 function buildWorkspaceSnapshot(): MobileWorkspaceSnapshot {
   const s = useBotStore.getState()
+  const lockedAccountIds = effectiveLockedAccountIds(s.remoteLock, s.groups, s.bots)
+  const lockedHandles = new Set<string>()
+  for (const id of lockedAccountIds) {
+    const acc = s.accounts[id]
+    const h = (acc?.handle || acc?.displayName || '').trim().toLowerCase()
+    if (h) lockedHandles.add(h)
+  }
   const accounts: Record<string, MobileSyncedAccount> = {}
   for (const [id, acc] of Object.entries(s.accounts)) {
+    const h = (acc.handle || acc.displayName || '').trim().toLowerCase()
+    const isLocked = lockedAccountIds.has(id) || (h ? lockedHandles.has(h) : false)
     accounts[id] = {
       id: acc.id,
       platformId: acc.platformId,
       displayName: acc.displayName,
       handle: acc.handle,
       status: acc.status,
-      statusDetail: acc.statusDetail
+      statusDetail: acc.statusDetail,
+      ...(isLocked ? { localLocked: true } : {})
     }
   }
 
@@ -71,7 +82,8 @@ function buildWorkspaceSnapshot(): MobileWorkspaceSnapshot {
             ...(activity.text ? { activityText: activity.text } : {})
           }
         : {}),
-      lastActivityAt: lastMsgAt
+      lastActivityAt: lastMsgAt,
+      ...((b.activeAccountId && lockedAccountIds.has(b.activeAccountId)) || (b.accountIds ?? []).some((id) => lockedAccountIds.has(id)) ? { localLocked: true } : {})
     }
   })
 
@@ -111,7 +123,8 @@ function buildWorkspaceSnapshot(): MobileWorkspaceSnapshot {
     bots,
     accounts,
     messages,
-    approvals: { ...latestApprovals }
+    approvals: { ...latestApprovals },
+    localLocks: [...lockedHandles].sort()
   }
 }
 
@@ -153,7 +166,8 @@ export function startMobileSyncBridge(): () => void {
       state.accounts !== prev.accounts ||
       state.messages !== prev.messages ||
       state.activity !== prev.activity ||
-      state.selectedBotId !== prev.selectedBotId
+      state.selectedBotId !== prev.selectedBotId ||
+      state.remoteLock !== prev.remoteLock
     ) {
       scheduleSnapshotPush()
     }

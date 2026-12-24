@@ -13,6 +13,8 @@ export interface SyncGroup {
   name: string
   /** Parent group id; absent for top level. */
   parentId?: string
+  /** Desktop-owned 本地使用中 marker group; synced separately, never in the two-way diff. */
+  localUsage?: boolean
   /** Real group under the VPS HX-AIOA tree: its parent and sibling order are owned by the VPS. */
   aioaParent?: boolean
 }
@@ -90,22 +92,45 @@ const UNKNOWN = '\u0000unknown'
 
 /** The VPS view with each group renamed to the local id it matches by id, then by name. */
 /** Drop the VPS HX-AIOA usage tree: the desktop never syncs, pulls or deletes it. */
+export function localUsageGroupIds(groups: ReadonlyArray<SyncGroup & { localUsage?: boolean }>): Set<string> {
+  const ids = new Set(groups.filter((g) => g.localUsage).map((g) => g.id))
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const g of groups) {
+      if (g.parentId && ids.has(g.parentId) && !ids.has(g.id)) {
+        ids.add(g.id)
+        grew = true
+      }
+    }
+  }
+  return ids
+}
+
 export function withoutAioaView(view: SyncView): SyncView {
+  const localIds = localUsageGroupIds(view.groups)
   const owned = aioaOwnedGroupIds(
-    view.groups.map((group) => ({ id: group.id, name: group.name, ...(group.parentId ? { parentId: group.parentId } : {}) }))
+    view.groups
+      .filter((group) => !localIds.has(group.id))
+      .map((group) => ({
+        id: group.id,
+        name: group.name,
+        ...(group.parentId ? { parentId: group.parentId } : {}),
+        ...(group.localUsage ? { localUsage: true } : {})
+      }))
   )
-  if (owned.size === 0) return view
+  const dropIds = new Set([...owned, ...localIds])
+  if (dropIds.size === 0) return view
   return {
     // A real group that hung under a synthetic group comes out at top level and
     // is flagged so the diff leaves its parent and order to the VPS.
     groups: view.groups
-      .filter((group) => !owned.has(group.id))
+      .filter((group) => !dropIds.has(group.id))
       .map((group) => {
-        if (!group.parentId || !owned.has(group.parentId)) return group
+        if (!group.parentId || !dropIds.has(group.parentId)) return group
         const { parentId: _drop, ...rest } = group
         return { ...rest, aioaParent: true }
       }),
-    bots: view.bots.filter((bot) => !owned.has(bot.groupId))
+    bots: view.bots.filter((bot) => !dropIds.has(bot.groupId))
   }
 }
 

@@ -490,11 +490,34 @@ export class MobileSyncServer {
   }
 
   updateSnapshot(snapshot: MobileWorkspaceSnapshot): void {
+    // A browser push does not carry the VPS 本地使用中 marker subtree or VPS-side
+    // remote locks (browser tabs never echo them into their own store). Keep them
+    // on the VPS snapshot across ordinary browser snapshot pushes.
+    const prev = this.latestSnapshot
+    const markerIds = new Set<string>()
+    for (const g of prev?.groups ?? []) if (g.localUsage) markerIds.add(g.id)
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const g of prev?.groups ?? []) if (g.parentId && markerIds.has(g.parentId) && !markerIds.has(g.id)) { markerIds.add(g.id); grew = true }
+    }
+    const incomingIds = new Set((snapshot.groups ?? []).map((g) => g.id))
+    const keepGroups = (prev?.groups ?? []).filter((g) => markerIds.has(g.id) && !incomingIds.has(g.id))
+    const prevAcc = prev?.accounts ?? {}
+    const accounts: typeof snapshot.accounts = {}
+    for (const [id, acc] of Object.entries(snapshot.accounts ?? {})) {
+      accounts[id] = prevAcc[id]?.localLocked === true || acc.localLocked === true ? { ...acc, localLocked: true } : { ...acc }
+    }
+    const keepLocks = prev?.localLocks ?? []
     this.latestSnapshot = {
       ...snapshot,
+      accounts,
+      bots: (snapshot.bots ?? []).map((b) =>
+        prevAcc[b.activeAccountId]?.localLocked === true || b.localLocked === true ? { ...b, localLocked: true } : b
+      ),
       // A browser push does not know group nesting; keep the tree HX-AIOA wrote (botark#75)
-      groups: keepGroupTree(this.latestSnapshot?.groups, snapshot.groups ?? []),
+      groups: [...keepGroupTree(prev?.groups.filter((g) => !markerIds.has(g.id)), snapshot.groups.filter((g) => !markerIds.has(g.id)) ?? []), ...keepGroups],
       ...(this.latestSnapshot?.groupsRev !== undefined ? { groupsRev: this.latestSnapshot.groupsRev } : {}),
+      ...(keepLocks.length > 0 || snapshot.localLocks ? { localLocks: keepLocks } : {}),
       hostName: this.hostLabel,
       updatedAtMs: Date.now()
     }

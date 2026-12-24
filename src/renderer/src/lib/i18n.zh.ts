@@ -428,5 +428,13 @@ export const ZH: Record<string, string> = {
   'Parent section': '上级分组',
   'Top level': '顶层',
   'Parent section for {name}': '「{name}」的上级分组',
-  'Drop on a section to nest under it': '拖到另一个分组上即可设为它的子分组'
+  'Drop on a section to nest under it': '拖到另一个分组上即可设为它的子分组',
+  'Lock for local only': '禁止远程调度（仅本地）',
+  'Unlock remote dispatch': '恢复允许远程调度',
+  'Remote dispatch locked (local only)': '已锁定：禁止远程调度，仅本地使用',
+  'Locked by its section; click to toggle account lock': '因所在分组被锁定；点击可切换该账号自身的锁定',
+  'via section': '分组锁定中',
+  'Lock group for local only': '锁定整组禁止远程调度',
+  'Unlock group from remote dispatch': '解除整组远程锁定',
+  'locked via parent section': '由上级分组锁定'
 }

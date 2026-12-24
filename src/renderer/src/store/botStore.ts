@@ -5,6 +5,7 @@ import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type AttachmentMeta, type ConnectionStatus, type IncomingMessage, type PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
 import { moveById } from '@shared/groupOrder'
+import { loadRemoteLock, saveRemoteLock, type RemoteLockState } from '@shared/localLock'
 import { moveAmongSiblings, placeBeside, removeAndReparent, setParent } from '@shared/groupTree'
 import { repairLegacyUsageGroups } from '@shared/groupTreeRepair'
 import { createSeed } from '@/data/seed'
@@ -217,6 +218,10 @@ export interface BotHubState {
   placeGroupBeside: (groupId: string, targetId: string, after?: boolean) => void
   moveBotToGroup: (botId: string, groupId: string) => void
   togglePinBot: (botId: string) => void
+  /** Accounts and groups locked for local-only use (remote dispatch forbidden). Persisted in localStorage. */
+  remoteLock: RemoteLockState
+  toggleBotLocalLock: (botId: string) => void
+  toggleGroupLocalLock: (groupId: string) => void
   /** Local drag-reorder: place `botId` before `beforeId` (or at end) inside `groupId`. */
   reorderBot: (botId: string, groupId: string, beforeId: string | null) => void
   toggleInfoPanel: () => void
@@ -737,6 +742,7 @@ export const useBotStore = create<BotHubState>()(
     infoPanelOpen: true,
     sidebarCollapsed: false,
     sidebarWidth: SIDEBAR_DEFAULT,
+    remoteLock: loadRemoteLock(),
     addBotOpen: false,
     addBotInitialPlatform: null,
     addBotKey: 0,
@@ -933,6 +939,32 @@ export const useBotStore = create<BotHubState>()(
 
     togglePinBot: (botId) =>
       set((state) => ({ bots: state.bots.map((b) => (b.id === botId ? { ...b, pinned: !b.pinned } : b)) })),
+
+    toggleBotLocalLock: (botId) =>
+      set((state) => {
+        const bot = state.bots.find((b) => b.id === botId)
+        const accountId = bot?.activeAccountId || bot?.accountIds?.[0]
+        if (!bot || !accountId) return state
+        const locked = state.remoteLock.accountIds.includes(accountId)
+        const accountIds = locked
+          ? state.remoteLock.accountIds.filter((id) => id !== accountId)
+          : [...state.remoteLock.accountIds, accountId]
+        const remoteLock: RemoteLockState = { ...state.remoteLock, accountIds }
+        saveRemoteLock(remoteLock)
+        return { remoteLock }
+      }),
+
+    toggleGroupLocalLock: (groupId) =>
+      set((state) => {
+        if (!state.groups.some((g) => g.id === groupId)) return state
+        const locked = state.remoteLock.groupIds.includes(groupId)
+        const groupIds = locked
+          ? state.remoteLock.groupIds.filter((id) => id !== groupId)
+          : [...state.remoteLock.groupIds, groupId]
+        const remoteLock: RemoteLockState = { ...state.remoteLock, groupIds }
+        saveRemoteLock(remoteLock)
+        return { remoteLock }
+      }),
 
     reorderBot: (botId, groupId, beforeId) =>
       set((state) => {
@@ -3015,6 +3047,7 @@ export const useBotStore = create<BotHubState>()(
       return {
         ...current,
         ...restored,
+        remoteLock: loadRemoteLock(),
         groups: repairedGroups.groups,
         collapsedGroups: repairedCollapsed,
         // Hark restores the last active project when the user opted in (default).
@@ -3045,7 +3078,8 @@ export const useBotStore = create<BotHubState>()(
       harkResumeLastConversation: state.harkResumeLastConversation,
       infoPanelOpen: state.infoPanelOpen,
       sidebarCollapsed: state.sidebarCollapsed,
-      sidebarWidth: state.sidebarWidth
+      sidebarWidth: state.sidebarWidth,
+      remoteLock: state.remoteLock
     })
   }
 )

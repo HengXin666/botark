@@ -38,6 +38,8 @@ interface IncomingGroup {
   collapsed?: unknown
   parentId?: unknown
   order?: unknown
+  localUsage?: unknown
+  localLocked?: unknown
 }
 
 interface IncomingBot {
@@ -45,6 +47,7 @@ interface IncomingBot {
   name?: unknown
   groupId?: unknown
   pinned?: unknown
+  localLocked?: unknown
 }
 
 interface NormalizedPayload {
@@ -52,6 +55,9 @@ interface NormalizedPayload {
   bots: IncomingBot[]
   retiredGroupIds: unknown
   deleteGroupIds: unknown
+  localLocks?: unknown
+  /** When true, payload's localUsage subtree replaces the previous one (prunes marker groups no longer present). */
+  replaceLocalUsage?: boolean
 }
 
 function text(value: unknown): string {
@@ -64,7 +70,9 @@ function normalizePayload(payload: unknown): NormalizedPayload {
     groups: Array.isArray(root['groups']) ? (root['groups'] as IncomingGroup[]) : [],
     bots: Array.isArray(root['bots']) ? (root['bots'] as IncomingBot[]) : [],
     retiredGroupIds: root['retiredGroupIds'],
-    deleteGroupIds: root['deleteGroupIds']
+    deleteGroupIds: root['deleteGroupIds'],
+    ...(Array.isArray(root['localLocks']) ? { localLocks: root['localLocks'] } : {}),
+    ...(root['replaceLocalUsage'] === true ? { replaceLocalUsage: true } : {})
   }
 }
 
@@ -96,6 +104,14 @@ function applyTreeFields(group: MobileSyncedGroup, raw: IncomingGroup): void {
     else delete group.parentId
   }
   if (typeof raw?.order === 'number' && Number.isFinite(raw.order)) group.order = raw.order
+  if (raw && 'localUsage' in raw) {
+    if (raw.localUsage === true) group.localUsage = true
+    else delete group.localUsage
+  }
+  if (raw && 'localLocked' in raw) {
+    if (raw.localLocked === true) group.localLocked = true
+    else delete group.localLocked
+  }
 }
 
 /**
@@ -155,7 +171,14 @@ export function applyWorkspaceMetadataPatch(
   const groupIndex = new Map<string, MobileSyncedGroup>(groups.map((group) => [group.id, group]))
   // The VPS HX-AIOA subtree (roots, synthetic groups and real groups nested
   // under them) keeps its parent/order no matter what a desktop sends.
-  const protectedIds = aioaProtectedGroupIds(groups)
+  const localUsageBefore = new Set<string>()
+  for (const g of groups) if (g.localUsage) localUsageBefore.add(g.id)
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const g of groups) if (g.parentId && localUsageBefore.has(g.parentId) && !localUsageBefore.has(g.id)) { localUsageBefore.add(g.id); grew = true }
+  }
+  const localUsageRootSent = incoming.groups.some((g) => g.localUsage === true)
+  const protectedIds = new Set([...aioaProtectedGroupIds(groups)].filter((id) => !localUsageBefore.has(id) && !(localUsageRootSent && id === 'g_root_local')))
   for (const raw of incoming.groups) {
     const id = text(raw?.id)
     const name = text(raw?.name)
@@ -177,7 +200,7 @@ export function applyWorkspaceMetadataPatch(
     result.groupsCreated += 1
   }
 
-  const patches = new Map<string, { name: string; groupId: string; pinned?: boolean }>()
+  const patches = new Map<string, { name: string; groupId: string; pinned?: boolean; localLocked?: boolean }>()
   for (const raw of incoming.bots) {
     const handle = text(raw?.matchHandle).toLowerCase()
     const name = text(raw?.name)
@@ -188,26 +211,49 @@ export function applyWorkspaceMetadataPatch(
     patches.set(handle, {
       name,
       groupId,
-      pinned: typeof raw?.pinned === 'boolean' ? raw.pinned : undefined
+      pinned: typeof raw?.pinned === 'boolean' ? raw.pinned : undefined,
+      ...(typeof raw?.localLocked === 'boolean' ? { localLocked: raw.localLocked } : {})
     })
   }
 
-  const accounts: Record<string, MobileSyncedAccount> = { ...snapshot.accounts }
+  const accounts: Record<string, MobileSyncedAccount> = {}
+  for (const [id, acc] of Object.entries(snapshot.accounts)) {
+    accounts[id] = { ...acc }
+  }
+  const lockHandles = Array.isArray(incoming.localLocks)
+    ? new Set(incoming.localLocks.filter((h): h is string => typeof h === 'string' && h.trim().length > 0).map((h) => h.trim().toLowerCase()))
+    : null
+  if (lockHandles) {
+    for (const acc of Object.values(accounts)) {
+      const locked = lockHandles.has(handleOf(acc))
+      if (locked) acc.localLocked = true
+      else delete acc.localLocked
+    }
+  }
+  const applyBotLock = (b: MobileSyncedBot): MobileSyncedBot => {
+    const handle = handleOf(accounts[b.activeAccountId])
+    const locked = lockHandles ? lockHandles.has(handle) : lockHandles === null && (b.localLocked === true || (accounts[b.activeAccountId]?.localLocked === true))
+    const next = { ...b }
+    if (locked) next.localLocked = true
+    else delete next.localLocked
+    return next
+  }
   const bots: MobileSyncedBot[] = []
   for (const bot of snapshot.bots) {
     const handle = handleOf(accounts[bot.activeAccountId])
     const patch = handle ? patches.get(handle) : undefined
     if (!patch) {
-      bots.push(bot)
+      bots.push(applyBotLock(bot))
       continue
     }
     result.botsMatched += 1
     const next: MobileSyncedBot = { ...bot, name: patch.name, groupId: patch.groupId }
     if (patch.pinned !== undefined) next.pinned = patch.pinned
-    if (next.name !== bot.name || next.groupId !== bot.groupId || next.pinned !== bot.pinned) {
+    const finalBot = applyBotLock(next)
+    if (finalBot.name !== bot.name || finalBot.groupId !== bot.groupId || finalBot.pinned !== bot.pinned || finalBot.localLocked !== bot.localLocked) {
       result.botsUpdated += 1
     }
-    bots.push(next)
+    bots.push(finalBot)
   }
 
   if (options.createMissingBots === true && patches.size > 0) {
@@ -243,15 +289,33 @@ export function applyWorkspaceMetadataPatch(
         lastActivityAt: Date.now()
       }
       if (patch.pinned !== undefined) created.pinned = patch.pinned
-      bots.push(created)
+      bots.push(applyBotLock(created))
       result.botsCreated += 1
       matched.add(handle)
     }
   }
 
   const prune = syncedGroupsToPrune(groups, new Set(bots.map((bot) => bot.groupId)), incoming)
-  const protectedAfter = aioaProtectedGroupIds(groups)
-  const nextGroups = groups.filter((group) => !prune.has(group.id) || protectedAfter.has(group.id))
+  const incomingIds = new Set(incoming.groups.map((g) => text(g?.id)).filter(Boolean))
+  const sendsMarker = incoming.replaceLocalUsage === true || incoming.groups.some((g) => g.localUsage === true)
+  const occupied = new Set(bots.map((b) => b.groupId))
+  const dropStale = new Set<string>()
+  if (sendsMarker) {
+    // Old marker groups that this patch did not re-send are retired (once empty);
+    // never touch real groups, even if they were under 本地使用中 earlier.
+    for (const g of groups) {
+      if (g.localUsage && !incomingIds.has(g.id) && !occupied.has(g.id)) dropStale.add(g.id)
+    }
+  }
+  const nextGroups = groups
+    .filter((group) => !dropStale.has(group.id) && (!prune.has(group.id) || localUsageBefore.has(group.id) || group.localUsage === true))
+    .map((group) => {
+      if (group.parentId && dropStale.has(group.parentId)) {
+        const { parentId: _drop, ...rest } = group
+        return rest
+      }
+      return group
+    })
 
   result.botsUnmatched = snapshot.bots.length - result.botsMatched
   return {
@@ -261,7 +325,10 @@ export function applyWorkspaceMetadataPatch(
       groups: orderLike(nextGroups, incoming.groups),
       groupsRev: result.groupsRev,
       bots,
-      accounts
+      accounts,
+      ...(Array.isArray(incoming.localLocks)
+        ? { localLocks: [...lockHandles ?? new Set<string>()].sort() }
+        : snapshot.localLocks !== undefined ? { localLocks: snapshot.localLocks } : {})
     },
     result
   }

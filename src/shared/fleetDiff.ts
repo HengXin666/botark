@@ -3,12 +3,14 @@
  */
 export interface RemoteWorkspaceSnapshot {
   /** Sidebar order; `parentId` is set for nested groups. */
-  groups: Array<{ id: string; name: string; parentId?: string }>
+  groups: Array<{ id: string; name: string; parentId?: string; localUsage?: boolean; localLocked?: boolean }>
   accounts: string[]
   imports: string[]
   bots: Array<{ handle: string; name: string; groupId: string }>
   /** The VPS group tree revision, when it reports one (botark#75). */
   groupsRev?: number
+  /** Lowercase handles locked for local-only use on the VPS. */
+  localLocks?: string[]
 }
 
 export interface FleetLocalRow {

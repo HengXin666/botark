@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { ChevronRight, FolderPlus, MoreHorizontal, Pencil, Settings2, Trash2 } from 'lucide-react'
+import { ChevronRight, FolderPlus, Lock, LockOpen, MoreHorizontal, Pencil, Settings2, Trash2 } from 'lucide-react'
 import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
@@ -12,6 +12,7 @@ import { ConfigureSectionsDialog } from './ConfigureSectionsDialog'
 import { t } from '@/lib/i18n'
 import { subtreeIds, treeRows } from '@shared/groupTree'
 import { classifyBot, loadVpsAioaHandles, usageCounts, type UsageCategory } from '@shared/usageCategories'
+import { expandLockedGroupIds } from '@shared/localLock'
 
 /** Drag payload for a section header; dropping it on another header nests it there. */
 const SECTION_DRAG = 'application/x-botark-section'
@@ -56,6 +57,11 @@ function SectionHeader({
   const renameGroup = useBotStore((s) => s.renameGroup)
   const removeGroup = useBotStore((s) => s.removeGroup)
   const groups = useBotStore((s) => s.groups)
+  const remoteLock = useBotStore((s) => s.remoteLock)
+  const toggleGroupLocalLock = useBotStore((s) => s.toggleGroupLocalLock)
+  const groupExplicitLocked = remoteLock.groupIds.includes(group.id)
+  const groupInheritedLocked =
+    !groupExplicitLocked && expandLockedGroupIds(groups, new Set(remoteLock.groupIds)).has(group.id)
   const [renaming, setRenaming] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const only = groups.length <= 1
@@ -97,6 +103,11 @@ function SectionHeader({
             {group.name === 'Workspace' ? t('Workspace') : group.name || t('Unallocated')}
           </span>
           <span className="ml-auto flex shrink-0 items-center gap-1 pr-0.5">
+            {(groupExplicitLocked || groupInheritedLocked) && (
+              <span title={t('Remote dispatch locked (local only)')} className="flex items-center">
+                <Lock aria-hidden className="size-3 text-ink-muted" />
+              </span>
+            )}
             {collapsed && botCount > 0 && (
               <span className="text-[11px] tabular-nums opacity-70">{botCount}</span>
             )}
@@ -126,6 +137,14 @@ function SectionHeader({
           <MenuContent align="start" side="bottom" className="min-w-44">
             <MenuItem onSelect={() => setRenaming(true)}>
               <Pencil aria-hidden /> {t('Rename')}
+            </MenuItem>
+            <MenuItem onSelect={() => toggleGroupLocalLock(group.id)}>
+              {groupExplicitLocked ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
+              {groupExplicitLocked
+                ? t('Unlock group from remote dispatch')
+                : groupInheritedLocked
+                  ? `${t('Lock group for local only')} (${t('locked via parent section')})`
+                  : t('Lock group for local only')}
             </MenuItem>
             <MenuSeparator />
             <MenuItem

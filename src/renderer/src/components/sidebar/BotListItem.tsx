@@ -1,6 +1,6 @@
 import { Fragment, memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ConnectionStatus } from '@adapters/types'
-import { FolderInput, Pin, PinOff, Palette, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { FolderInput, Lock, LockOpen, Pin, PinOff, Palette, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { BotAvatar } from '@/components/ui/Avatar'
 import { BotAvatarEditorDialog } from '@/components/ui/BotAvatarEditorDialog'
 import { InlineEdit } from '@/components/ui/InlineEdit'
@@ -14,6 +14,7 @@ import { useQuotaFetchStatusSnapshot, useQuotaSampleSnapshot } from '@/lib/quota
 import { quotaFreshness, type QuotaFetchStatus } from '@/lib/quotaFetchStatus'
 import { countPendingForBot, useProjectReadAt } from '@/lib/pendingProjects'
 import { formatTokensShort, nextResetText, type QuotaSample } from '@shared/quotaUsage'
+import { isBotLocallyLocked } from '@shared/localLock'
 import {
   accountQuotaAvailability,
   quotaRefreshHint,
@@ -164,6 +165,12 @@ export const BotListItem = memo(function BotListItem({
   const displayName = botDisplayName(bot)
   const moveBotToGroup = useBotStore((s) => s.moveBotToGroup)
   const togglePinBot = useBotStore((s) => s.togglePinBot)
+  const remoteLock = useBotStore((s) => s.remoteLock)
+  const toggleBotLocalLock = useBotStore((s) => s.toggleBotLocalLock)
+  const locallyLocked = isBotLocallyLocked(bot, remoteLock, groups)
+  const directAccountId = bot.activeAccountId || bot.accountIds?.[0]
+  const explicitLocked = directAccountId ? remoteLock.accountIds.includes(directAccountId) : false
+  const groupOnlyLocked = locallyLocked && !explicitLocked
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -319,6 +326,11 @@ export const BotListItem = memo(function BotListItem({
           <span className="flex items-baseline justify-between gap-1.5">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-[14px] leading-5 font-medium text-ink">{displayName}</span>
+              {locallyLocked && (
+                <span title={t('Remote dispatch locked (local only)')} className="flex shrink-0 self-center">
+                  <Lock aria-hidden className="size-3.5 text-ink-muted" />
+                </span>
+              )}
               {pendingCount > 0 && (
                 <span className="grid h-[15px] min-w-[15px] shrink-0 place-items-center rounded-full bg-status-attention px-1 text-[9.5px] font-semibold leading-none text-white tabular-nums" title={'待我处理 ' + pendingCount}>
                   {pendingCount > 99 ? '99+' : pendingCount}
@@ -461,6 +473,14 @@ export const BotListItem = memo(function BotListItem({
           <MenuContent align="start" side="bottom" className="min-w-48">
             <MenuItem onSelect={() => togglePinBot(bot.id)}>
               {bot.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />} {bot.pinned ? t('Unpin') : t('Pin')}
+            </MenuItem>
+            <MenuItem
+              onSelect={() => toggleBotLocalLock(bot.id)}
+              title={groupOnlyLocked ? t('Locked by its section; click to toggle account lock') : t('Remote dispatch locked (local only)')}
+            >
+              {locallyLocked ? <LockOpen aria-hidden /> : <Lock aria-hidden />}{' '}
+              {locallyLocked ? t('Unlock remote dispatch') : t('Lock for local only')}
+              {groupOnlyLocked ? ` (${t('via section')})` : ''}
             </MenuItem>
             <MenuItem onSelect={() => setRenaming(true)}>
               <Pencil aria-hidden /> {t('Rename')}

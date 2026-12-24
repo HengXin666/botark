@@ -7,9 +7,15 @@ import { useBotStore } from '@/store/botStore'
 import type { HarkMetadataResult, HarkMirrorCounts } from '@shared/ipc'
 import type { QuotaSample } from '@shared/quotaUsage'
 import { quotasToMirror, type WorkspaceMetadataQuota } from '@shared/workspaceMetadata'
-import { aioaProtectedGroupIds, isAioaOwnedGroupId } from '@shared/workspaceAioa'
-import { loadVpsAioaHandles, saveVpsAioaHandles } from '@shared/usageCategories'
+import { isAioaOwnedGroupId } from '@shared/workspaceAioa'
+import { loadVpsAioaHandles, saveVpsAioaHandles, usageHandleOf } from '@shared/usageCategories'
 import { handleOfBot } from '@shared/fleetDiff'
+import {
+  LOCAL_USAGE_ROOT_ID,
+  buildLocalUsageProjection,
+  type LocalUsageBot
+} from '@shared/localUsageMarker'
+import { effectiveLockedAccountIds } from '@shared/localLock'
 import {
   autoChoices,
   baseFromView,
@@ -277,21 +283,29 @@ export async function planVpsSync(): Promise<SyncPlan> {
     groups: remote.groups,
     bots: remote.bots.map((bot) => ({ ...bot, handle: bot.handle.trim().toLowerCase() }))
   }
-  // Remember which VPS handles live inside the HX-AIOA subtree so the usage
-  // filter can show them as "VPS only" without touching the real tree.
+  // Remember only handles that live in the VPS AIOA-dispatch root subtree
+  // (g_root_aioa, e.g. AIOA使用中/待命) as "VPS only". Real user groups are also
+  // nested under usage roots in HX-AIOA, so using aioaProtectedGroupIds here
+  // wrongly labelled every bot (619/619) as VPS-only and emptied "In use locally".
   try {
-    const protectedIds = aioaProtectedGroupIds(remoteView.groups)
-    if (protectedIds.size > 0) {
-      saveVpsAioaHandles(
-        remoteView.bots
-          .filter((bot) => protectedIds.has(bot.groupId))
-          .map((bot) => bot.handle)
-      )
-    }
+    const aioaOnlyIds = subtreeIdsUnder(remoteView.groups, AIOA_USAGE_ROOT_ID)
+    saveVpsAioaHandles(
+      remoteView.bots
+        .filter((bot) => aioaOnlyIds.has(bot.groupId))
+        .map((bot) => bot.handle)
+    )
   } catch {
     /* storage unavailable */
   }
-  const plan = planSync(localView(), remoteView, loadSyncBase(settings.url.trim()))
+  const markerGroupIds = subtreeIdsUnder(remoteView.groups, LOCAL_USAGE_ROOT_ID)
+  // Bots inside the VPS 本地使用中 marker subtree have their VPS groupId owned by
+  // the marker push; strip them from the remote diff view so sync neither pulls
+  // them nor complains that local groups differ.
+  const diffView: SyncView = {
+    groups: remoteView.groups,
+    bots: remoteView.bots.filter((bot) => !markerGroupIds.has(bot.groupId))
+  }
+  const plan = planSync(localView(), diffView, loadSyncBase(settings.url.trim()))
   if (typeof remote.groupsRev === 'number') plan.remoteRev = remote.groupsRev
   return plan
 }
@@ -312,6 +326,142 @@ function applyLocalView(view: SyncView): void {
     return pick ? { ...bot, name: pick.name, groupId: pick.groupId } : bot
   })
   withoutRecording(() => useBotStore.setState({ groups, bots }))
+}
+
+const AIOA_USAGE_ROOT_ID = 'g_root_aioa'
+
+function subtreeIdsUnder(groups: ReadonlyArray<{ id: string; parentId?: string }>, rootId: string): Set<string> {
+  const ids = new Set<string>([rootId])
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const g of groups) {
+      if (g.parentId && ids.has(g.parentId) && !ids.has(g.id)) {
+        ids.add(g.id)
+        grew = true
+      }
+    }
+  }
+  return ids
+}
+
+/** Compute what the VPS 本地使用中 marker subtree should look like right now. */
+export function computeLocalUsageMarkerForVps(
+  remoteGroups: ReadonlyArray<{ id: string; name: string; parentId?: string }>,
+  remoteBots: ReadonlyArray<{ handle: string; name: string; groupId: string }> = []
+) {
+  const state = useBotStore.getState()
+  const lockedIds = effectiveLockedAccountIds(state.remoteLock, state.groups, state.bots)
+  // Bots already dispatched by AIOA on the VPS (inside g_root_aioa) stay AIOA's.
+  const remoteAioaIds = subtreeIdsUnder(remoteGroups, AIOA_USAGE_ROOT_ID)
+  const aioaHandles = new Set(remoteBots.filter((b) => remoteAioaIds.has(b.groupId)).map((b) => b.handle.trim().toLowerCase()))
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000
+  const rows: LocalUsageBot[] = []
+  for (const bot of state.bots) {
+    const handle = usageHandleOf(bot, state.accounts)
+    if (!handle) continue
+    const accountId = bot.activeAccountId || bot.accountIds?.[0] || ''
+    const platform = state.accounts[accountId]?.platformId || bot.platformId || 'hark'
+    const locked = lockedIds.has(accountId)
+    // Recently messaged or currently open on this desktop = in use locally right now.
+    const msgs = state.messages[bot.id] ?? []
+    const lastMsgAt = msgs.length ? (msgs[msgs.length - 1]?.createdAt ?? 0) : 0
+    const activeNow = bot.id === state.selectedBotId || lastMsgAt >= dayAgo
+    rows.push({
+      handle,
+      platform,
+      local: activeNow && !aioaHandles.has(handle),
+      aioa: aioaHandles.has(handle),
+      locked
+    })
+  }
+  return buildLocalUsageProjection(rows, remoteGroups)
+}
+
+export function localUsageMarkerSignature(marker: ReturnType<typeof computeLocalUsageMarkerForVps>): string {
+  return JSON.stringify([marker.groups, marker.botGroupByHandle, marker.lockedHandles])
+}
+
+/**
+ * Push the desktop-owned 本地使用中 marker tree and the remote-dispatch lock
+ * list to the VPS. Ordinary bots go to 本地使用中/<平台>/使用中 (still dispatchable
+ * by AIOA); locked accounts go to 本地使用中/<平台>/本地锁定 and into localLocks,
+ * which the VPS REST/WS layer and HX-AIOA both refuse to dispatch.
+ */
+export async function pushLocalUsageMarkerToVps(): Promise<void> {
+  const bridge = getBridge()?.hark
+  if (!bridge?.mirrorMetadata || !bridge.mirrorPull) return
+  const settings = loadMirrorSettings()
+  if (!settings.url || !settings.token) return
+  const run = async (): Promise<void> => {
+    const remote = await bridge.mirrorPull(settings)
+    const marker = computeLocalUsageMarkerForVps(remote.groups, remote.bots)
+    const signature = localUsageMarkerSignature(marker)
+    const cacheKey = 'botark-local-usage-signature-v1'
+    try {
+      if (localStorage.getItem(cacheKey) === signature) return
+    } catch { /* ignore */ }
+    // Only send bots matched by handle (Hark handles map on VPS). Other platform
+    // bots still appear in localLocks and localLocked flags via their handles.
+    const botRows = Object.entries(marker.botGroupByHandle).map(([handle, groupId]) => ({
+      email: handle,
+      name: handle,
+      groupId
+    }))
+    // Preserve existing names from the local store or VPS rows where possible.
+    const localNameByHandle = new Map<string, string>()
+    const st = useBotStore.getState()
+    for (const b of st.bots) {
+      const h = usageHandleOf(b, st.accounts)
+      if (h) localNameByHandle.set(h, b.name)
+    }
+    for (const rb of remote.bots) {
+      const h = rb.handle.trim().toLowerCase()
+      if (!localNameByHandle.has(h)) localNameByHandle.set(h, rb.name)
+    }
+    for (const row of botRows) row.name = localNameByHandle.get(row.email) || row.name
+    // Patch only bot groupIds for marker handles without renaming them: main
+    // metadataPayload uses the supplied name, which we set to the VPS's own name.
+    for (const row of botRows) {
+      const found = remote.bots.find((rb) => rb.handle.trim().toLowerCase() === row.email)
+      if (found?.name) row.name = found.name
+    }
+    const groups = marker.groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      parentId: g.id === LOCAL_USAGE_ROOT_ID ? null : (g.parentId ?? null),
+      ...(g.order !== undefined ? { order: g.order } : {}),
+      ...(g.localUsage ? { localUsage: true } : {}),
+      ...(g.localLocked ? { localLocked: true } : {})
+    }))
+    const res = await bridge.mirrorMetadata({
+      url: settings.url,
+      token: settings.token,
+      groups,
+      bots: botRows,
+      quotas: localQuotas(),
+      localLocks: marker.lockedHandles,
+      replaceLocalUsage: true,
+      deleteGroupIds: [],
+      ...(typeof remote.groupsRev === 'number' ? { baseRev: remote.groupsRev } : {})
+    })
+    void res
+    try { localStorage.setItem(cacheKey, signature) } catch { /* ignore */ }
+  }
+  try {
+    await run()
+  } catch (error) {
+    if (isStaleRev(error)) await run()
+  }
+}
+
+let usageMarkerTimer: ReturnType<typeof setTimeout> | null = null
+/** Debounced push when locks or local usage change (never blocks the UI). */
+export function scheduleLocalUsageMarkerPush(delayMs = 3_000): void {
+  if (usageMarkerTimer) clearTimeout(usageMarkerTimer)
+  usageMarkerTimer = setTimeout(() => {
+    usageMarkerTimer = null
+    void pushLocalUsageMarkerToVps().catch(() => undefined)
+  }, delayMs)
 }
 
 /**
