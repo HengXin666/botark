@@ -88,6 +88,23 @@ export class ProxyConfigUnreadableError extends Error {
 /** Unreachable proxy used to block a partition whose real proxy cannot be read. */
 const BLOCKING_PROXY_RULE = "http://127.0.0.1:9"
 
+const FORBID_DIRECT_FALLBACK_PROXY = "socks5://127.0.0.1:18800"
+export interface ForbidDirectState { forbidDirect: boolean }
+export function readForbidDirectEnabled(): boolean {
+  try {
+    const raw = readJsonFile<{ forbidDirect?: boolean }>(join(app.getPath("userData"), "forbid-direct.json"), { forbidDirect: true }, (v): v is { forbidDirect?: boolean } => typeof v === "object" && v !== null)
+    return raw?.forbidDirect !== false
+  } catch { return true }
+}
+function writeForbidDirectEnabled(enabled: boolean): void {
+  writeJsonAtomic(join(app.getPath("userData"), "forbid-direct.json"), { forbidDirect: enabled })
+}
+let forbidDirectCache: boolean | undefined
+export function isForbidDirectEnabled(): boolean {
+  if (forbidDirectCache === undefined) forbidDirectCache = readForbidDirectEnabled()
+  return forbidDirectCache
+}
+
 /**
  * Hark polling calls loadProxyConfig/applyProxyToPartition on every request.
  * Without a cache that is a synchronous JSON read plus a keychain decrypt per
@@ -106,7 +123,10 @@ export async function loadProxyConfig(accountId: string): Promise<MuseProxyConfi
   const cached = proxyConfigCache.get(accountId)
   if (cached) return { ...cached }
   const entry = readStore()[accountId]
-  if (!entry?.enc) return cacheProxyConfig(accountId, { mode: "direct" })
+  if (!entry?.enc) {
+    if (isForbidDirectEnabled()) return cacheProxyConfig(accountId, { mode: "socks5", host: "127.0.0.1", port: 18800 })
+    return cacheProxyConfig(accountId, { mode: "direct" })
+  }
   let available = false
   try {
     available = await safeStorage.isAsyncEncryptionAvailable()
@@ -142,6 +162,9 @@ async function saveProxyConfigUnlocked(accountId: string, input: MuseProxyConfig
   const next = normalize(input)
   const store = readStore()
   if (next.mode === "direct") {
+    if (isForbidDirectEnabled()) {
+      throw new Error("禁止直连模式已开启：不能给账号设为直连（如需直连请先关闭「禁止直连」开关）")
+    }
     delete store[accountId]
     writeStore(store)
     proxyConfigCache.set(accountId, { mode: "direct" })
@@ -177,8 +200,8 @@ export async function clearProxyConfig(accountId: string): Promise<void> {
     delete store[accountId]
     writeStore(store)
   })
-  proxyConfigCache.set(accountId, { mode: "direct" })
-  await applyProxyToPartition(accountId, { mode: "direct" })
+  proxyConfigCache.delete(accountId)
+  await applyProxyToPartition(accountId)
 }
 
 
@@ -204,6 +227,10 @@ export async function applyProxyToPartition(accountId: string, cfg?: MuseProxyCo
     throw err
   }
   if (c.mode === "direct") {
+    if (isForbidDirectEnabled()) {
+      await ses.setProxy({ proxyRules: FORBID_DIRECT_FALLBACK_PROXY, proxyBypassRules: "<local>" })
+      return
+    }
     await ses.setProxy({ mode: "system" })
     return
   }
@@ -568,6 +595,25 @@ let lazyProxyHookInstalled = false
  * Every platform path also awaits applyProxyToPartition before its own
  * requests, so nothing ever goes out direct.
  */
+export async function setForbidDirectEnabled(enabled: boolean, allAccountIds: readonly string[] = []): Promise<ForbidDirectState> {
+  writeForbidDirectEnabled(enabled)
+  forbidDirectCache = enabled
+  proxyConfigCache.clear()
+  const store = readStore()
+  for (const id of allAccountIds) {
+    if (!store[id]?.enc) {
+      const ses = electronSession.fromPartition(partitionForAccount(id))
+      if (enabled) {
+        await ses.setProxy({ proxyRules: FORBID_DIRECT_FALLBACK_PROXY, proxyBypassRules: "<local>" }).catch(() => undefined)
+      } else {
+        await ses.setProxy({ mode: "system" }).catch(() => undefined)
+      }
+      await ses.closeAllConnections?.().catch(() => undefined)
+    }
+  }
+  return { forbidDirect: enabled }
+}
+
 export async function applyAllStoredProxies(log: (msg: string, err: unknown) => void = console.warn): Promise<void> {
   try {
     readStore()

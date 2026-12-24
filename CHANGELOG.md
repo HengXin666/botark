@@ -4,6 +4,25 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.12] - 2026-12-25
+
+### Added
+- **web 模式放行 `BOTARK_API_TOKEN` / `BOTARK_API_TOKEN_FILE` 引导令牌，与已有管理密钥并存（本地直连）** (#87, #86)：此前 web 模式在构造 `RestApi` 时直接丢掉 env 引导令牌，VPS 本机要直连自己的 BotArk 只能停容器往 `api-keys.json` 手工插入密钥哈希再拉起。现在不论是否启用管理密钥都读取引导令牌（显式参数 > `BOTARK_API_TOKEN` > `BOTARK_API_TOKEN_FILE`，至少 16 字符）；认证时管理密钥优先，未命中再常量时间比对引导令牌，身份记为 `env-bootstrap`；被吊销的管理密钥不会回落到引导令牌。未设置这两个变量时行为与之前完全一致。
+- `deploy/docker-compose.yml` 透传 `BOTARK_API_TOKEN` / `BOTARK_API_TOKEN_FILE`（默认空）；`.env.example`、`deploy/README.md`、`deploy/API.md` 写明用途与风险：这是管理员级凭证，建议用文件（权限 0600）并只在本机使用。
+- 同时并入 1.13.11 的「禁止直连模式开关」（e92309f，此前只在 v1.13.11 tag 上、不在 main），本版本两项都包含。
+
+### Validation
+- `restApi.test.ts` 新增用例：web 模式下引导令牌与管理密钥都能认证，错误或已吊销的令牌返回 401。CI 在本 PR 上跑 `npm test` / typecheck / build。
+
+## [1.13.11] - 2026-12-25
+
+### Added
+- **禁止直连模式开关（默认开启 = 强制走代理）**: 设置 → 代理池与自动分配 新增「禁止直连模式」开关，默认开启。开启时任何账号都不允许直连本机网络：未单独绑定代理的账号自动使用 BotArk 内置 mihomo 负载均衡代理（socks5://127.0.0.1:18800），代理分区强制走代理且拒绝「设为直连」保存；开启「允许直连」后才恢复 system 直连。新增 IPC getForbidDirect/setForbidDirect 持久化到 forbid-direct.json。
+- 上一版本附带的「本地锁定 / 禁止远程调度」保持不变，本版本单独把「直连（本机裸连）」与「锁定（禁止远程调度）」分开控制。
+
+### Validation
+- TZ=UTC npx vitest run 全量通过；npm run typecheck 通过；accountProxy.test.ts 17 用例通过（默认禁止直连走 18800 负载均衡代理、显式关闭开关后才走 system 直连）。
+
 ## [1.13.10] - 2026-12-25
 
 ### Added
