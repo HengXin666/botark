@@ -168,6 +168,36 @@ async function json(path: string, init: RequestInit = {}): Promise<{ status: num
   return { status: response.status, body: await response.json() }
 }
 
+describe('env bootstrap token alongside managed keys', () => {
+  it('authenticates the env token and managed keys, rejects others', async () => {
+    const managed = 'bk_managed-test-key'
+    const mixed = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => snapshot,
+      invokeIpc: async () => ({ ok: true, data: {} }),
+      apiToken: TOKEN,
+      authenticateKey: (t: string) => (t === managed ? { id: 'key1', name: 'managed' } : null)
+    } as never)
+    const srv = createServer((req, res) => {
+      void mixed.handle(req, res, new URL(req.url || '/', 'http://localhost'))
+    })
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    const addr = srv.address() as { port: number }
+    const get = (token: string) =>
+      fetch(`http://127.0.0.1:${addr.port}/api/v1/accounts`, {
+        headers: { authorization: `Bearer ${token}` }
+      })
+    try {
+      expect((await get(TOKEN)).status).toBe(200)
+      expect((await get(managed)).status).toBe(200)
+      expect((await get('bk_revoked-or-wrong')).status).toBe(401)
+      expect((await get('wrong-env-token-123456')).status).toBe(401)
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()))
+    }
+  })
+})
+
 describe('rest api v1', () => {
   it('health is public and reports bearer auth', async () => {
     const { status, body } = await json('/api/v1/health')

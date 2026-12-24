@@ -30,6 +30,11 @@ services:
       # Optional: public origin for Origin checks when the proxy rewrites Host.
       BOTARK_WEB_PUBLIC_ORIGIN: "${BOTARK_WEB_PUBLIC_ORIGIN:-}"
       # API keys are created and revoked from the admin Settings UI.
+      # Optional operator bootstrap token for local direct API access
+      # (identity env-bootstrap). Prefer the file form with 0600 perms;
+      # treat it as an admin credential. Empty = disabled.
+      BOTARK_API_TOKEN: "${BOTARK_API_TOKEN:-}"
+      BOTARK_API_TOKEN_FILE: "${BOTARK_API_TOKEN_FILE:-}"
       # Optional exact origin for browser-based external API clients.
       BOTARK_API_CORS_ORIGIN: "${BOTARK_API_CORS_ORIGIN:-}"
       # node-maint intelligence service (host network on the same VPS).

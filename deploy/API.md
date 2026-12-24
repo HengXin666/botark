@@ -23,6 +23,14 @@ The key is separate from the browser site password. Treat it as an admin
 credential: it can read the whole workspace and send messages through connected
 accounts.
 
+Headless deployments can also set an operator bootstrap token via
+`BOTARK_API_TOKEN` or `BOTARK_API_TOKEN_FILE` (at least 16 characters). It
+authenticates as the `env-bootstrap` identity alongside managed keys and is
+meant for local direct access from the host itself, e.g. when neither a
+managed-key plaintext nor the site password is available on the machine.
+It is disabled unless explicitly configured; prefer the file form with
+`0600` permissions.
+
 If a browser-based client is hosted on another origin, set
 `BOTARK_API_CORS_ORIGIN` to that exact origin. Native mobile apps do not need
 CORS.

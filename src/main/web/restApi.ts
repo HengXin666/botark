@@ -544,9 +544,14 @@ export class RestApi {
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean)
-    // Managed keys are authoritative; legacy env token is only used by
-    // standalone RestApi callers that do not provide a key store.
-    const token = options.authenticateKey ? undefined : readApiToken(options.apiToken)
+    // Managed keys stay authoritative for bk_ credentials. The env bootstrap
+    // token (BOTARK_API_TOKEN / BOTARK_API_TOKEN_FILE) is an additional,
+    // operator-held identity for local direct access: it only exists when
+    // the operator explicitly configures it, so default deployments are
+    // unchanged. It exists because a headless VPS deployment may have no
+    // plaintext site password and no managed-key plaintext on the host,
+    // which otherwise leaves the local operator with no supported way in.
+    const token = readApiToken(options.apiToken)
     if (token !== undefined && token.length < 16) {
       throw new Error('[api] BOTARK_API_TOKEN must be at least 16 characters')
     }
@@ -821,9 +826,13 @@ export class RestApi {
   private authenticate(req: IncomingMessage): ApiKeyIdentity | null {
     const supplied = tokenFromRequest(req)
     if (!supplied) return null
-    // In web mode the managed key store is authoritative: a revoked key can
-    // never fall back to an environment token.
-    if (this.authenticateKey) return this.authenticateKey(supplied)
+    // Managed keys first. A revoked managed key still matches nothing: it
+    // only authenticates below if it happens to equal the operator's env
+    // token, which is a separate secret the operator chose.
+    if (this.authenticateKey) {
+      const identity = this.authenticateKey(supplied)
+      if (identity) return identity
+    }
     if (!this.tokenHash) return null
     const digest = sha256(supplied)
     if (digest.length !== this.tokenHash.length || !timingSafeEqual(digest, this.tokenHash)) return null
