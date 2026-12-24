@@ -4,6 +4,16 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.12] - 2026-12-25
+
+### Added
+- **web 模式放行 `BOTARK_API_TOKEN` / `BOTARK_API_TOKEN_FILE` 引导令牌，与已有管理密钥并存（本地直连）** (#87, #86)：此前 web 模式在构造 `RestApi` 时直接丢掉 env 引导令牌，VPS 本机要直连自己的 BotArk 只能停容器往 `api-keys.json` 手工插入密钥哈希再拉起。现在不论是否启用管理密钥都读取引导令牌（显式参数 > `BOTARK_API_TOKEN` > `BOTARK_API_TOKEN_FILE`，至少 16 字符）；认证时管理密钥优先，未命中再常量时间比对引导令牌，身份记为 `env-bootstrap`；被吊销的管理密钥不会回落到引导令牌。未设置这两个变量时行为与之前完全一致。
+- `deploy/docker-compose.yml` 透传 `BOTARK_API_TOKEN` / `BOTARK_API_TOKEN_FILE`（默认空）；`.env.example`、`deploy/README.md`、`deploy/API.md` 写明用途与风险：这是管理员级凭证，建议用文件（权限 0600）并只在本机使用。
+- 同时并入 1.13.11 的「禁止直连模式开关」（e92309f，此前只在 v1.13.11 tag 上、不在 main），本版本两项都包含。
+
+### Validation
+- `restApi.test.ts` 新增用例：web 模式下引导令牌与管理密钥都能认证，错误或已吊销的令牌返回 401。CI 在本 PR 上跑 `npm test` / typecheck / build。
+
 ## [1.13.11] - 2026-12-25
 
 ### Added
