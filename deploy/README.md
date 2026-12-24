@@ -39,6 +39,7 @@ Other auth variables:
 | `BOTARK_WEB_TRUST_PROXY` | `0` | Set to `1` behind SafeLine/Nginx/Caddy so X-Forwarded-For is used for login throttling and X-Forwarded-Proto for Secure cookies. |
 | `BOTARK_WEB_COOKIE_SECURE` | `0` | Set to `1` when users access the site over HTTPS. |
 | `BOTARK_WEB_PUBLIC_ORIGIN` | empty | Optional public origin (e.g. `https://botark.example.com`) for Origin checks if the proxy rewrites Host. |
+| `BOTARK_API_TOKEN` / `BOTARK_API_TOKEN_FILE` | empty | Optional operator bootstrap token for local direct REST API access (identity `env-bootstrap`, audited separately from managed keys). Only active when explicitly set; prefer the file form with `0600` permissions and treat it as an admin credential. |
 | `BOTARK_API_CORS_ORIGIN` | empty | Optional comma-separated origin list allowed by the REST API for browser clients (for example `https://aioa.example.com`); native mobile apps do not need it. |
 | `NODE_MAINT_BASE_URL` | `http://host.docker.internal:28530` | Optional node-maint endpoint. The Compose file maps `host.docker.internal` to the VPS bridge gateway; expose node-maint's loopback API on that gateway (for example with a scoped `socat` service) if BotArk should pull proxy nodes from it. |
 | `UR_POOL_SUB_URL` | empty | Optional UR pool subscription endpoint, e.g. `http://host.docker.internal:28540/sub/ur-pool.yaml`. When set, BotArk imports the subscription on startup and retries it before a random proxy rotation reports exhaustion. |
