@@ -112,6 +112,8 @@ export interface WebViewBridge {
  * (`npm run dev:web`) there is no preload and `window.electron` is undefined.
  */
 export interface MuseBridge {
+  getForbidDirect(): Promise<{ forbidDirect: boolean }>
+  setForbidDirect(enabled: boolean): Promise<{ forbidDirect: boolean }>
   ensure(request: MuseEnsureRequest): Promise<MuseSessionStatus>
   rpc(request: MuseRpcRequest): Promise<unknown>
   status(accountId: string): Promise<MuseSessionStatus | null>

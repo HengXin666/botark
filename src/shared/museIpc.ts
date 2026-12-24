@@ -50,6 +50,8 @@ export const MUSE_CHANNELS = {
   /** Chunked fs.write eager upload → file_ref path. */
   uploadWorkspaceFile: 'bothub:muse:files:upload',
   getProxy: 'bothub:muse:proxy:get',
+  getForbidDirect: 'bothub:muse:proxy:forbid-direct:get',
+  setForbidDirect: 'bothub:muse:proxy:forbid-direct:set',
   setProxy: 'bothub:muse:proxy:set',
   testProxy: 'bothub:muse:proxy:test',
   listProxyPool: 'bothub:muse:proxy-pool:list',

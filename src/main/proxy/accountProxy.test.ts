@@ -24,7 +24,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../webContentsViewManager', () => ({ partitionForAccount: (id: string) => `persist:test-${id}` }))
 
-const { applyAllStoredProxies, applyProxyToPartition, loadProxyConfig, ProxyConfigUnreadableError, storedAccountForStoragePath } =
+const { applyAllStoredProxies, applyProxyToPartition, loadProxyConfig, setForbidDirectEnabled, ProxyConfigUnreadableError, storedAccountForStoragePath } =
   await import('./accountProxy')
 const { parseSubscription, subscriptionNodesToLines } = await import('./subscription')
 
@@ -48,10 +48,23 @@ describe('account proxy fails closed', () => {
     expect(setProxy).toHaveBeenCalledWith(expect.objectContaining({ proxyRules: 'http://127.0.0.1:9' }))
   })
 
-  it('accounts without a proxy use system network stack', async () => {
-    await expect(loadProxyConfig('nobody')).resolves.toEqual({ mode: 'direct' })
+  it('forbids direct by default and routes unconfigured accounts through the fallback proxy', async () => {
+    await expect(loadProxyConfig('nobody')).resolves.toMatchObject({ mode: 'socks5', host: '127.0.0.1', port: 18800 })
     await applyProxyToPartition('nobody')
-    expect(setProxy).toHaveBeenCalledWith({ mode: 'system' })
+    expect(setProxy).toHaveBeenCalledWith(expect.objectContaining({ proxyRules: expect.stringContaining('socks5://127.0.0.1:18800') }))
+  })
+
+  it('allows direct system network stack only when forbidDirect is explicitly turned off', async () => {
+    writeFileSync(join(dir, 'forbid-direct.json'), JSON.stringify({ forbidDirect: false }))
+    await setForbidDirectEnabled(false, ['nobody2'])
+    try {
+      await expect(loadProxyConfig('nobody2')).resolves.toEqual({ mode: 'direct' })
+      await applyProxyToPartition('nobody2')
+      expect(setProxy).toHaveBeenCalledWith({ mode: 'system' })
+    } finally {
+      writeFileSync(join(dir, 'forbid-direct.json'), JSON.stringify({ forbidDirect: true }))
+      await setForbidDirectEnabled(true)
+    }
   })
 
   it('does not open every stored partition at startup', async () => {
