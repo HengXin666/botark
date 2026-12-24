@@ -270,6 +270,24 @@ export function registerMuseIpc(): void {
     })
   })
 
+  ipcMain.handle(MUSE_CHANNELS.getForbidDirect, async () => {
+    return { forbidDirect: (await import('../proxy/accountProxy')).isForbidDirectEnabled() }
+  })
+
+  ipcMain.handle(MUSE_CHANNELS.setForbidDirect, async (_event, enabled: unknown) => {
+    if (typeof enabled !== 'boolean') throw new TypeError('Invalid forbidDirect flag')
+    const { setForbidDirectEnabled } = await import('../proxy/accountProxy')
+    const fs = await import('node:fs')
+    const pathMod = await import('node:path')
+    const { app } = await import('electron')
+    const { partitionForAccount } = await import('../webContentsViewManager')
+    let dirNames: string[] = []
+    try { dirNames = fs.readdirSync(pathMod.join(app.getPath('userData'), 'Partitions')) } catch { dirNames = [] }
+    const prefix = partitionForAccount('').replace('persist:', '')
+    const ids = dirNames.filter((d) => d.startsWith(prefix)).map((d) => d.slice(prefix.length))
+    return setForbidDirectEnabled(enabled, ids)
+  })
+
   ipcMain.handle(MUSE_CHANNELS.getProxy, async (_event, accountId: unknown) => {
     if (typeof accountId !== 'string') throw new TypeError('Invalid accountId')
     return getProxyView(accountId)

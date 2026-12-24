@@ -4,6 +4,15 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.11] - 2026-12-25
+
+### Added
+- **禁止直连模式开关（默认开启 = 强制走代理）**: 设置 → 代理池与自动分配 新增「禁止直连模式」开关，默认开启。开启时任何账号都不允许直连本机网络：未单独绑定代理的账号自动使用 BotArk 内置 mihomo 负载均衡代理（socks5://127.0.0.1:18800），代理分区强制走代理且拒绝「设为直连」保存；开启「允许直连」后才恢复 system 直连。新增 IPC getForbidDirect/setForbidDirect 持久化到 forbid-direct.json。
+- 上一版本附带的「本地锁定 / 禁止远程调度」保持不变，本版本单独把「直连（本机裸连）」与「锁定（禁止远程调度）」分开控制。
+
+### Validation
+- TZ=UTC npx vitest run 全量通过；npm run typecheck 通过；accountProxy.test.ts 17 用例通过（默认禁止直连走 18800 负载均衡代理、显式关闭开关后才走 system 直连）。
+
 ## [1.13.10] - 2026-12-25
 
 ### Added

@@ -65,6 +65,8 @@ const bridge: BotHubBridge = {
     clearPartition: (accountId) => ipcRenderer.invoke(WEB_VIEW_CHANNELS.clearPartition, accountId)
   },
   muse: {
+    getForbidDirect: () => ipcRenderer.invoke(MUSE_CHANNELS.getForbidDirect),
+    setForbidDirect: (enabled: boolean) => ipcRenderer.invoke(MUSE_CHANNELS.setForbidDirect, enabled),
     ensure: (request) => ipcRenderer.invoke(MUSE_CHANNELS.ensure, request),
     rpc: (request) => ipcRenderer.invoke(MUSE_CHANNELS.rpc, request),
     status: (accountId) => ipcRenderer.invoke(MUSE_CHANNELS.status, accountId),

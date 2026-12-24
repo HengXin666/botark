@@ -140,6 +140,8 @@ export function SettingsView() {
     imported: { total: number; exported: number; http: number; socks5: number; with_auth: number }
   }>({ subscriptions: [], imported: { total: 0, exported: 0, http: 0, socks5: 0, with_auth: 0 } })
   const [accountProxies, setAccountProxies] = useState<Record<string, MuseProxyView>>({})
+  const [forbidDirect, setForbidDirect] = useState<boolean>(true)
+  const [forbidDirectBusy, setForbidDirectBusy] = useState(false)
   const [dotMetaMap, setDotMetaMap] = useState<Record<string, DotStoredMeta>>({})
   const [rawProxyText, setRawProxyText] = useState('')
   const [subscriptionUrl, setSubscriptionUrl] = useState('')
@@ -215,6 +217,10 @@ export function SettingsView() {
       if (muse.listProxyPool) {
         const items = await muse.listProxyPool()
         setPool(items)
+      }
+      if (muse.getForbidDirect) {
+        const fd = await muse.getForbidDirect()
+        setForbidDirect(fd.forbidDirect)
       }
       if (muse.getProxy) {
         const nextMap: Record<string, MuseProxyView> = {}
@@ -1445,6 +1451,10 @@ export function SettingsView() {
                                       {px.mode}://{px.username ? `${px.username}@` : ''}
                                       {px.host}:{px.port}
                                     </span>
+                                  ) : forbidDirect ? (
+                                    <span className="rounded-md bg-accent-50 px-1.5 py-0.5 text-[11px] font-medium text-accent-600">
+                                      负载均衡代理 (127.0.0.1:18800)
+                                    </span>
                                   ) : (
                                     <span className="rounded-md bg-sunken px-1.5 py-0.5 text-[11px] text-ink-muted">
                                       直连 (无代理)
@@ -2212,6 +2222,60 @@ export function SettingsView() {
 
             {settingsTab === 'proxy-pool' && (
               <div className="flex flex-col gap-5 animate-veil-in">
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+                      <ShieldCheck className="size-4 text-accent-600" /> 禁止直连模式（强制代理出口）
+                    </div>
+                    <p className="mt-1 text-[12.5px] text-ink-secondary">
+                      关闭时（默认）任何账号都不允许使用本机直连：没有单独配置代理的账号自动走本地负载均衡代理（127.0.0.1:18800）或自动分配代理池节点；开启「允许直连」后才允许直连账号裸连。
+                    </p>
+                    <p className="mt-1 text-[11.5px] text-ink-muted">
+                      当前状态：{forbidDirect ? '禁止直连已开启（全部走代理）' : '允许直连（未配代理的账号将直连本机网络）'} · 代理池可用节点 {pool.length}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {forbidDirect && pool.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={forbidDirectBusy}
+                        onClick={() => {
+                          setForbidDirectBusy(true)
+                          const ids = allAccounts.map((a) => a.id)
+                          void getBridge()?.muse.assignProxyPool(ids)
+                            .then(() => refreshProxiesAndPool())
+                            .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+                            .finally(() => setForbidDirectBusy(false))
+                        }}
+                      >
+                        <Shuffle className="size-3.5" /> 给未分配账号绑定专属代理
+                      </Button>
+                    )}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!forbidDirect}
+                      disabled={forbidDirectBusy}
+                      onClick={() => {
+                        const next = !forbidDirect // next forbidDirect
+                        setForbidDirectBusy(true)
+                        const m = getBridge()?.muse
+                        if (!m?.setForbidDirect) return
+                        void m.setForbidDirect(next)
+                          .then((res) => { setForbidDirect(res.forbidDirect); return refreshProxiesAndPool() })
+                          .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+                          .finally(() => setForbidDirectBusy(false))
+                      }}
+                      className={cn(
+                        'rounded-full px-4 py-1.5 text-[12.5px] font-medium transition-colors',
+                        forbidDirect ? 'bg-accent-600 text-white hover:bg-accent-700' : 'bg-sunken text-ink-secondary hover:bg-hover'
+                      )}
+                    >
+                      {forbidDirect ? '禁止直连：开（点此允许直连）' : '禁止直连：关（点此强制代理）'}
+                    </button>
+                  </div>
+                </div>
                 <div className="rounded-2xl border border-line bg-surface p-4 shadow-soft">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
