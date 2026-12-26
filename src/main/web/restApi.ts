@@ -1630,7 +1630,7 @@ export class RestApi {
           throw new ApiError(501, 'platform_not_supported', '连接接口先支持 Loai')
         }
         const bot = snapshot.bots.find((row) => row.activeAccountId === parts[3])
-        const status = (await this.invokeIpc(LOAI_CHANNELS.ensure, [
+        const status = (await this.invokeIpc(MUSE_CHANNELS.ensure, [
           { botId: bot?.id ?? 'loai', accountId: parts[3] }
         ])) as Record<string, unknown> | null
         sendJson(res, 200, {

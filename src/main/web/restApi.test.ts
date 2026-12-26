@@ -305,7 +305,7 @@ describe('rest api v1', () => {
         pendingApprovals: 2
       })
       expect(seen).toEqual([
-        { channel: LOAI_CHANNELS.ensure, args: [{ botId: 'bot-loai', accountId: 'l1' }] }
+        { channel: MUSE_CHANNELS.ensure, args: [{ botId: 'bot-loai', accountId: 'l1' }] }
       ])
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()))
