@@ -538,7 +538,7 @@ export class MuseAdapter implements PlatformAdapter {
     return pending
   }
 
-  private async autoApprove(accountId: string, pending: MmaiApproval[]): Promise<void> {
+  private async autoApprove(accountId: string, pending: MuseApproval[]): Promise<void> {
     for (const approval of pending) {
       const key = `${accountId}:${approval.id}`
       if (this.autoApproved.has(key)) continue
