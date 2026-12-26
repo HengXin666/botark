@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.13.20
+
+- 新增全局自动审批总开关（设置 → 总览）：打开后审批弹出自动点「总是允许」，不再手动点。
+
 All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]

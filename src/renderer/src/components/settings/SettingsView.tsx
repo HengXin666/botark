@@ -48,6 +48,7 @@ import { platformIcon } from '@/lib/platformIcons'
 import { HermesAccountsSettingsPanel } from '@/components/hermes/HermesAccountsSettingsPanel'
 import { MobileSyncSettingsPanel } from '@/components/mobile-sync/MobileSyncSettingsPanel'
 import { ApiKeysSection } from '@/components/settings/ApiKeysSection'
+import { isAutoApproveEnabled, setAutoApproveEnabled } from '@shared/autoApprove'
 import { WebPasswordSettings } from '@/components/settings/WebPasswordSettings'
 import { useBotStore } from '@/store/botStore'
 import { usePrefsStore, type Locale, type ThemePref } from '@/store/prefsStore'
@@ -141,6 +142,7 @@ export function SettingsView() {
   }>({ subscriptions: [], imported: { total: 0, exported: 0, http: 0, socks5: 0, with_auth: 0 } })
   const [accountProxies, setAccountProxies] = useState<Record<string, MuseProxyView>>({})
   const [forbidDirect, setForbidDirect] = useState<boolean>(true)
+  const [autoApprove, setAutoApprove] = useState<boolean>(() => isAutoApproveEnabled())
   const [forbidDirectBusy, setForbidDirectBusy] = useState(false)
   const [dotMetaMap, setDotMetaMap] = useState<Record<string, DotStoredMeta>>({})
   const [rawProxyText, setRawProxyText] = useState('')
@@ -1033,6 +1035,26 @@ export function SettingsView() {
                       <ShieldAlert className="size-3.5" /> 凭据清理与导出
                     </Button>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+                      <ShieldCheck className="size-4 text-accent-600" /> 自动审批（全局总开关）
+                    </div>
+                    <p className="mt-1 text-[12.5px] text-ink-secondary">
+                      打开后，只要弹出审批就自动点「总是允许」，不用再手动点。关闭则保持手动审批卡片。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoApprove}
+                    onClick={() => { const next = !autoApprove; setAutoApprove(next); setAutoApproveEnabled(next) }}
+                    className={cn('rounded-full px-4 py-1.5 text-[12.5px] font-medium transition-colors', autoApprove ? 'bg-accent-600 text-white hover:bg-accent-700' : 'bg-sunken text-ink-secondary hover:bg-hover')}
+                  >
+                    {autoApprove ? '自动审批：开（点此关闭）' : '自动审批：关（点此开启）'}
+                  </button>
                 </div>
 
                 {/* Top KPI Cards */}
