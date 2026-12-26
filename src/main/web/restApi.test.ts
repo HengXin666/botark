@@ -252,6 +252,66 @@ describe('rest api v1', () => {
   })
 
 
+  it('connects a Loai account session through the ensure IPC', async () => {
+    const loaiSnapshot = {
+      ...snapshot,
+      bots: [
+        {
+          id: 'bot-loai',
+          platformId: 'meta-loai',
+          name: 'Loai One',
+          groupId: 'g1',
+          activeAccountId: 'l1',
+          lastActivityAt: Date.now()
+        }
+      ],
+      accounts: {
+        l1: {
+          id: 'l1',
+          platformId: 'meta-loai',
+          displayName: 'Loai One',
+          handle: 'loai@example.com',
+          status: 'offline'
+        }
+      }
+    } as unknown as MobileWorkspaceSnapshot
+    const seen: Array<{ channel: string; args: unknown[] }> = []
+    const connectApi = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => loaiSnapshot,
+      invokeIpc: async (channel, args) => {
+        seen.push({ channel, args })
+        return { signedIn: true, ready: false, phase: 'connecting', pendingApprovals: 2 }
+      },
+      apiToken: TOKEN
+    })
+    const srv = createServer((req, res) => {
+      void connectApi.handle(req, res, new URL(req.url || '/', 'http://localhost'))
+    })
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    const addr = srv.address() as { port: number }
+    try {
+      const response = await fetch(`http://127.0.0.1:${addr.port}/api/v1/accounts/l1/connect`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+        body: '{}'
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        ok: true,
+        accountId: 'l1',
+        signedIn: true,
+        phase: 'connecting',
+        pendingApprovals: 2
+      })
+      expect(seen).toEqual([
+        { channel: LOAI_CHANNELS.ensure, args: [{ botId: 'bot-loai', accountId: 'l1' }] }
+      ])
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()))
+    }
+  })
+
   it('reports per-field counters from the workspace metadata patch', async () => {
     const muted = new RestApi({
       version: '1.0.0-test',

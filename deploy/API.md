@@ -461,6 +461,13 @@ Accepts the same optional `media` array and limits as the project endpoint.
 When the bot has no active project, the main conversation is resolved first
 and the images are uploaded into it.
 
+### `POST /api/v1/accounts/:accountId/connect`
+
+Connect a Loai account session headlessly (creates the account web session
+without waiting for the Web UI startup queue). Returns `signedIn`, `ready`,
+`phase`, `phaseDetail` and `pendingApprovals`. Other platforms return
+`501 platform_not_supported`.
+
 ## Quota
 
 ### `GET /api/v1/accounts/:accountId/quota`
