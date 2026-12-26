@@ -154,10 +154,7 @@ function normalizeGroupName(name: string): string {
 export function restoreAutoGroupedBots(): number {
   if (typeof localStorage === 'undefined') return 0
   const state = useBotStore.getState()
-  const hasQuotaGroup = state.groups.some((group) =>
-    QUOTA_GROUP_NAMES.includes(group.name.trim())
-  )
-  if (localStorage.getItem(RESTORE_KEY) && !hasQuotaGroup) return 0
+  if (localStorage.getItem(RESTORE_KEY)) return 0
   if (!state.bots.some((bot) => LEGACY_GROUP_BY_BOT.has(bot.id))) {
     localStorage.setItem(RESTORE_KEY, '1')
     return 0

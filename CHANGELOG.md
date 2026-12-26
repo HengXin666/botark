@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.13] - 2026-12-26
+
+### Fixed
+- **启动恢复逻辑重复执行导致 Pro1/Pro2 被搬空**: `restoreAutoGroupedBots()` 原先只在 `botark:auto-group-restore-v2` 已存在且没有 `无月额度`/`月额度(耗尽)` 分组时提前返回, 一旦额度组出现(例如 `无月额度`/`额度0`)就会在每次启动时重跑, 按历史名单把 Pro1/Pro2 的 bot 搬回 Workspace 并删除额度组. 现在只要恢复标记存在即直接返回, 恢复只执行一次; 新增 `restoreAutoGroupedBots` 用例覆盖额度组出现后不再搬动与重建额度组后的幂等性.
+
+### Validation
+- `harkPoolSync.test.ts` 新增两个用例; CI 在本版本运行 `npm test` / typecheck / build.
+
 ## [1.13.12] - 2026-12-25
 
 ### Added
