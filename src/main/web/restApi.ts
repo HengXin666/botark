@@ -473,6 +473,7 @@ function findTokenUsage(value: unknown, depth = 0): { promptTokens: number; comp
 }
 
 export class RestApi {
+  private readonly pendingLoaiSessions = new Map<string, string>()
   private readonly version: string
   private readonly getSnapshot: () => MobileWorkspaceSnapshot | null
   private readonly invokeIpc: (channel: string, args: unknown[]) => Promise<unknown>
@@ -936,7 +937,9 @@ export class RestApi {
   ): Promise<Record<string, unknown>> {
     const snapshot = this.snapshot()
     const bot = botId ? this.findBot(snapshot, botId) : null
-    const sessionId = projectId || (bot ? stringValue(bot['activeSessionId']) || null : null)
+    const sessionId =
+      (projectId ? (this.pendingLoaiSessions.get(projectId) ?? (projectId.startsWith('loai_new_') ? null : projectId)) : null) ||
+      (bot && !projectId ? stringValue(bot['activeSessionId']) || null : null)
     const status = (await this.invokeIpc(MUSE_CHANNELS.ensure, [
       { botId: botId ?? 'loai', accountId }
     ])) as Record<string, unknown> | null
@@ -980,6 +983,7 @@ export class RestApi {
         const replyText =
           stringValue(result?.['text']) || stringValue(result?.['reply']) || stringValue(result?.['display_text'])
         const replySessionId = stringValue(result?.['session_id']) || sessionId || ''
+        if (projectId?.startsWith('loai_new_') && replySessionId) this.pendingLoaiSessions.set(projectId, replySessionId)
         if (!replyText) throw new Error('Loai 已收到消息，但等待超时仍没有回复')
         this.runStarted(messageId)
         const replyId = stringValue(result?.['assistant_message_id']) || 'loai_reply_' + randomBytes(6).toString('hex')
@@ -1612,6 +1616,10 @@ export class RestApi {
         const account = this.findAccount(this.snapshot(), parts[3])
         if (accountPlatform(account) === 'meta-muse') {
           await this.ensureLoaiSignedIn(parts[3])
+          if (parts[5]?.startsWith('loai_new_') && !this.pendingLoaiSessions.has(parts[5])) {
+            sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], messages: [], hasMore: false, nextBefore: null })
+            return true
+          }
           const rows = (await this.invokeIpc(MUSE_CHANNELS.listSessions, [parts[3]])) as Array<Record<string, unknown>>
           const projects = (Array.isArray(rows) ? rows : [])
             .filter((row) => row['archived'] !== true && stringValue(row['id']))
@@ -1746,13 +1754,12 @@ export class RestApi {
         const body = await readJsonBody(req)
         if (accountPlatform(account) === 'meta-muse') {
           await this.ensureLoaiSignedIn(parts[3])
-          const started = (await this.invokeIpc(MUSE_CHANNELS.startSession, [parts[3]])) as Record<string, unknown> | null
-          const sessionId = stringValue(started?.['sessionId'])
-          if (!sessionId) throw new ApiError(502, 'session_not_created', 'Loai 新建会话失败')
+          // Loai 新会话由第一条消息创建 (session.start 上游不可用), 先给占位 id, 发送时映射到真实会话
+          const placeholder = 'loai_new_' + randomBytes(8).toString('hex')
           sendJson(res, 200, {
             ok: true,
             accountId: parts[3],
-            project: { id: sessionId, title: stringValue(body['title']) || null, kind: 'project' }
+            project: { id: placeholder, title: stringValue(body['title']) || null, kind: 'project' }
           })
           return true
         }
@@ -1775,7 +1782,7 @@ export class RestApi {
           await this.ensureLoaiSignedIn(parts[3])
           const rows = (await this.invokeIpc(MUSE_CHANNELS.loadSessionHistory, [
             parts[3],
-            parts[5]
+            this.pendingLoaiSessions.get(parts[5]!) ?? parts[5]
           ])) as Array<Record<string, unknown>>
           const all = (Array.isArray(rows) ? rows : []).map((row) => ({
             id: stringValue(row['id']),
