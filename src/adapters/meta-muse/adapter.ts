@@ -1,5 +1,6 @@
 import { statusAfterSendFailure } from '../sendFailure'
 import { createId } from '@shared/id'
+import { autoApproveDecision, isAutoApproveEnabled } from '@shared/autoApprove'
 import type { MuseMainEvent } from '@shared/ipc'
 import { getBotHubBridge } from './electronBridge'
 import {
@@ -141,6 +142,7 @@ export class MuseAdapter implements PlatformAdapter {
   private readonly statuses = new Map<string, ConnectionStatus>()
   private readonly listeners = new Set<AdapterListener>()
   private readonly pendingApprovals = new Map<string, MuseApproval[]>()
+  private readonly autoApproved = new Set<string>()
   /** Keys `${accountId}:${conversationId}` delivered via main-process stream events. */
   private readonly streamDelivered = new Set<string>()
   /** onAccepted of the send in flight: the first stream event proves the platform took it. */
@@ -198,6 +200,7 @@ export class MuseAdapter implements PlatformAdapter {
         this.pendingApprovals.set(event.accountId, pending)
         this.emit({ type: 'approvals', accountId: event.accountId, pending })
         if (pending.length > 0) this.setStatus(event.accountId, 'attention')
+        if (pending.length > 0 && isAutoApproveEnabled()) void this.autoApprove(event.accountId, pending)
         break
       }
       case 'sent':
@@ -531,7 +534,24 @@ export class MuseAdapter implements PlatformAdapter {
     this.pendingApprovals.set(accountId, pending)
     this.emit({ type: 'approvals', accountId, pending })
     if (pending.length) this.setStatus(accountId, 'attention')
+    if (pending.length && isAutoApproveEnabled()) void this.autoApprove(accountId, pending)
     return pending
+  }
+
+  private async autoApprove(accountId: string, pending: MmaiApproval[]): Promise<void> {
+    for (const approval of pending) {
+      const key = `${accountId}:${approval.id}`
+      if (this.autoApproved.has(key)) continue
+      const decision = autoApproveDecision(approval.decisionOptions)
+      if (!decision) continue
+      this.autoApproved.add(key)
+      try {
+        await this.decideApproval(accountId, approval.id, decision)
+      } catch (error) {
+        this.autoApproved.delete(key)
+        console.warn('[mmai] autoApprove', error)
+      }
+    }
   }
 
   async decideApproval(accountId: string, approvalId: string, decision: ApprovalDecision): Promise<void> {
