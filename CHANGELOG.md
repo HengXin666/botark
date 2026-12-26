@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.15] - 2026-12-26
+
+### Added
+- **REST 发送接口支持 Loai**: `POST /api/v1/bots/:botId/messages` 对 meta-loai 账号不再返回 501, 改走 Loai `chat.stream` (先 ensure 会话, 未登录返回 409 `loai_signed_out`)。返回契约与 Hark 一致 (`accepted` + `messageId` + `projectId`/`sessionId`), 回复经 SSE 与 webhook complete 送达 (`replyTo` 为发送的 messageId); 图片 media 转 Loai image item。HX-AIOA 经云网关调度 Loai Bot 因此可达。(#93)
+
+### Validation
+- `restApi.test.ts` 新增 Loai 发送用例; CI 运行 test / typecheck / build。
+
 ## [1.13.14] - 2026-12-26
 
 ### Fixed

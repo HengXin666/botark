@@ -252,6 +252,73 @@ describe('rest api v1', () => {
   })
 
 
+  it('sends to a Loai bot through chat.stream instead of returning 501', async () => {
+    const loaiSnapshot = {
+      ...snapshot,
+      bots: [
+        {
+          id: 'bot-loai',
+          platformId: 'meta-muse',
+          name: 'Loai One',
+          groupId: 'g1',
+          activeAccountId: 'l1',
+          activeSessionId: 'sess-1',
+          lastActivityAt: Date.now()
+        }
+      ],
+      accounts: {
+        l1: {
+          id: 'l1',
+          platformId: 'meta-muse',
+          displayName: 'Loai One',
+          handle: 'loai@example.com',
+          status: 'online'
+        }
+      }
+    } as unknown as MobileWorkspaceSnapshot
+    const seen: Array<{ channel: string; args: unknown[] }> = []
+    const sendApi = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => loaiSnapshot,
+      invokeIpc: async (channel, args) => {
+        seen.push({ channel, args })
+        if (channel === MUSE_CHANNELS.ensure) return { signedIn: true, ready: true, phase: 'ready' }
+        if (channel === MUSE_CHANNELS.rpc) {
+          return { session_id: 'sess-1', message_id: 'm-user', text: '收到', assistant_message_id: 'm-bot' }
+        }
+        return { ok: false, status: 404, message: 'not mocked' }
+      },
+      apiToken: TOKEN
+    })
+    const srv = createServer((req, res) => {
+      void sendApi.handle(req, res, new URL(req.url || '/', 'http://localhost'))
+    })
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    const addr = srv.address() as { port: number }
+    try {
+      const response = await fetch(`http://127.0.0.1:${addr.port}/api/v1/bots/bot-loai/messages`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: '接入说明' })
+      })
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as Record<string, unknown>
+      expect(body).toMatchObject({ ok: true, accepted: true, accountId: 'l1', botId: 'bot-loai', sessionId: 'sess-1' })
+      expect(String(body['messageId'])).toMatch(/^loai_/)
+      // chat.stream runs in the background; give it a tick to fire
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const rpc = seen.find((row) => row.channel === MUSE_CHANNELS.rpc)
+      expect(rpc?.args[0]).toMatchObject({
+        accountId: 'l1',
+        method: 'chat.stream',
+        conversationId: 'bot-loai',
+        params: { session_id: 'sess-1', items: [{ type: 'text', text: '接入说明' }] }
+      })
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()))
+    }
+  })
+
   it('connects a Loai account session through the ensure IPC', async () => {
     const loaiSnapshot = {
       ...snapshot,

@@ -888,7 +888,7 @@ export class RestApi {
     return response.data
   }
 
-  private async sendHarkMessage(
+  private async sendMessage(
     accountId: string,
     botId: string | null,
     projectId: string | null,
@@ -899,11 +899,167 @@ export class RestApi {
     media: RestMessageMedia[] = []
   ): Promise<Record<string, unknown>> {
     this.assertNotLocallyLocked(accountId)
-    const snapshot = this.snapshot()
-    const account = this.findAccount(snapshot, accountId)
-    if (accountPlatform(account) !== 'hark') {
-      throw new ApiError(501, 'platform_not_supported', '当前 REST API 发送接口先支持 Hark；其他平台请使用 Web 客户端')
+    const account = this.findAccount(this.snapshot(), accountId)
+    const platform = accountPlatform(account)
+    if (platform === 'meta-muse') {
+      return this.sendLoaiMessage(accountId, botId, projectId, text, keyId, notify, media)
     }
+    if (platform !== 'hark') {
+      throw new ApiError(501, 'platform_not_supported', '当前 REST API 发送接口支持 Hark 与 Loai；其他平台请使用 Web 客户端')
+    }
+    return this.sendHarkMessage(accountId, botId, projectId, text, timezone, keyId, notify, media)
+  }
+
+  /**
+   * Loai send for REST dispatch (HX-AIOA): ensure the session, then run
+   * chat.stream in the background — it only settles when the reply is
+   * collected, so the HTTP response returns accepted immediately like Hark
+   * and the reply arrives over SSE / webhook complete with replyTo set.
+   */
+  private async sendLoaiMessage(
+    accountId: string,
+    botId: string | null,
+    projectId: string | null,
+    text: string,
+    keyId?: string,
+    notify = true,
+    media: RestMessageMedia[] = []
+  ): Promise<Record<string, unknown>> {
+    const snapshot = this.snapshot()
+    const bot = botId ? this.findBot(snapshot, botId) : null
+    const sessionId = projectId || (bot ? stringValue(bot['activeSessionId']) || null : null)
+    const status = (await this.invokeIpc(MUSE_CHANNELS.ensure, [
+      { botId: botId ?? 'loai', accountId }
+    ])) as Record<string, unknown> | null
+    if (!status || status['signedIn'] !== true) {
+      throw new ApiError(409, 'loai_signed_out', 'Loai 账号未登录，请先在 Web 客户端完成登录')
+    }
+    const messageId = 'loai_' + randomBytes(8).toString('hex')
+    const botKey = botId ?? accountId
+    const items: Array<Record<string, unknown>> = [
+      ...(text ? [{ type: 'text', text }] : []),
+      ...media.map((item) => ({
+        type: 'image',
+        mime_type: item.mimeType,
+        data_base64: item.dataBase64,
+        filename: item.name
+      }))
+    ]
+    this.recordTokenUsage(keyId, text, null)
+    this.broadcastSse({
+      type: 'message',
+      botId: botKey,
+      message: { id: messageId, botId: botKey, accountId, role: 'user', text, createdAt: Date.now() }
+    })
+    const hasWebhook = Boolean(keyId && notify && this.webhooks?.hasActive(keyId))
+    if (hasWebhook && keyId) {
+      this.runs.track({ keyId, replyTo: messageId, botId: botKey, accountId, projectId: sessionId ?? '' })
+    }
+    void (async () => {
+      try {
+        const result = (await this.invokeIpc(MUSE_CHANNELS.rpc, [
+          {
+            accountId,
+            method: 'chat.stream',
+            conversationId: botKey,
+            params: {
+              ...(sessionId ? { session_id: sessionId } : {}),
+              items
+            }
+          }
+        ])) as Record<string, unknown> | null
+        const replyText =
+          stringValue(result?.['text']) || stringValue(result?.['reply']) || stringValue(result?.['display_text'])
+        const replySessionId = stringValue(result?.['session_id']) || sessionId || ''
+        if (!replyText) throw new Error('Loai 已收到消息，但等待超时仍没有回复')
+        this.runStarted(messageId)
+        const replyId = stringValue(result?.['assistant_message_id']) || 'loai_reply_' + randomBytes(6).toString('hex')
+        this.broadcastSse({
+          type: 'message',
+          botId: botKey,
+          message: {
+            id: replyId,
+            botId: botKey,
+            accountId,
+            role: 'bot',
+            text: replyText,
+            replyTo: messageId,
+            createdAt: Date.now()
+          }
+        })
+        if (keyId && notify) {
+          this.webhooks?.complete(keyId, {
+            botId: botKey,
+            accountId,
+            projectId: replySessionId,
+            messageId: replyId,
+            replyTo: messageId,
+            status: 'done',
+            error: null,
+            preview: replyText.slice(0, 200),
+            toolCalls: 0,
+            final: false
+          })
+          const estimated = Math.max(1, Math.ceil(replyText.length / 4))
+          this.onUsage?.(keyId, { promptTokens: 0, completionTokens: estimated, totalTokens: estimated, estimated: true })
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (hasWebhook) {
+          await this.runFailed(messageId, classifyRunFailure({ message }), message).catch(() => false)
+        }
+        if (keyId && notify) {
+          this.webhooks?.complete(keyId, {
+            botId: botKey,
+            accountId,
+            projectId: sessionId ?? '',
+            messageId: 'api-reply',
+            replyTo: messageId,
+            status: 'error',
+            error: message,
+            preview: '',
+            toolCalls: 0,
+            final: false
+          })
+        }
+        this.broadcastSse({
+          type: 'message',
+          botId: botKey,
+          message: {
+            id: 'loai_error_' + randomBytes(6).toString('hex'),
+            botId: botKey,
+            accountId,
+            role: 'bot',
+            text: '',
+            error: message,
+            replyTo: messageId,
+            createdAt: Date.now()
+          }
+        })
+      }
+    })()
+    return {
+      ok: true,
+      accepted: true,
+      accountId,
+      projectId: sessionId,
+      sessionId,
+      messageId,
+      idempotencyKey: null
+    }
+  }
+
+  private async sendHarkMessage(
+    accountId: string,
+    botId: string | null,
+    projectId: string | null,
+    text: string,
+    timezone?: string,
+    keyId?: string,
+    notify = true,
+    media: RestMessageMedia[] = []
+  ): Promise<Record<string, unknown>> {
+    const snapshot = this.snapshot()
     let targetProject = projectId
     if (!targetProject && botId) {
       const bot = this.findBot(snapshot, botId)
@@ -1429,7 +1585,7 @@ export class RestApi {
         const bot = this.findBot(this.snapshot(), parts[3])
         const accountId = stringValue(body['accountId']) || stringValue(bot['activeAccountId'])
         if (!accountId) throw new ApiError(400, 'account_required', '缺少 accountId')
-        const result = await this.sendHarkMessage(
+        const result = await this.sendMessage(
           accountId,
           parts[3],
           stringValue(body['projectId']) || null,
@@ -1580,7 +1736,7 @@ export class RestApi {
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'projects' && parts[5] && parts[6] === 'messages' && parts.length === 7 && method === 'POST') {
         const { body, text, media } = await readMessageBody(req)
-        const result = await this.sendHarkMessage(
+        const result = await this.sendMessage(
           parts[3]!,
           null,
           parts[5]!,

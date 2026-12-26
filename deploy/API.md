@@ -461,6 +461,12 @@ Accepts the same optional `media` array and limits as the project endpoint.
 When the bot has no active project, the main conversation is resolved first
 and the images are uploaded into it.
 
+Loai bots are supported too: the send ensures the Loai session first
+(`409 loai_signed_out` when not signed in), then runs `chat.stream` in the
+background. The response carries `accepted`, `messageId`, `projectId` and
+`sessionId`; the reply arrives over SSE / webhook complete with `replyTo`
+set to that `messageId`. `projectId` may carry a Loai session id.
+
 ### `POST /api/v1/accounts/:accountId/connect`
 
 Connect a Loai account session headlessly (creates the account web session
