@@ -214,16 +214,23 @@ export default function App() {
       .sort((left, right) => {
         const rank = (a: (typeof accounts)[string]) =>
           a.status === 'offline' || a.status === 'error' ? 0 : 1
-        return rank(left) - rank(right)
+        const platformRank = (a: (typeof accounts)[string]) => (a.platformId === 'meta-muse' ? 0 : 1)
+        return rank(left) - rank(right) || platformRank(left) - platformRank(right)
       })
     // Connect in batches of 10, offline/error accounts first. Firing 80 Hark
     // auth probes at once used to saturate the main process and still leave the
     // broken accounts last in line; four-at-a-time made later accounts wait too
-    // long before they were observable.
+    // long before they were observable. A single hung connect must not stall
+    // the whole queue, so each attempt races a timeout.
     void (async () => {
       for (let index = 0; index < orderedAccounts.length; index += 10) {
         await Promise.all(
-          orderedAccounts.slice(index, index + 10).map((account) => connectAccount(account.id).catch(() => undefined))
+          orderedAccounts.slice(index, index + 10).map((account) =>
+            Promise.race([
+              connectAccount(account.id).catch(() => undefined),
+              new Promise<void>((resolve) => window.setTimeout(resolve, 15_000))
+            ])
+          )
         )
       }
     })()

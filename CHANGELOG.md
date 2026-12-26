@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.14] - 2026-12-26
+
+### Fixed
+- **VPS 上 Loai 账号 cookie 已同步仍显示离线**: Web UI 启动时按批连接全部账号, 单个账号连接挂住会卡死整条队列, 后面的 Loai 账号会话一直建不起来。现在离线 Loai 账号优先连接, 单个账号连接 15 秒超时后队列继续; 新增 REST `POST /api/v1/accounts/:accountId/connect`, 可直接触发 Loai 会话 ensure 并返回 signedIn/phase, 不必等 Web UI 队列。(#91)
+
+### Validation
+- `restApi.test.ts` 新增连接接口用例, 31 个用例通过; `npm run typecheck` 通过。
+
 ## [1.13.13] - 2026-12-26
 
 ### Fixed

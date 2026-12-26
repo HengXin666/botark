@@ -1623,6 +1623,28 @@ export class RestApi {
         return true
       }
 
+      if (parts[2] === 'accounts' && parts[3] && parts[4] === 'connect' && parts.length === 5 && method === 'POST') {
+        const snapshot = this.snapshot()
+        const account = this.findAccount(snapshot, parts[3])
+        if (accountPlatform(account) !== 'meta-muse') {
+          throw new ApiError(501, 'platform_not_supported', '连接接口先支持 Loai')
+        }
+        const bot = snapshot.bots.find((row) => row.activeAccountId === parts[3])
+        const status = (await this.invokeIpc(MUSE_CHANNELS.ensure, [
+          { botId: bot?.id ?? 'loai', accountId: parts[3] }
+        ])) as Record<string, unknown> | null
+        sendJson(res, 200, {
+          ok: true,
+          accountId: parts[3],
+          signedIn: status?.['signedIn'] === true,
+          ready: status?.['ready'] === true,
+          phase: typeof status?.['phase'] === 'string' ? status['phase'] : null,
+          phaseDetail: typeof status?.['phaseDetail'] === 'string' ? status['phaseDetail'] : null,
+          pendingApprovals: numberValue(status?.['pendingApprovals']) ?? 0
+        })
+        return true
+      }
+
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'quota' && parts.length === 5 && method === 'GET') {
         sendJson(res, 200, { ok: true, ...(await this.quotaForAccount(parts[3])) })
         return true
