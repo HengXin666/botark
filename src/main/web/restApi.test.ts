@@ -319,6 +319,60 @@ describe('rest api v1', () => {
     }
   })
 
+  it('lists Loai sessions as projects instead of returning 501', async () => {
+    const loaiSnapshot = {
+      ...snapshot,
+      bots: [],
+      accounts: {
+        l1: {
+          id: 'l1',
+          platformId: 'meta-muse',
+          displayName: 'Loai One',
+          handle: 'loai@example.com',
+          status: 'online'
+        }
+      }
+    } as unknown as MobileWorkspaceSnapshot
+    const listApi = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => loaiSnapshot,
+      invokeIpc: async (channel) => {
+        if (channel === MUSE_CHANNELS.ensure) return { signedIn: true, ready: true, phase: 'ready' }
+        if (channel === MUSE_CHANNELS.listSessions) {
+          return [
+            { id: 'sess-2', title: '旧会话', pinned: false, archived: false, updatedAtMs: 1000, createdAtMs: 900, preview: 'a' },
+            { id: 'sess-1', title: '主会话', pinned: true, archived: false, updatedAtMs: 2000, createdAtMs: 800, preview: 'b' },
+            { id: 'sess-x', title: '已归档', pinned: false, archived: true, updatedAtMs: 3000, createdAtMs: 700, preview: null }
+          ]
+        }
+        if (channel === MUSE_CHANNELS.loadSessionHistory) {
+          return [{ id: 'm1', role: 'bot', text: '收到', createdAt: 123 }]
+        }
+        return { ok: false, status: 404, message: 'not mocked' }
+      },
+      apiToken: TOKEN
+    })
+    const srv = createServer((req, res) => {
+      void listApi.handle(req, res, new URL(req.url || '/', 'http://localhost'))
+    })
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    const addr = srv.address() as { port: number }
+    try {
+      const headers = { Authorization: 'Bearer ' + TOKEN }
+      const list = await fetch(`http://127.0.0.1:${addr.port}/api/v1/accounts/l1/projects`, { headers })
+      expect(list.status).toBe(200)
+      const body = (await list.json()) as { projects: Array<Record<string, unknown>> }
+      expect(body.projects.map((row) => row['id'])).toEqual(['sess-1', 'sess-2'])
+      expect(body.projects[0]).toMatchObject({ kind: 'project', title: '主会话', favorite: true })
+      const history = await fetch(`http://127.0.0.1:${addr.port}/api/v1/accounts/l1/projects/sess-1/messages`, { headers })
+      expect(history.status).toBe(200)
+      const historyBody = (await history.json()) as { messages: Array<Record<string, unknown>> }
+      expect(historyBody.messages).toEqual([{ id: 'm1', role: 'bot', text: '收到', createdAt: 123 }])
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()))
+    }
+  })
+
   it('connects a Loai account session through the ensure IPC', async () => {
     const loaiSnapshot = {
       ...snapshot,

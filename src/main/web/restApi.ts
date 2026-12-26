@@ -888,6 +888,15 @@ export class RestApi {
     return response.data
   }
 
+  private async ensureLoaiSignedIn(accountId: string, botId?: string | null): Promise<void> {
+    const status = (await this.invokeIpc(MUSE_CHANNELS.ensure, [
+      { botId: botId ?? 'loai', accountId }
+    ])) as Record<string, unknown> | null
+    if (!status || status['signedIn'] !== true) {
+      throw new ApiError(409, 'loai_signed_out', 'Loai 账号未登录，请先在 Web 客户端完成登录')
+    }
+  }
+
   private async sendMessage(
     accountId: string,
     botId: string | null,
@@ -1601,8 +1610,32 @@ export class RestApi {
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'projects' && parts.length === 5 && method === 'GET') {
         const account = this.findAccount(this.snapshot(), parts[3])
+        if (accountPlatform(account) === 'meta-muse') {
+          await this.ensureLoaiSignedIn(parts[3])
+          const rows = (await this.invokeIpc(MUSE_CHANNELS.listSessions, [parts[3]])) as Array<Record<string, unknown>>
+          const projects = (Array.isArray(rows) ? rows : [])
+            .filter((row) => row['archived'] !== true && stringValue(row['id']))
+            .map((row) => {
+              const updated = typeof row['updatedAtMs'] === 'number' ? row['updatedAtMs'] : null
+              const created = typeof row['createdAtMs'] === 'number' ? row['createdAtMs'] : null
+              return {
+                id: stringValue(row['id']),
+                kind: 'project',
+                title: stringValue(row['title']) || null,
+                favorite: row['pinned'] === true,
+                archivedAt: null,
+                ...(created ? { createdAt: new Date(created).toISOString() } : {}),
+                activityAt: updated ? new Date(updated).toISOString() : created ? new Date(created).toISOString() : '',
+                activityMs: updated ?? created ?? 0,
+                preview: stringValue(row['preview']) || null
+              }
+            })
+            .sort((a, b) => b.activityMs - a.activityMs)
+          sendJson(res, 200, { ok: true, accountId: parts[3], projects })
+          return true
+        }
         if (accountPlatform(account) !== 'hark') {
-          throw new ApiError(501, 'platform_not_supported', '项目接口先支持 Hark')
+          throw new ApiError(501, 'platform_not_supported', '项目接口支持 Hark 与 Loai')
         }
         // 列表带上每个会话的实时状态 (working / unread ...), 取不到状态不影响列表; 归档的不给, 最近更新的在前
         const [data, statuses] = await Promise.all([
@@ -1624,8 +1657,14 @@ export class RestApi {
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'projects' && parts[5] && parts.length === 6 && method === 'DELETE') {
         const account = this.findAccount(this.snapshot(), parts[3])
+        if (accountPlatform(account) === 'meta-muse') {
+          await this.ensureLoaiSignedIn(parts[3])
+          await this.invokeIpc(MUSE_CHANNELS.mutateSession, [parts[3], { op: 'delete', sessionId: parts[5] }])
+          sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], deleted: true })
+          return true
+        }
         if (accountPlatform(account) !== 'hark') {
-          throw new ApiError(501, 'platform_not_supported', '项目接口先支持 Hark')
+          throw new ApiError(501, 'platform_not_supported', '项目接口支持 Hark 与 Loai')
         }
         try {
           await this.harkRpc({ accountId: parts[3], op: 'call', method: 'DELETE', path: `/conversations/${encodeURIComponent(parts[5])}` })
@@ -1672,10 +1711,21 @@ export class RestApi {
         // 盯一个会话的实时动态 (思考 / 调用工具等 narration), 结果走 SSE snapshot 的 activityText;
         // 不给 projectId 时盯正在工作的那个会话
         const account = this.findAccount(this.snapshot(), parts[3])
-        if (accountPlatform(account) !== 'hark') {
-          throw new ApiError(501, 'platform_not_supported', '实时动态先支持 Hark')
-        }
         const body = await readJsonBody(req)
+        if (accountPlatform(account) === 'meta-muse') {
+          await this.ensureLoaiSignedIn(parts[3])
+          const projectId = stringValue(body['projectId'])
+          sendJson(res, 200, {
+            ok: true,
+            accountId: parts[3],
+            ...(projectId ? { projectId } : {}),
+            watching: true
+          })
+          return true
+        }
+        if (accountPlatform(account) !== 'hark') {
+          throw new ApiError(501, 'platform_not_supported', '实时动态支持 Hark 与 Loai')
+        }
         let projectId = stringValue(body['projectId'])
         if (!projectId) {
           const statuses = await this.harkStatuses(parts[3])
@@ -1692,11 +1742,23 @@ export class RestApi {
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'projects' && parts.length === 5 && method === 'POST') {
         const account = this.findAccount(this.snapshot(), parts[3])
-        if (accountPlatform(account) !== 'hark') {
-          throw new ApiError(501, 'platform_not_supported', '项目接口先支持 Hark')
-        }
         this.assertNotLocallyLocked(parts[3]!)
         const body = await readJsonBody(req)
+        if (accountPlatform(account) === 'meta-muse') {
+          await this.ensureLoaiSignedIn(parts[3])
+          const started = (await this.invokeIpc(MUSE_CHANNELS.startSession, [parts[3]])) as Record<string, unknown> | null
+          const sessionId = stringValue(started?.['sessionId'])
+          if (!sessionId) throw new ApiError(502, 'session_not_created', 'Loai 新建会话失败')
+          sendJson(res, 200, {
+            ok: true,
+            accountId: parts[3],
+            project: { id: sessionId, title: stringValue(body['title']) || null, kind: 'project' }
+          })
+          return true
+        }
+        if (accountPlatform(account) !== 'hark') {
+          throw new ApiError(501, 'platform_not_supported', '项目接口支持 Hark 与 Loai')
+        }
         const title = stringValue(body['title'])
         const data = (await this.harkRpc({ accountId: parts[3], op: 'createProject', ...(title ? { title } : {}) })) as Record<string, unknown>
         sendJson(res, 200, {
@@ -1709,8 +1771,32 @@ export class RestApi {
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'projects' && parts[5] && parts[6] === 'messages' && parts.length === 7 && method === 'GET') {
         const account = this.findAccount(this.snapshot(), parts[3])
+        if (accountPlatform(account) === 'meta-muse') {
+          await this.ensureLoaiSignedIn(parts[3])
+          const rows = (await this.invokeIpc(MUSE_CHANNELS.loadSessionHistory, [
+            parts[3],
+            parts[5]
+          ])) as Array<Record<string, unknown>>
+          const all = (Array.isArray(rows) ? rows : []).map((row) => ({
+            id: stringValue(row['id']),
+            role: row['role'] === 'user' ? 'user' : 'bot',
+            text: typeof row['text'] === 'string' ? row['text'] : '',
+            createdAt: typeof row['createdAt'] === 'number' ? row['createdAt'] : null
+          }))
+          const limit = parseLimit(url.searchParams.get('limit'))
+          const messages = all.slice(Math.max(0, all.length - limit))
+          sendJson(res, 200, {
+            ok: true,
+            accountId: parts[3],
+            projectId: parts[5],
+            messages,
+            hasMore: all.length > messages.length,
+            nextBefore: null
+          })
+          return true
+        }
         if (accountPlatform(account) !== 'hark') {
-          throw new ApiError(501, 'platform_not_supported', '项目消息接口先支持 Hark')
+          throw new ApiError(501, 'platform_not_supported', '项目消息接口支持 Hark 与 Loai')
         }
         const rawBefore = url.searchParams.get('before')
         const before = decodeHistoryCursor(rawBefore)

@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.16] - 2026-12-26
+
+### Added
+- **REST 会话接口支持 Loai**: `GET /accounts/:id/projects` 返回 Loai 会话列表 (归一化为 projects 形状, 归档过滤, 最近更新在前), `POST /accounts/:id/projects` 新建 Loai 会话, `GET /accounts/:id/projects/:sessionId/messages` 返回 Loai 会话历史, `DELETE` 删除会话, `POST /accounts/:id/watch` 对 Loai 返回 watching。不再 501, HX-AIOA 接入 Loai Bot 可取会话列表。(#95)
+
+### Validation
+- `restApi.test.ts` 新增 Loai 会话列表与历史用例; CI 运行 test / typecheck / build。
+
 ## [1.13.15] - 2026-12-26
 
 ### Added
