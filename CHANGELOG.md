@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.19] - 2026-12-26
+
+### Fixed
+- **Loai 新建会话改占位 id**: `session.start` 原生与 hook 两条路都被上游拒绝/挂起, REST 新建项目因此 500。Loai 新会话本就由第一条消息创建, 现在新建返回 `loai_new_*` 占位 id, 发送时不带 session_id, 回复的真实 session_id 映射回占位 id, 后续发送/历史走真实会话。HX-AIOA 接入 Loai 因此可达。(#97)
+
+### Validation
+- CI 运行 test / typecheck / build; VPS 实测新建加发送。
+
 ## [1.13.18] - 2026-12-26
 
 ### Fixed
