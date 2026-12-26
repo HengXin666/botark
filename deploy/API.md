@@ -346,8 +346,11 @@ carries `hasMore` and `nextBefore` (the id to pass next, or `null`).
 
 ### `GET /api/v1/accounts/:accountId/projects`
 
-Returns the Hark main conversation and projects. The account must be a Hark
-account known to the synced workspace.
+Returns the Hark main conversation and projects. For a Loai account it
+returns the Loai session list in the same `projects` shape (archived
+sessions filtered out, most recently updated first); creating a project
+starts a new Loai session, and the project messages endpoint returns the
+Loai session history.
 
 ### `POST /api/v1/accounts/:accountId/projects`
 
