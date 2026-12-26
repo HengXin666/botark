@@ -8,6 +8,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.21] - 2026-12-26
+
+### Fixed
+- **REST `GET /api/v1/quota` 不再被一个挂住的账号拖到 30 秒**: 整份额度并发查全部账号, 原来等最慢的一个 (Hark 单请求 30 秒超时), 697 个账号时每次 29.8 秒才回, 过了 HX-AIOA 30 秒的取数上限, 人员池大片额度未知。现在每个账号最多等 5 秒, 慢的回 `quota_timeout`, 其余按时返回。(HengXin666/HX-AIOA#1810)
+
+### Validation
+- 新增 `restApiQuotaList.test.ts`: 改前请求挂住超时失败, 改后 0.2 秒限时内返回, 慢账号标 quota_timeout; restApi 相关 34 条过; typecheck:node 过。
+
 ## [1.13.19] - 2026-12-26
 
 ### Fixed

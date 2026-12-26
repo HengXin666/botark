@@ -76,6 +76,8 @@ export interface RestApiOptions {
   ) => void
   /** Return false after a key is revoked; open SSE streams are closed. */
   isKeyActive?: (keyId: string) => boolean
+  /** Per-account cap for the GET /quota fan-out (HX-AIOA#1810); default QUOTA_LIST_ACCOUNT_MS. */
+  quotaListAccountMs?: number
   /** Apply a metadata-only workspace patch and report per-field counters. */
   applyWorkspaceMetadata?: (payload: unknown) => Promise<Record<string, unknown>>
   /** Subscribe to live workspace events; return an unsubscribe function. */
@@ -85,6 +87,20 @@ export interface RestApiOptions {
 }
 
 /** Most SSE events kept for Last-Event-ID replay. */
+// GET /quota reads every account in parallel; one Hark account hanging to its 30 s request timeout held the whole
+// list to ~29.9 s, past HX-AIOA's 30 s fetch cap, so the list never landed (HX-AIOA#1810). Each account gets this
+// long; slower ones come back as quota_timeout and the rest of the list is returned on time.
+export const QUOTA_LIST_ACCOUNT_MS = 5_000
+
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ApiError(504, 'quota_timeout', `额度查询超过 ${ms} ms`)), ms)
+  })
+  work.catch(() => undefined)
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
 export const SSE_HISTORY_MAX = 1000
 
 export class ApiError extends Error {
@@ -480,6 +496,7 @@ export class RestApi {
   private readonly tokenHash: Buffer | null
   private readonly authenticateKey?: (token: string) => ApiKeyIdentity | null
   private readonly onRequest?: RestApiOptions['onRequest']
+  private readonly quotaListAccountMs: number
   private readonly onUsage?: RestApiOptions['onUsage']
   private readonly isKeyActive?: (keyId: string) => boolean
   private readonly applyWorkspaceMetadata?: RestApiOptions['applyWorkspaceMetadata']
@@ -540,6 +557,7 @@ export class RestApi {
     this.onUsage = options.onUsage
     this.isKeyActive = options.isKeyActive
     this.applyWorkspaceMetadata = options.applyWorkspaceMetadata
+    this.quotaListAccountMs = options.quotaListAccountMs ?? QUOTA_LIST_ACCOUNT_MS
     this.webhooks = options.webhooks
     this.corsOrigins = (process.env['BOTARK_API_CORS_ORIGIN']?.trim() || '')
       .split(',')
@@ -1905,7 +1923,7 @@ export class RestApi {
         const quotas = await Promise.all(
           accounts.map(async (accountId) => {
             try {
-              return await this.quotaForAccount(accountId)
+              return await withDeadline(this.quotaForAccount(accountId), this.quotaListAccountMs)
             } catch (error) {
               return {
                 accountId,
