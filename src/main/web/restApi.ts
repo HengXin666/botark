@@ -1626,7 +1626,7 @@ export class RestApi {
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'connect' && parts.length === 5 && method === 'POST') {
         const snapshot = this.snapshot()
         const account = this.findAccount(snapshot, parts[3])
-        if (accountPlatform(account) !== 'meta-loai') {
+        if (accountPlatform(account) !== 'meta-muse') {
           throw new ApiError(501, 'platform_not_supported', '连接接口先支持 Loai')
         }
         const bot = snapshot.bots.find((row) => row.activeAccountId === parts[3])

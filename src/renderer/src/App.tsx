@@ -214,7 +214,7 @@ export default function App() {
       .sort((left, right) => {
         const rank = (a: (typeof accounts)[string]) =>
           a.status === 'offline' || a.status === 'error' ? 0 : 1
-        const platformRank = (a: (typeof accounts)[string]) => (a.platformId === 'meta-loai' ? 0 : 1)
+        const platformRank = (a: (typeof accounts)[string]) => (a.platformId === 'meta-muse' ? 0 : 1)
         return rank(left) - rank(right) || platformRank(left) - platformRank(right)
       })
     // Connect in batches of 10, offline/error accounts first. Firing 80 Hark

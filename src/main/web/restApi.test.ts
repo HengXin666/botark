@@ -258,7 +258,7 @@ describe('rest api v1', () => {
       bots: [
         {
           id: 'bot-loai',
-          platformId: 'meta-loai',
+          platformId: 'meta-muse',
           name: 'Loai One',
           groupId: 'g1',
           activeAccountId: 'l1',
@@ -268,7 +268,7 @@ describe('rest api v1', () => {
       accounts: {
         l1: {
           id: 'l1',
-          platformId: 'meta-loai',
+          platformId: 'meta-muse',
           displayName: 'Loai One',
           handle: 'loai@example.com',
           status: 'offline'
