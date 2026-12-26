@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.17] - 2026-12-26
+
+### Fixed
+- **Loai 新建会话 500**: 原生网关方法表 `session.*` 路径少了 `/api` 前缀, `session.start` 被上游 400 拒绝, REST 新建项目因此 500, HX-AIOA 接入 Loai 卡在新建对话。已补齐 archive/delete/pin/rename/start/unarchive/unpin 的 `/api/session/*` 路径。(#97)
+
+### Validation
+- CI 运行 test / typecheck / build; VPS 实测新建会话与发送。
+
 ## [1.13.16] - 2026-12-26
 
 ### Added
