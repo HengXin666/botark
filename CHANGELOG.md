@@ -4,6 +4,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.18] - 2026-12-26
+
+### Fixed
+- **Loai 会话操作原生通道被拒时回落页面 hook**: `session.start` 等原生请求被上游 400 拒绝时不再直接 500, 改走页面 hook 的官方形状; 会话列表/新建/变更/历史统一回落。(#97)
+
+### Validation
+- CI 运行 test / typecheck / build; VPS 实测新建会话与发送。
+
 ## [1.13.17] - 2026-12-26
 
 ### Fixed
