@@ -313,7 +313,7 @@ const bridge: BotHubBridge = {
   },
   accountExport: {
     exportAccounts: (request) => ipcRenderer.invoke(ACCOUNT_EXPORT_CHANNELS.exportAccounts, request),
-    importAccounts: () => ipcRenderer.invoke(ACCOUNT_EXPORT_CHANNELS.importAccounts)
+    importAccounts: (request) => ipcRenderer.invoke(ACCOUNT_EXPORT_CHANNELS.importAccounts, request)
   },
   vault: {
     status: (request) => ipcRenderer.invoke(VAULT_CHANNELS.status, request ?? {}),

@@ -90,10 +90,12 @@ export async function importAccountFile(groupId?: string): Promise<void> {
     return
   }
   try {
-    const result = await bridge.importAccounts()
+    // Accounts already on this client are skipped in main before any credential is written.
+    const existingAccountIds = [...new Set(useBotStore.getState().bots.flatMap((bot) => bot.accountIds))]
+    const result = await bridge.importAccounts({ existingAccountIds })
     if (result.canceled) return
     let added = 0
-    let existing = 0
+    let existing = result.existing.length
     for (const account of result.imported) {
       const state = useBotStore.getState()
       if (state.bots.some((bot) => bot.accountIds.includes(account.accountId))) {
@@ -120,11 +122,12 @@ export async function importAccountFile(groupId?: string): Promise<void> {
       })
       added += 1
     }
-    const skipped = result.skipped.length
-      ? `\n跳过 ${result.skipped.length} 个: ` +
+    const failed = result.skipped.length
+      ? `\n失败 ${result.skipped.length} 个: ` +
         result.skipped.map((s) => `${s.platformId} (${s.reason})`).join('; ')
       : ''
-    window.alert(`导入完成: 新增 ${added} 个, 已存在 ${existing} 个${skipped}`)
+    const kept = existing > 0 ? ' (未覆盖原凭证)' : ''
+    window.alert(`导入完成: 新增 ${added} 个, 已存在跳过 ${existing} 个${kept}${failed}`)
   } catch (error) {
     window.alert('导入失败: ' + (error instanceof Error ? error.message : String(error)))
   }

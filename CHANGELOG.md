@@ -8,6 +8,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.24] - 2026-12-27
+
+### Fixed
+- 账号凭证导入不再静默覆盖: 导入文件里的 accountId 与本机已有账号相同 (或文件内重复) 时直接跳过, 不写任何凭证, 原凭证保持不变; 导入结果分开报「新增 / 已存在跳过 (未覆盖原凭证) / 失败」三类数量。更新已有账号凭证不走导入, 本版不提供覆盖路径。(HX-AIOA 议题 #29482)
+
+### Validation
+- `accountExport.test.ts`: 同 accountId 导入后原凭证不变、导入函数未被调用、计入已存在; 文件内重复 id 只导入第一条, 失败单独计数。
+
 ## [1.13.23] - 2026-12-27
 
 ### Added

@@ -6,10 +6,12 @@ import {
   ACCOUNT_EXPORT_CHANNELS,
   buildAccountExportFile,
   parseAccountExportFile,
+  runAccountImport,
   type AccountExportRequest,
   type AccountExportResult,
   type AccountExportSkipped,
   type AccountExportTarget,
+  type AccountImportRequest,
   type AccountImportResult,
   type ExportedAccount,
   type ImportedAccount
@@ -308,30 +310,24 @@ export function registerAccountExportIpc(): void {
     }
   )
 
-  ipcMain.handle(ACCOUNT_EXPORT_CHANNELS.importAccounts, async (event): Promise<AccountImportResult> => {
-    const win = windowOf(event)
-    const options: Electron.OpenDialogOptions = {
-      title: '导入账号凭证',
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    }
-    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    const filePath = result.filePaths[0]
-    if (result.canceled || !filePath) return { canceled: true, imported: [], skipped: [] }
-    const file = parseAccountExportFile(readFileSync(filePath, 'utf8'))
-    const imported: ImportedAccount[] = []
-    const skipped: AccountExportSkipped[] = []
-    for (const account of file.accounts) {
-      try {
-        imported.push(await importOne(account))
-      } catch (error) {
-        skipped.push({
-          accountId: account.accountId,
-          platformId: account.platformId,
-          reason: error instanceof Error ? error.message : String(error)
-        })
+  ipcMain.handle(
+    ACCOUNT_EXPORT_CHANNELS.importAccounts,
+    async (event, request?: AccountImportRequest): Promise<AccountImportResult> => {
+      const existingAccountIds = Array.isArray(request?.existingAccountIds)
+        ? request.existingAccountIds.filter((id): id is string => typeof id === 'string')
+        : []
+      const win = windowOf(event)
+      const options: Electron.OpenDialogOptions = {
+        title: '导入账号凭证',
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }]
       }
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      const filePath = result.filePaths[0]
+      if (result.canceled || !filePath) return { canceled: true, imported: [], existing: [], skipped: [] }
+      const file = parseAccountExportFile(readFileSync(filePath, 'utf8'))
+      // Existing accounts are skipped before importOne: their stored credentials are never overwritten.
+      return { canceled: false, ...(await runAccountImport(file.accounts, existingAccountIds, importOne)) }
     }
-    return { canceled: false, imported, skipped }
-  })
+  )
 }
