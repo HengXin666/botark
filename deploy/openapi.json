@@ -141,6 +141,15 @@
               "type": "string"
             },
             "description": "Replay events after this event id"
+          },
+          {
+            "name": "accounts",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated account ids this stream covers for the webhook skip (default all). Does not filter the stream.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -877,6 +886,14 @@
                           }
                         }
                       }
+                    },
+                    "skippedLive": {
+                      "type": "integer",
+                      "description": "Deliveries skipped since start because a live SSE stream covered the account"
+                    },
+                    "skipWhenLive": {
+                      "type": "boolean",
+                      "description": "false when BOTARK_WEBHOOK_SKIP_WHEN_LIVE=0"
                     }
                   }
                 }

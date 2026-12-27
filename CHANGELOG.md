@@ -8,6 +8,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.22] - 2026-12-27
+
+### Changed
+- **有活的 SSE 时跳过 webhook 回调**: 某账号的页面开着 (有连上 2 秒以上且仍可写的 `/api/v1/events` 流, 后台标签页也算), 网关不再为该账号投递 `message.completed` / `run.started` / `run.failed`, 页面已从 SSE 拿到同一事件。跳过的投递记为 `skipped_live`, `GET /api/v1/webhooks` 返回 `skippedLive` 计数与 `skipWhenLive`; 事件流可用 `?accounts=a,b` 收窄覆盖的账号 (默认全部)。`BOTARK_WEBHOOK_SKIP_WHEN_LIVE=0` 关闭 (默认开)。页面开着时 HX-AIOA 的 CF 回调入口每条回复约 2 次 -> 0。(HengXin666/HX-AIOA#1737)
+
+### Validation
+- `webhook.test.ts`: 活账号的三种事件都跳过、别的账号照投、关开关后全投、环境变量默认开; `restApiWebhook.test.ts`: 真 SSE 流 2 秒宽限内不算活, 之后 A 跳过 B 投递, 断开后 A 又投递; `src/main/web` 88 条全过, typecheck 过。
+
 ## [1.13.21] - 2026-12-26
 
 ### Fixed

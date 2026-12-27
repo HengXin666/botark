@@ -37,6 +37,8 @@ services:
       BOTARK_API_TOKEN_FILE: "${BOTARK_API_TOKEN_FILE:-}"
       # Optional exact origin for browser-based external API clients.
       BOTARK_API_CORS_ORIGIN: "${BOTARK_API_CORS_ORIGIN:-}"
+      # Skip webhook delivery while a live SSE client covers the account (0 = always deliver).
+      BOTARK_WEBHOOK_SKIP_WHEN_LIVE: "${BOTARK_WEBHOOK_SKIP_WHEN_LIVE:-1}"
       # node-maint intelligence service (host network on the same VPS).
       NODE_MAINT_BASE_URL: "${NODE_MAINT_BASE_URL:-http://host.docker.internal:28530}"
       # Optional UR pool subscription (host-network ur-pool service).

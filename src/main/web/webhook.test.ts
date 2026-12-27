@@ -139,4 +139,56 @@ describe('webhook service', () => {
       service.close()
     }
   })
+
+  it('skips every account-scoped event while a live subscriber covers the account, unless opted out', async () => {
+    const run = (accountId: string) => ({ botId: 'bot1', accountId, projectId: 'p1', replyTo: 'r1' })
+    for (const skipWhenLive of [true, false]) {
+      const s = store()
+      s.create('key1', { url: 'https://example.com/hook', events: ['message.completed', 'run.started', 'run.failed'] })
+      const delivered: string[] = []
+      const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body))
+        delivered.push(body.type + ':' + body.accountId)
+        return new Response('', { status: 200 })
+      }) as typeof fetch
+      const service = new WebhookService(s, fakeFetch, { skipWhenLive })
+      service.setLiveCheck((accountId, keyId) => accountId === 'accA' && keyId === 'key1')
+      try {
+        await service.runStarted('key1', run('accA'))
+        await service.runFailed('key1', { ...run('accA'), reason: 'other', error: 'x' })
+        await service.complete('key1', { ...run('accA'), messageId: 'm1', status: 'done', preview: 'x', toolCalls: 0 })
+        await service.runStarted('key1', run('accB'))
+        await vi.waitFor(async () => {
+          await service.pump()
+          expect(s.pending()).toHaveLength(0)
+        })
+        if (skipWhenLive) {
+          expect(delivered).toEqual(['run.started:accB'])
+          expect(service.skippedLiveCount()).toBe(3)
+        } else {
+          expect(delivered.sort()).toEqual(['message.completed:accA', 'run.failed:accA', 'run.started:accA', 'run.started:accB'])
+          expect(service.skippedLiveCount()).toBe(0)
+        }
+      } finally {
+        service.close()
+      }
+    }
+  })
+
+  it('reads BOTARK_WEBHOOK_SKIP_WHEN_LIVE=0 as opt-out and defaults on', () => {
+    const before = process.env['BOTARK_WEBHOOK_SKIP_WHEN_LIVE']
+    try {
+      delete process.env['BOTARK_WEBHOOK_SKIP_WHEN_LIVE']
+      const on = new WebhookService(store())
+      expect(on.skipWhenLive).toBe(true)
+      on.close()
+      process.env['BOTARK_WEBHOOK_SKIP_WHEN_LIVE'] = '0'
+      const off = new WebhookService(store())
+      expect(off.skipWhenLive).toBe(false)
+      off.close()
+    } finally {
+      if (before === undefined) delete process.env['BOTARK_WEBHOOK_SKIP_WHEN_LIVE']
+      else process.env['BOTARK_WEBHOOK_SKIP_WHEN_LIVE'] = before
+    }
+  })
 })
