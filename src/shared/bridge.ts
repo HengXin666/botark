@@ -1,5 +1,10 @@
 import type { MuseAutoLoginRequest, MuseAutoLoginResult } from './museBatch'
-import type { AccountExportRequest, AccountExportResult, AccountImportResult } from './accountExport'
+import type {
+  AccountExportRequest,
+  AccountExportResult,
+  AccountImportRequest,
+  AccountImportResult
+} from './accountExport'
 import type {
   CreateWebViewRequest,
   MuseChatSessionView,
@@ -342,7 +347,8 @@ export interface FloatingBridge {
 
 export interface AccountExportBridge {
   exportAccounts(request: AccountExportRequest): Promise<AccountExportResult>
-  importAccounts(): Promise<AccountImportResult>
+  /** Accounts in existingAccountIds are skipped; their credentials are never overwritten. */
+  importAccounts(request: AccountImportRequest): Promise<AccountImportResult>
 }
 
 export interface BotHubBridge {

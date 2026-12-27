@@ -61,10 +61,63 @@ export interface ImportedAccount {
   displayName?: string
 }
 
+export interface AccountImportRequest {
+  /** Account ids already on this client; these are skipped and their credentials never touched. */
+  existingAccountIds: string[]
+}
+
 export interface AccountImportResult {
   canceled: boolean
   imported: ImportedAccount[]
+  /** Already on this client (or repeated in the file): skipped, stored credentials left as they were. */
+  existing: ImportedAccount[]
+  /** Failed to import (bad payload, unsupported platform). */
   skipped: AccountExportSkipped[]
+}
+
+function importedView(account: ExportedAccount): ImportedAccount {
+  return {
+    accountId: account.accountId,
+    platformId: account.platformId,
+    botName: account.botName,
+    groupName: account.groupName,
+    handle: account.handle,
+    displayName: account.displayName
+  }
+}
+
+/**
+ * Import the accounts of a parsed file. An account whose id already exists on this
+ * client (or appeared earlier in the same file) is skipped before any credential is
+ * written: import never silently overwrites stored credentials. Updating credentials
+ * of an existing account is not this path.
+ */
+export async function runAccountImport(
+  accounts: ExportedAccount[],
+  existingAccountIds: Iterable<string>,
+  importOne: (account: ExportedAccount) => Promise<ImportedAccount>
+): Promise<Omit<AccountImportResult, 'canceled'>> {
+  const taken = new Set(existingAccountIds)
+  const imported: ImportedAccount[] = []
+  const existing: ImportedAccount[] = []
+  const skipped: AccountExportSkipped[] = []
+  for (const account of accounts) {
+    if (taken.has(account.accountId)) {
+      existing.push(importedView(account))
+      continue
+    }
+    taken.add(account.accountId)
+    try {
+      imported.push(await importOne(account))
+    } catch (error) {
+      skipped.push({
+        accountId: account.accountId,
+        platformId: account.platformId,
+        reason: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }
+  return { imported, existing, skipped }
 }
 
 export function buildAccountExportFile(accounts: ExportedAccount[], exportedAt = new Date()): AccountExportFile {
