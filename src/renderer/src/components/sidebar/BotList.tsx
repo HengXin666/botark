@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { ChevronRight, FolderPlus, Lock, LockOpen, MoreHorizontal, Pencil, Settings2, Trash2 } from 'lucide-react'
+import { ChevronRight, Download, FolderPlus, Lock, LockOpen, MoreHorizontal, Pencil, Settings2, Trash2, Upload } from 'lucide-react'
 import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
@@ -8,6 +8,7 @@ import { collectPendingProjects, markProjectOpened } from '@/lib/pendingProjects
 import { useBotStore } from '@/store/botStore'
 import type { BotGroup } from '@/types'
 import { BotListItem } from './BotListItem'
+import { exportGroupAccounts, importAccountFile } from '@/lib/accountExport'
 import { ConfigureSectionsDialog } from './ConfigureSectionsDialog'
 import { t } from '@/lib/i18n'
 import { subtreeIds, treeRows } from '@shared/groupTree'
@@ -75,6 +76,10 @@ function SectionHeader({
       )}
       onDragOver={onNestDragOver}
       onDrop={onNestDrop}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        setMenuOpen(true)
+      }}
     >
       {renaming ? (
         <div className="flex min-w-0 flex-1 items-center px-1.5">
@@ -145,6 +150,12 @@ function SectionHeader({
                 : groupInheritedLocked
                   ? `${t('Lock group for local only')} (${t('locked via parent section')})`
                   : t('Lock group for local only')}
+            </MenuItem>
+            <MenuItem onSelect={() => exportGroupAccounts(group.id)}>
+              <Download aria-hidden /> 导出分组账号凭证
+            </MenuItem>
+            <MenuItem onSelect={() => void importAccountFile(group.id)}>
+              <Upload aria-hidden /> 导入账号凭证
             </MenuItem>
             <MenuSeparator />
             <MenuItem

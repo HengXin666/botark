@@ -8,6 +8,15 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.23] - 2026-12-27
+
+### Added
+- 账号凭证导出/导入: 账号右键导出单个账号凭证, 分组标题右键导出全组账号凭证, JSON 文件 (0600) 含各平台与现有导入路径兼容的凭证 payload, 导出前敏感凭证确认; 分组菜单可导入导出文件回客户端并建 Bot。
+- 聊天记录 API 与 7 天缓存: `GET /api/v1/chat-log?from=&to=&accountId=&limit=&cursor=` 按时间范围/账号/分页取所有账号聊天记录 (现有 bearer 鉴权), 本地 JSONL 缓存收到即存、过期清理, 启动与每小时补拉 Hark/Loai 近 7 天历史; 另有 `/chat-log/stats` 与 `POST /chat-log/backfill`。
+
+### Fixed
+- 代理扫描/分配/测试按平台探测: muse 走 mmai.ai 专属探测, 不再借 Hark/通用探测判可用; 池扫描双端点都通才算可用。
+
 ## [1.13.22] - 2026-12-27
 
 ### Changed

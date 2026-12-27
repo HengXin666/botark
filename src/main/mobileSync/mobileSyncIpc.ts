@@ -23,6 +23,7 @@ import { getProxyPoolItemSecret, listProxyPool } from '../proxy/accountProxy'
 import { ensureProxyRelays, relayAuth } from '../proxy/mihomoManager'
 import { listSyncedProtocolNodes } from '../proxy/protocolNodes'
 import { defaultMobileSyncDevicesPath, MobileSyncServer } from './mobileSyncServer'
+import { chatLogStore, type ChatLogStore } from '../chatLog/chatLogStore'
 
 let syncServer: MobileSyncServer | null = null
 let registered = false
@@ -191,8 +192,21 @@ function ensureServer(): MobileSyncServer {
       getHarkCredentials: collectHarkCredentials,
       getProxyNodes: collectMobileProxyNodes,
       onCommand: dispatchCommandToRenderer,
-      onStateChange: broadcastState
+      onStateChange: broadcastState,
+      onSnapshot: (snapshot) => {
+        try {
+          chatLogStore(app.getPath('userData'))?.ingestSnapshot(snapshot)
+        } catch {
+          /* cache must never break sync */
+        }
+      }
     })
+    // Seed the 7-day cache from the persisted snapshot on startup.
+    try {
+      chatLogStore(app.getPath('userData'))?.ingestSnapshot(syncServer.getSnapshot())
+    } catch {
+      /* cache must never break sync */
+    }
   }
   return syncServer
 }
@@ -206,6 +220,12 @@ export async function stopMobileSyncServer(): Promise<void> {
 /** Latest workspace snapshot mirrored from the web UI; used by the REST API. */
 export function getMobileWorkspaceSnapshot(): MobileWorkspaceSnapshot | null {
   return ensureServer().getSnapshot()
+}
+
+/** The process-wide 7-day chat-history cache. */
+export function getChatLogStore(): ChatLogStore {
+  ensureServer()
+  return chatLogStore(app.getPath('userData'))!
 }
 
 /**

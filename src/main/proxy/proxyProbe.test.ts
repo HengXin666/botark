@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const hoisted = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('./proxyTransport', () => ({ proxyFetch: hoisted.fetch }))
 
-const { buildAccountProxyUrl, probeHarkProxyNode } = await import('./proxyProbe')
+const { buildAccountProxyUrl, probeHarkProxyNode, probePlatformProxyNode } = await import('./proxyProbe')
 
 const cfg = { mode: 'http' as const, host: '203.0.113.9', port: 8080 }
 
@@ -46,4 +46,12 @@ describe('probeHarkProxyNode', () => {
     })
   })
 
+})
+
+describe('probePlatformProxyNode', () => {
+  it('probes the platform home, not Hark', async () => {
+    hoisted.fetch.mockResolvedValue(new Response('<html>ok</html>', { status: 200 }))
+    await expect(probePlatformProxyNode(cfg, 1000)).resolves.toMatchObject({ ok: true, reachable: true })
+    expect(hoisted.fetch).toHaveBeenCalledWith('http://203.0.113.9:8080', expect.stringMatching(/^https:\/\//), expect.anything())
+  })
 })

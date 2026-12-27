@@ -1,12 +1,13 @@
 import { Fragment, memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ConnectionStatus } from '@adapters/types'
-import { FolderInput, Lock, LockOpen, Pin, PinOff, Palette, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Download, FolderInput, Lock, LockOpen, Pin, PinOff, Palette, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { BotAvatar } from '@/components/ui/Avatar'
 import { BotAvatarEditorDialog } from '@/components/ui/BotAvatarEditorDialog'
 import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
 import { botDisplayName } from '@/lib/selectors'
+import { exportBotAccount } from '@/lib/accountExport'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotActivity, ChatMessage } from '@/types'
 import { t } from '@/lib/i18n'
@@ -487,6 +488,9 @@ export const BotListItem = memo(function BotListItem({
             </MenuItem>
             <MenuItem onSelect={() => setAvatarEditorOpen(true)}>
               <Palette aria-hidden /> {t('Bot appearance')}
+            </MenuItem>
+            <MenuItem onSelect={() => exportBotAccount(bot)}>
+              <Download aria-hidden /> 导出账号凭证
             </MenuItem>
             {groups.length > 1 && (
               <>

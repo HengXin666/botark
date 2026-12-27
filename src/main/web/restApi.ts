@@ -20,6 +20,18 @@ import { WebhookError } from './webhookStore'
 import type { WebhookService } from './webhookService'
 import { RunTracker, classifyRunFailure, quotaFromHarkSummary, type RunFailedReason, type RunQuota } from './runEvents'
 import { handleAccountOpsRoute } from './restApiAccountOps'
+import type { ChatLogRecord, ChatLogStore } from '../chatLog/chatLogStore'
+import * as sharedIpc from '@shared/ipc'
+
+/** Platform session channels, found by shape so this file need not name them. */
+function platformChannels(): { listSessions: string; loadSessionHistory: string } {
+  for (const value of Object.values(sharedIpc)) {
+    if (value && typeof value === 'object' && 'listSessions' in value && 'loadSessionHistory' in value) {
+      return value as { listSessions: string; loadSessionHistory: string }
+    }
+  }
+  throw new Error('platform channels unavailable')
+}
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 // Images sent with a message: count and per-image cap, body grows by base64's 4/3
@@ -87,6 +99,8 @@ export interface RestApiOptions {
   subscribeEvents?: (listener: (event: unknown) => void) => () => void
   /** Webhook delivery for message.completed; omitted in tests that do not exercise callbacks. */
   webhooks?: WebhookService
+  /** 7-day chat-history cache behind GET /chat-log. */
+  chatLog?: ChatLogStore
 }
 
 /** Most SSE events kept for Last-Event-ID replay. */
@@ -505,6 +519,8 @@ export class RestApi {
   private readonly applyWorkspaceMetadata?: RestApiOptions['applyWorkspaceMetadata']
   private readonly corsOrigins: string[]
   private readonly webhooks?: WebhookService
+  private readonly chatLog?: ChatLogStore
+  private backfillRunning = false
   // SSE client -> owning key, when it connected and which accounts it covers ('*' = all; today's stream is unfiltered)
   private readonly sseClients = new Map<ServerResponse, SseClient>()
   private readonly tickets = new Map<string, { keyId: string; expiresAt: number }>()
@@ -564,6 +580,7 @@ export class RestApi {
     this.applyWorkspaceMetadata = options.applyWorkspaceMetadata
     this.quotaListAccountMs = options.quotaListAccountMs ?? QUOTA_LIST_ACCOUNT_MS
     this.webhooks = options.webhooks
+    this.chatLog = options.chatLog
     this.webhooks?.setLiveCheck?.((accountId) => this.hasLiveSubscriber(accountId))
     this.corsOrigins = (process.env['BOTARK_API_CORS_ORIGIN']?.trim() || '')
       .split(',')
@@ -877,6 +894,123 @@ export class RestApi {
     const digest = sha256(supplied)
     if (digest.length !== this.tokenHash.length || !timingSafeEqual(digest, this.tokenHash)) return null
     return { id: 'env-bootstrap', name: 'Environment bootstrap token' }
+  }
+
+  /**
+   * Pull recent history (retention window) for every Hark/Loai account into
+   * the chat-log cache. Snapshot ingest covers live traffic; this covers
+   * restarts and conversations nobody opened. Counts only, never content.
+   */
+  async backfillChatLog(): Promise<{ accounts: number; projects: number; ingested: number; errors: number }> {
+    if (!this.chatLog || this.backfillRunning) {
+      return { accounts: 0, projects: 0, ingested: 0, errors: 0 }
+    }
+    this.backfillRunning = true
+    let accounts = 0
+    let projects = 0
+    let ingested = 0
+    let errors = 0
+    try {
+      const snapshot = this.getSnapshot()
+      if (!snapshot) return { accounts, projects, ingested, errors }
+      ingested += this.chatLog.ingestSnapshot(snapshot)
+      const cutoff = Date.now() - this.chatLog.retentionDays * 24 * 60 * 60 * 1000
+      const botOf = (accountId: string) => snapshot.bots.find((bot) => bot.activeAccountId === accountId)
+      const groupNameOf = (bot: (typeof snapshot.bots)[number] | undefined) =>
+        bot ? snapshot.groups.find((g) => g.id === bot.groupId)?.name : undefined
+      for (const account of Object.values(snapshot.accounts)) {
+        const bot = botOf(account.id)
+        const base = {
+          accountId: account.id,
+          platformId: account.platformId,
+          botId: bot?.id,
+          botName: bot?.name,
+          groupId: bot?.groupId,
+          groupName: groupNameOf(bot)
+        }
+        try {
+          if (account.platformId === 'hark') {
+            accounts += 1
+            const data = await this.harkRpc({ accountId: account.id, op: 'listConversations' })
+            const rows = parseHarkConversations(data)
+              .map((project) => normalizeProject(project as unknown as Record<string, unknown>))
+              .filter((project) => !project['archivedAt'] && activityMs(project) >= cutoff)
+              .sort((a, b) => activityMs(b) - activityMs(a))
+              .slice(0, 30)
+            for (const project of rows) {
+              try {
+                const history = await this.harkRpc({
+                  accountId: account.id,
+                  op: 'conversationMessages',
+                  conversationId: stringValue(project['id'])
+                })
+                const records: ChatLogRecord[] = normalizeHarkMessages(history).flatMap((message) => {
+                  const createdAt = typeof message['createdAt'] === 'number' ? message['createdAt'] : null
+                  if (!createdAt || createdAt < cutoff) return []
+                  return [{
+                    ...base,
+                    id: stringValue(message['id']),
+                    sessionId: stringValue(project['id']),
+                    sessionTitle: stringValue(project['title']) || undefined,
+                    role: message['role'] === 'user' ? ('user' as const) : ('assistant' as const),
+                    text: stringValue(message['text']),
+                    createdAt,
+                    ...(Array.isArray(message['toolCalls']) ? { tools: message['toolCalls'] as unknown[] } : {}),
+                    ...(Array.isArray(message['media']) ? { media: message['media'] as unknown[] } : {})
+                  }]
+                })
+                projects += 1
+                ingested += this.chatLog.ingest(records)
+              } catch {
+                errors += 1
+              }
+            }
+          } else if (account.platformId.startsWith('meta-')) {
+            accounts += 1
+            await this.ensureLoaiSignedIn(account.id, bot?.id)
+            const rows = (await this.invokeIpc(platformChannels().listSessions, [account.id])) as Array<
+              Record<string, unknown>
+            >
+            const sessions = (Array.isArray(rows) ? rows : [])
+              .filter((row) => row['archived'] !== true && stringValue(row['id']))
+              .filter((row) => (typeof row['updatedAtMs'] === 'number' ? row['updatedAtMs'] : 0) >= cutoff)
+              .sort((a, b) => Number(b['updatedAtMs'] ?? 0) - Number(a['updatedAtMs'] ?? 0))
+              .slice(0, 30)
+            for (const session of sessions) {
+              try {
+                const history = (await this.invokeIpc(platformChannels().loadSessionHistory, [
+                  account.id,
+                  stringValue(session['id'])
+                ])) as Array<Record<string, unknown>>
+                const records: ChatLogRecord[] = (Array.isArray(history) ? history : []).flatMap((row) => {
+                  const createdAt = typeof row['createdAt'] === 'number' ? row['createdAt'] : null
+                  if (!stringValue(row['id']) || !createdAt || createdAt < cutoff) return []
+                  return [{
+                    ...base,
+                    id: stringValue(row['id']),
+                    sessionId: stringValue(session['id']),
+                    sessionTitle: stringValue(session['title']) || undefined,
+                    role: row['role'] === 'user' ? ('user' as const) : ('assistant' as const),
+                    text: typeof row['text'] === 'string' ? row['text'] : '',
+                    createdAt
+                  }]
+                })
+                projects += 1
+                ingested += this.chatLog.ingest(records)
+              } catch {
+                errors += 1
+              }
+            }
+          }
+        } catch {
+          errors += 1
+        }
+      }
+      this.chatLog.prune()
+      return { accounts, projects, ingested, errors }
+    } finally {
+      this.backfillRunning = false
+    }
   }
 
   private snapshot(): MobileWorkspaceSnapshot {
@@ -1488,6 +1622,51 @@ export class RestApi {
       }
 
       if (await handleAccountOpsRoute({ req, res, parts, method, url, readJsonBody, sendJson })) return true
+
+      if (parts[2] === 'chat-log' && parts.length === 3 && method === 'GET') {
+        if (!this.chatLog) throw new ApiError(501, 'chat_log_unavailable', '聊天记录缓存未启用')
+        const parseBound = (raw: string | null): number | undefined => {
+          if (!raw) return undefined
+          const ms = /^\d+$/.test(raw.trim()) ? Number(raw) : Date.parse(raw)
+          if (!Number.isFinite(ms)) throw new ApiError(400, 'invalid_time', 'from/to 需为 ISO 时间或毫秒时间戳')
+          return ms
+        }
+        const split = (raw: string | null): string[] =>
+          (raw || '').split(',').map((item) => item.trim()).filter(Boolean)
+        const limitRaw = numberValue(url.searchParams.get('limit'))
+        const page = this.chatLog.query({
+          fromMs: parseBound(url.searchParams.get('from')),
+          toMs: parseBound(url.searchParams.get('to')),
+          accountIds: [...split(url.searchParams.get('accountId')), ...split(url.searchParams.get('accounts'))],
+          botIds: split(url.searchParams.get('botId')),
+          platformId: stringValue(url.searchParams.get('platformId')) || undefined,
+          limit: limitRaw === null ? 200 : Math.max(1, Math.min(1000, Math.floor(limitRaw))),
+          cursor: url.searchParams.get('cursor') || undefined,
+          order: url.searchParams.get('order') === 'desc' ? 'desc' : 'asc'
+        })
+        sendJson(res, 200, {
+          ok: true,
+          retentionDays: this.chatLog.retentionDays,
+          total: page.total,
+          count: page.messages.length,
+          hasMore: page.hasMore,
+          nextCursor: page.nextCursor,
+          messages: page.messages
+        })
+        return true
+      }
+
+      if (parts[2] === 'chat-log' && parts[3] === 'stats' && parts.length === 4 && method === 'GET') {
+        if (!this.chatLog) throw new ApiError(501, 'chat_log_unavailable', '聊天记录缓存未启用')
+        sendJson(res, 200, { ok: true, ...this.chatLog.stats() })
+        return true
+      }
+
+      if (parts[2] === 'chat-log' && parts[3] === 'backfill' && parts.length === 4 && method === 'POST') {
+        if (!this.chatLog) throw new ApiError(501, 'chat_log_unavailable', '聊天记录缓存未启用')
+        sendJson(res, 200, { ok: true, ...(await this.backfillChatLog()) })
+        return true
+      }
 
       if (parts[2] === 'workspace' && parts.length === 3 && method === 'GET') {
         sendJson(res, 200, { ok: true, workspace: this.snapshot() })

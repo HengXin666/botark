@@ -436,6 +436,49 @@
         }
       }
     },
+    "/chat-log": {
+      "get": {
+        "summary": "All accounts' chat history in a time range (7-day local cache)",
+        "parameters": [
+          { "name": "from", "in": "query", "schema": { "type": "string" }, "description": "ISO time or ms timestamp" },
+          { "name": "to", "in": "query", "schema": { "type": "string" }, "description": "ISO time or ms timestamp" },
+          { "name": "accountId", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated account ids" },
+          { "name": "botId", "in": "query", "schema": { "type": "string" } },
+          { "name": "platformId", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 200 } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
+          { "name": "order", "in": "query", "schema": { "type": "string", "enum": ["asc", "desc"], "default": "asc" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ ok, retentionDays, total, count, hasMore, nextCursor, messages[] }",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/chat-log/stats": {
+      "get": {
+        "summary": "Chat-log cache counts (total, per account, oldest/newest)",
+        "responses": {
+          "200": {
+            "description": "{ ok, total, retentionDays, oldestAt, newestAt, accounts }",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/chat-log/backfill": {
+      "post": {
+        "summary": "Pull recent platform history into the chat-log cache now (counts only)",
+        "responses": {
+          "200": {
+            "description": "{ ok, accounts, projects, ingested, errors }",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
     "/accounts/{accountId}/projects": {
       "parameters": [
         {

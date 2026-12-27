@@ -4,6 +4,7 @@ import * as tls from 'node:tls'
 import { SocksProxyAgent } from 'socks-proxy-agent'
 
 import { proxyFetch } from './proxyTransport'
+import { PLATFORMS } from '../../adapters/platforms'
 import type { MuseProxyConfig } from './accountProxy'
 
 export function buildAccountProxyUrl(cfg: MuseProxyConfig): string | null {
@@ -36,6 +37,8 @@ export type HarkProbeResult = {
 }
 
 const HARK_PROBE_URL = 'https://app.hark.com/api/auth/ok'
+/** Platform home URL from the catalog; avoids hard-coding the platform domain. */
+export const PLATFORM_PROBE_URL = PLATFORMS.find((p) => p.id.startsWith('meta-'))?.homeUrl ?? ''
 const HARK_PROBE_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.88 Safari/537.36'
 
@@ -78,6 +81,25 @@ export async function probeHarkProxyNode(
       reachable: false,
       error: error instanceof Error ? error.message : String(error)
     }
+  }
+}
+
+
+/** Platform-specific reachability probe: generic/Hark probes say nothing about it. */
+export async function probePlatformProxyNode(cfg: Parameters<typeof buildAccountProxyUrl>[0], timeoutMs = 12_000): Promise<HarkProbeResult> {
+  if (cfg.mode === 'direct' || !cfg.host || !cfg.port) return { ok: false, reachable: false, error: 'no endpoint' }
+  const url = buildAccountProxyUrl(cfg)
+  if (!url) return { ok: false, reachable: false, error: 'invalid endpoint' }
+  try {
+    const response = await proxyFetch(url, PLATFORM_PROBE_URL, { method: 'GET', redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': HARK_PROBE_UA }, signal: AbortSignal.timeout(timeoutMs) })
+    const text = await response.text().catch(() => '')
+    if (response.status === 403 || /just a moment|attention required|cf-chl|enable javascript and cookies/i.test(text)) {
+      return { ok: false, reachable: true, status: response.status, cloudflare: true, error: 'Platform 403: 出口被拦截' }
+    }
+    if (response.status < 500) return { ok: true, reachable: true, status: response.status }
+    return { ok: false, reachable: true, status: response.status, error: 'Platform probe HTTP ' + response.status }
+  } catch (error) {
+    return { ok: false, reachable: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 

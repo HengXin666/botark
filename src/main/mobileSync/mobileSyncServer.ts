@@ -71,6 +71,8 @@ export interface MobileSyncServerOptions {
   onStateChange?: (state: MobileSyncStateView) => void
   /** Optional persisted workspace snapshot used by the headless REST API. */
   snapshotPath?: string
+  /** Called with every accepted snapshot (chat-log cache ingest). */
+  onSnapshot?: (snapshot: MobileWorkspaceSnapshot) => void
 }
 
 /**
@@ -522,6 +524,7 @@ export class MobileSyncServer {
       updatedAtMs: Date.now()
     }
     this.scheduleSnapshotSave()
+    this.options.onSnapshot?.(this.latestSnapshot)
     this.broadcastLiveEvent({ type: 'snapshot', snapshot: this.latestSnapshot })
   }
 
@@ -534,6 +537,7 @@ export class MobileSyncServer {
       updatedAtMs: Date.now()
     }
     this.persistNow()
+    this.options.onSnapshot?.(this.latestSnapshot)
     this.broadcastLiveEvent({ type: 'snapshot', snapshot: this.latestSnapshot })
   }
 

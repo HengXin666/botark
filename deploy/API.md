@@ -351,6 +351,25 @@ Recent messages from the synced workspace (default 50, max 200). Add
 `before=<messageId>` to read the page older than that message; the response
 carries `hasMore` and `nextBefore` (the id to pass next, or `null`).
 
+### `GET /api/v1/chat-log?from=&to=&accountId=&limit=&cursor=`
+
+All accounts' chat history in a time range, from the local 7-day cache
+(`chat-log.jsonl` in userData, `0600`). Messages are stored as they sync;
+on startup and hourly the server backfills recent Hark/Loai history, and
+records older than 7 days are pruned. Same bearer auth as every endpoint.
+
+- `from` / `to`: ISO time or millisecond timestamp, both optional.
+- `accountId` (or `accounts=a,b`), `botId`, `platformId`: optional filters.
+- `limit`: 1-1000, default 200. `order=asc|desc`, default `asc`.
+- Response: `{ ok, retentionDays, total, count, hasMore, nextCursor, messages }`;
+  pass `nextCursor` back as `cursor` for the next page. Each message carries
+  `id, accountId, platformId, botId, botName, groupId, groupName, sessionId,
+  sessionTitle, role, text, createdAt` (ms) and optional `tools` / `media`.
+
+`GET /api/v1/chat-log/stats` returns `{ total, retentionDays, oldestAt,
+newestAt, accounts }` (per-account counts). `POST /api/v1/chat-log/backfill`
+pulls recent platform history into the cache now and returns counts only.
+
 ## Hark projects and messages
 
 ### `GET /api/v1/accounts/:accountId/projects`
