@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { readJsonFile, writeJsonAtomic } from '../jsonFile'
 import { join } from 'node:path'
 import { app, session as electronSession } from 'electron'
+import { cleanChromeUserAgentForGoogle } from '../chromeClientHints'
 import { MuseChatChannel } from './chat'
 import { MuseNativeGateway } from './gateway'
 import { applyProxyToPartition, createProxyAgent } from '../proxy/accountProxy'
@@ -104,8 +105,12 @@ export class MuseNativeRegistry {
     void applyProxyToPartition(accountId).catch((e) =>
       console.warn(`[muse-native] ${accountId} proxy apply failed`, e)
     )
+    const userAgent = cleanChromeUserAgentForGoogle(
+      typeof ses.getUserAgent === 'function' ? ses.getUserAgent() : ''
+    )
     const gateway = new MuseNativeGateway({
-      fetch: (url, init) => ses.fetch(url, init),
+      fetch: (url, init) => ses.fetch(url, { credentials: 'include', ...init }),
+      userAgent,
       keepAlive: true,
       resolveAgent: () => createProxyAgent(accountId),
       recoverEgress: (reason) => swapMuseEgress(accountId, reason),

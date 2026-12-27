@@ -1,0 +1,176 @@
+/**
+ * Distributed Muse session vault.
+ *
+ * The primary (the VPS deployment) is the only source of truth for Muse
+ * sessions. It exports the cookies of every account that currently has a
+ * non-empty hatch_sess; replicas replace their local copy with that snapshot.
+ * Replicas never log in on their own: a second Muse login revokes the token
+ * the other node is using.
+ */
+import { session as electronSession } from 'electron'
+import { partitionForAccount } from '../webContentsViewManager'
+
+export interface MuseVaultCookie {
+  name: string
+  value: string
+  domain?: string
+  path?: string
+  expires?: number
+  secure?: boolean
+  httpOnly?: boolean
+  sameSite?: string
+}
+
+export interface MuseVaultEntry {
+  platformId: 'meta-muse'
+  cookies: MuseVaultCookie[]
+}
+
+export type MuseVault = Record<string, MuseVaultEntry>
+
+const AUTH_COOKIE_NAMES = ['hatch_sess', 'hatch_gw', 'hatch_vml'] as const
+const AUTH_NAMES = new Set<string>(AUTH_COOKIE_NAMES)
+
+function isMuseDomain(domain: string | undefined): boolean {
+  const host = (domain || '').replace(/^\./, '').toLowerCase()
+  return host === 'muse.ai' || host.endsWith('.muse.ai')
+}
+
+function mapSameSite(value: unknown): 'unspecified' | 'no_restriction' | 'lax' | 'strict' {
+  const v = String(value || '').toLowerCase()
+  if (v === 'strict') return 'strict'
+  if (v === 'lax') return 'lax'
+  if (v === 'none' || v === 'no_restriction') return 'no_restriction'
+  return 'unspecified'
+}
+
+/** Cookies of one account's muse.ai session, or [] when it has no hatch_sess. */
+export async function readMuseVaultCookies(accountId: string): Promise<MuseVaultCookie[]> {
+  const ses = electronSession.fromPartition(partitionForAccount(accountId))
+  const all = await ses.cookies.get({}).catch(() => [])
+  const muse = all.filter((cookie) => cookie.name && cookie.value && AUTH_NAMES.has(cookie.name) && isMuseDomain(cookie.domain))
+  if (!muse.some((cookie) => cookie.name === 'hatch_sess' && cookie.value)) return []
+  return muse.map((cookie) => ({
+    name: cookie.name,
+    value: cookie.value,
+    domain: cookie.domain,
+    path: cookie.path || '/',
+    ...(cookie.expirationDate ? { expires: cookie.expirationDate } : {}),
+    secure: cookie.secure,
+    httpOnly: cookie.httpOnly,
+    sameSite: cookie.sameSite
+  }))
+}
+
+/** Primary side: the current authoritative Muse sessions keyed by account key. */
+export async function collectMuseVault(
+  entries: Array<{ account: string; platformId: string }>,
+  localIds: { get(account: string): string | undefined }
+): Promise<MuseVault> {
+  const out: MuseVault = {}
+  for (const entry of entries) {
+    if (entry.platformId !== 'meta-muse' || out[entry.account]) continue
+    const accountId = localIds.get(entry.account)
+    if (!accountId) continue
+    try {
+      const cookies = await readMuseVaultCookies(accountId)
+      if (cookies.length > 0) out[entry.account] = { platformId: 'meta-muse', cookies }
+    } catch {
+      /* a missing partition is simply an account this node cannot share */
+    }
+  }
+  return out
+}
+
+/** Replace one account's muse.ai auth cookies and keep the partition's other cookies. */
+export async function applyMuseVaultCookies(accountId: string, rawCookies: unknown): Promise<number> {
+  if (!Array.isArray(rawCookies)) return 0
+  const rows: MuseVaultCookie[] = []
+  for (const raw of rawCookies) {
+    if (!raw || typeof raw !== 'object') continue
+    const row = raw as Record<string, unknown>
+    const name = typeof row['name'] === 'string' ? row['name'] : ''
+    const value = typeof row['value'] === 'string' ? row['value'] : ''
+    if (!name || !value || !isMuseDomain(typeof row['domain'] === 'string' ? row['domain'] : '.muse.ai')) continue
+    rows.push({
+      name,
+      value,
+      domain: typeof row['domain'] === 'string' && row['domain'] ? row['domain'] : '.muse.ai',
+      path: typeof row['path'] === 'string' && row['path'].startsWith('/') ? row['path'] : '/',
+      ...(Number(row['expires'] || row['expirationDate'] || 0) > 0 ? { expires: Number(row['expires'] || row['expirationDate']) } : {}),
+      secure: row['secure'] !== false,
+      httpOnly: row['httpOnly'] === true,
+      sameSite: String(row['sameSite'] || '')
+    })
+  }
+  if (!rows.some((row) => row.name === 'hatch_sess' && row.value)) return 0
+  // Only the session cookies are replicated; device cookies stay node-local.
+  const authRows = rows.filter((row) => AUTH_NAMES.has(row.name))
+  const ses = electronSession.fromPartition(partitionForAccount(accountId))
+  const existing = await ses.cookies.get({}).catch(() => [])
+  const existingAuth = existing.filter((cookie) => AUTH_NAMES.has(cookie.name) && isMuseDomain(cookie.domain))
+  const same =
+    existingAuth.length === authRows.length &&
+    authRows.every((row) =>
+      existingAuth.some(
+        (cookie) =>
+          cookie.name === row.name &&
+          cookie.value === row.value &&
+          (cookie.domain || '') === (row.domain || '') &&
+          (cookie.path || '/') === (row.path || '/')
+      )
+    )
+  if (same) return 0
+  for (const cookie of existing) {
+    if (!isMuseDomain(cookie.domain)) continue
+    if (!AUTH_NAMES.has(cookie.name)) continue
+    const host = (cookie.domain || 'muse.ai').replace(/^\./, '')
+    await ses.cookies.remove('https://' + host + (cookie.path || '/'), cookie.name).catch(() => undefined)
+  }
+  let applied = 0
+  for (const row of authRows) {
+    const host = (row.domain || '.muse.ai').replace(/^\./, '')
+    try {
+      await ses.cookies.set({
+        url: 'https://' + host + (row.path || '/'),
+        name: row.name,
+        value: row.value,
+        domain: row.domain,
+        path: row.path || '/',
+        secure: row.secure !== false,
+        httpOnly: row.httpOnly === true,
+        sameSite: mapSameSite(row.sameSite),
+        ...(row.expires ? { expirationDate: row.expires } : {})
+      })
+      applied += 1
+    } catch {
+      /* skip an individual malformed cookie */
+    }
+  }
+  await ses.cookies.flushStore().catch(() => undefined)
+  return applied
+}
+
+/** Replica side: apply the primary snapshot to the accounts this node already knows. */
+export async function applyMuseVaultSnapshot(
+  vault: unknown,
+  localIds: { get(account: string): string | undefined }
+): Promise<string[]> {
+  if (!vault || typeof vault !== 'object' || Array.isArray(vault)) return []
+  const applied: string[] = []
+  for (const [account, raw] of Object.entries(vault as Record<string, unknown>)) {
+    if (!account.startsWith('meta-muse:')) continue
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const entry = raw as { platformId?: unknown; cookies?: unknown }
+    if (entry.platformId !== 'meta-muse') continue
+    const accountId = localIds.get(account)
+    if (!accountId) continue
+    try {
+      const count = await applyMuseVaultCookies(accountId, entry.cookies)
+      if (count > 0) applied.push(accountId)
+    } catch {
+      /* keep going; another account may still apply */
+    }
+  }
+  return applied
+}

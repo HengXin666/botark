@@ -8,9 +8,15 @@ import { EventEmitter } from 'node:events'
 import { TextDecoder } from 'node:util'
 import WebSocket from 'ws'
 import { MuseControlPlane, MuseControlPlaneError, type FetchFn, type GatewayCreds } from './controlPlane'
+import {
+  buildChromeClientHints,
+  chromeVersionFromUserAgent,
+  inferPlatformFromUa
+} from '../chromeClientHints'
 import { MUSE_METHODS } from './methods'
 import { NoiseXXInitiator } from './noise'
 import { PbWriter, pbDecode, pbGet } from './protobuf'
+import { extractStartedSessionId } from './sessions'
 import { NoiseTransport, type InboundFrame, type ServiceName } from './transport'
 
 const NOISE_URL = 'wss://hatch.metaaivm.com/v1/noise'
@@ -62,6 +68,7 @@ interface PendingStream {
   lineBuf: string
   decoder: TextDecoder
   ackSeen: boolean
+  removeAbortListener?: () => void
   resolveUnary?: (v: { status: number; body: Uint8Array; headers?: Array<[string, string]> }) => void
   rejectUnary?: (e: Error) => void
   onAck?: (v: Record<string, unknown>) => void
@@ -158,6 +165,8 @@ export type MuseNoiseConnectionClass = 'hatch_vm' | 'shared_agent'
 
 export interface MuseNativeGatewayOptions {
   fetch: FetchFn
+  /** Partition's clean desktop Chrome User-Agent so WSS matches HTTPS control-plane and login views. */
+  userAgent?: string
   /** Keep the socket up (heartbeat + auto reconnect) even without in-flight calls. */
   keepAlive?: boolean
   /**
@@ -177,12 +186,43 @@ export interface MuseNativeGatewayOptions {
   log?: (msg: string, extra?: Record<string, unknown>) => void
 }
 
+/**
+ * Extract canonical daemon method/path from Muse 400 validation errors such as:
+ * `{"ok":false,"error":{"code":"invalid_params","message":"\`method\` must be \`/api/session/start\`"}}`
+ */
+export function extractRequiredMethodPath(errText: string): string | null {
+  if (!errText) return null
+  const m = /\`method\`\s+must\s+be\s+\`(\/[A-Za-z0-9_./-]+)\`/i.exec(errText)
+  const candidate = m?.[1]?.trim()
+  if (!candidate || candidate.includes('..') || candidate.startsWith('//')) return null
+  return candidate
+}
+
+/**
+ * Detect Muse daemon 400 validation errors indicating the endpoint requires a
+ * `{ method, params }` JSON envelope.
+ */
+export function requiresParamsEnvelope(errText: string): boolean {
+  if (!errText) return false
+  return /\`params\`\s+(?:is\s+required|must\s+be\b)|"params"\s+is\s+required/i.test(errText)
+}
+
+/** Toggle `/api/session/*` <-> `/session/*` when a daemon returns 404 on one prefix. */
+export function computeSessionPathFallback(currentBase: string): string | null {
+  if (currentBase.startsWith('/api/session/')) return currentBase.slice('/api'.length)
+  if (currentBase.startsWith('/session/')) return `/api${currentBase}`
+  return null
+}
+
 export class MuseNativeGateway extends EventEmitter {
   private readonly cp: MuseControlPlane
   private ws: WebSocket | null = null
   private transport: NoiseTransport | null = null
   private connecting: Promise<void> | null = null
   private streams = new Map<bigint, PendingStream>()
+  private pathOverrides = new Map<string, string>()
+  private bodyMethodOverrides = new Map<string, string>()
+  private bodyParamsEnvelopeOverrides = new Set<string>()
   private heartbeat: ReturnType<typeof setInterval> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private attempt = 0
@@ -191,10 +231,12 @@ export class MuseNativeGateway extends EventEmitter {
   private closedByUser = false
   phase: GatewayPhase = 'idle'
   lastError: string | null = null
+  lastErrorCode: MuseGatewayError['code'] | null = null
+  lastErrorStatus: number | undefined
 
   constructor(private readonly opts: MuseNativeGatewayOptions) {
     super()
-    this.cp = new MuseControlPlane(opts.fetch)
+    this.cp = new MuseControlPlane(opts.fetch, { userAgent: opts.userAgent })
   }
 
   /** Hot-swap WSS proxy agent (session.setProxy is applied separately). */
@@ -206,9 +248,16 @@ export class MuseNativeGateway extends EventEmitter {
     this.opts.log?.(msg, extra)
   }
 
-  private setPhase(p: GatewayPhase, err?: string): void {
+  private setPhase(p: GatewayPhase, err?: string, code?: MuseGatewayError['code'], status?: number): void {
     this.phase = p
     if (err !== undefined) this.lastError = err
+    if (p === 'ready' || p === 'idle') {
+      this.lastErrorCode = null
+      this.lastErrorStatus = undefined
+    } else if (code !== undefined) {
+      this.lastErrorCode = code
+      this.lastErrorStatus = status
+    }
     this.emit('phase', p, this.lastError)
   }
 
@@ -247,10 +296,14 @@ export class MuseNativeGateway extends EventEmitter {
       this.forceRefresh = false
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      this.setPhase('error', msg)
-      if (e instanceof MuseControlPlaneError && e.code === 'signed_out') throw new MuseGatewayError(msg, 'signed_out', e.status)
+      const status = e instanceof MuseControlPlaneError ? e.status : undefined
+      if (e instanceof MuseControlPlaneError && e.code === 'signed_out') {
+        this.setPhase('error', msg, 'signed_out', status)
+        throw new MuseGatewayError(msg, 'signed_out', status)
+      }
       const code = e instanceof MuseControlPlaneError && e.code === 'egress' ? 'egress' : 'http'
-      throw new MuseGatewayError(msg, code, e instanceof MuseControlPlaneError ? e.status : undefined)
+      this.setPhase('error', msg, code, status)
+      throw new MuseGatewayError(msg, code, status)
     }
 
     const parts = [
@@ -263,8 +316,19 @@ export class MuseNativeGateway extends EventEmitter {
 
     this.setPhase('connecting')
     const agent = (await this.opts.resolveAgent?.()) ?? this.opts.agent
+    const userAgent = this.opts.userAgent || UA
+    const hints = buildChromeClientHints(
+      chromeVersionFromUserAgent(userAgent),
+      inferPlatformFromUa(userAgent)
+    )
     const ws = new WebSocket(url, {
-      headers: { Origin: 'https://muse.ai', 'User-Agent': UA },
+      headers: {
+        Origin: 'https://muse.ai',
+        'User-Agent': userAgent,
+        'Sec-Ch-Ua': hints.secChUa,
+        'Sec-Ch-Ua-Mobile': '?0',
+        'Sec-Ch-Ua-Platform': hints.secChUaPlatform
+      },
       perMessageDeflate: false,
       ...(agent ? { agent } : {})
     })
@@ -284,6 +348,7 @@ export class MuseNativeGateway extends EventEmitter {
           if (status === 401 || status === 403) this.forceRefresh = true
           // The token was minted a moment ago, so a 403 here refuses this exit, not the account.
           const code = status === 403 ? 'egress' : status === 401 ? 'signed_out' : 'handshake_failed'
+          this.setPhase('error', `websocket rejected: HTTP ${status}`, code, status)
           reject(new MuseGatewayError(`websocket rejected: HTTP ${status}`, code, status))
         })
         ws.once('error', (err) => {
@@ -301,7 +366,8 @@ export class MuseNativeGateway extends EventEmitter {
       }
       this.ws = null
       const msg = e instanceof Error ? e.message : String(e)
-      this.setPhase('error', msg)
+      const failure = e instanceof MuseGatewayError ? e : undefined
+      this.setPhase('error', msg, failure?.code, failure?.status)
       throw e instanceof MuseGatewayError ? e : new MuseGatewayError(msg, 'handshake_failed')
     }
 
@@ -457,6 +523,7 @@ export class MuseNativeGateway extends EventEmitter {
     if (!st) return
     this.streams.delete(id)
     if (st.timer) clearTimeout(st.timer)
+    st.removeAbortListener?.()
     if (st.subscription) {
       const tail = st.lineBuf.trim()
       st.lineBuf = ''
@@ -480,7 +547,8 @@ export class MuseNativeGateway extends EventEmitter {
 
   private buildRequest(
     method: string,
-    params: Record<string, unknown>
+    params: Record<string, unknown>,
+    override?: { path?: string; bodyMethod?: string; wrapParams?: boolean }
   ): {
     service: ServiceName
     verb: string
@@ -494,14 +562,36 @@ export class MuseNativeGateway extends EventEmitter {
   } {
     const spec = MUSE_METHODS[method]
     if (!spec) throw new MuseGatewayError(`unknown muse method ${method}`, 'unknown_method')
-    const { path, rest } = substitutePath(spec.path, params)
+    const template = override?.path ?? this.pathOverrides.get(method) ?? spec.path
+    const learnedBodyMethod = this.bodyMethodOverrides.get(method)
+    const effectiveParams =
+      override?.bodyMethod
+        ? { ...params, method: override.bodyMethod }
+        : learnedBodyMethod && params['method'] === undefined
+          ? { ...params, method: learnedBodyMethod }
+          : params
+    const { path, rest } = substitutePath(template, effectiveParams)
     const isGet = spec.httpMethod === 'GET'
     const isEmptyBody = isGet || spec.requestBody === 'empty'
+    const wrapParams =
+      !isEmptyBody && (override?.wrapParams === true || this.bodyParamsEnvelopeOverrides.has(method))
+    let payload: Record<string, unknown> = rest
+    if (wrapParams) {
+      const { method: bodyMethodVal, params: existingInner, ...otherFields } = rest
+      const inner =
+        existingInner && typeof existingInner === 'object' && !Array.isArray(existingInner)
+          ? { ...(existingInner as Record<string, unknown>), ...otherFields }
+          : otherFields
+      payload = {
+        ...(bodyMethodVal !== undefined ? { method: bodyMethodVal } : {}),
+        params: inner
+      }
+    }
     return {
       service: (spec.service ?? 'daemon') as ServiceName,
       verb: spec.httpMethod,
       path: isGet ? path + toQuery(rest, path) : path,
-      body: isEmptyBody ? new Uint8Array(0) : new TextEncoder().encode(JSON.stringify(rest)),
+      body: isEmptyBody ? new Uint8Array(0) : new TextEncoder().encode(JSON.stringify(payload)),
       subscription: !!spec.subscription,
       streamMode: spec.streamMode ?? (spec.subscription ? 'subscription' : 'unary'),
       responseType: spec.responseType,
@@ -532,67 +622,154 @@ export class MuseNativeGateway extends EventEmitter {
     return enc.streamId
   }
 
-  /** Unary RPC. Returns parsed JSON (or text/records/binary) body; throws on HTTP ≥ 400. */
-  async request(method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<unknown> {
-    await this.connect()
-    const req = this.buildRequest(method, params)
-    if (req.subscription) throw new MuseGatewayError(`${method} is a subscription; use subscribe()`, 'unknown_method')
-    const effectiveTimeout = timeoutMs ?? req.requestTimeoutMs ?? 30_000
-    const res = await new Promise<{ status: number; body: Uint8Array; headers?: Array<[string, string]> }>((resolve, reject) => {
-      const id = this.send(req.service, req.verb, req.path, req.body)
-      const st: PendingStream = { service: req.service, subscription: false, chunks: [], lineBuf: '', decoder: new TextDecoder(), ackSeen: false, resolveUnary: resolve, rejectUnary: reject }
+  private unary(
+    method: string,
+    req: ReturnType<MuseNativeGateway['buildRequest']>,
+    timeoutMs: number,
+    headers: Array<[string, string]> = [],
+    signal?: AbortSignal
+  ): Promise<{ status: number; body: Uint8Array; headers?: Array<[string, string]> }> {
+    return new Promise((resolve, reject) => {
+      signal?.throwIfAborted()
+      const id = this.send(req.service, req.verb, req.path, req.body, headers)
+      const st: PendingStream = {
+        service: req.service,
+        subscription: false,
+        chunks: [],
+        lineBuf: '',
+        decoder: new TextDecoder(),
+        ackSeen: false,
+        resolveUnary: resolve,
+        rejectUnary: reject
+      }
       st.timer = setTimeout(() => {
         this.cancelStream(id, 'timeout')
         reject(new MuseGatewayError(`${method} timed out`, 'timeout'))
-      }, effectiveTimeout)
+      }, timeoutMs)
+      if (signal) {
+        const onAbort = () => {
+          this.cancelStream(id, 'aborted')
+          reject(signal.reason instanceof Error ? signal.reason : new MuseGatewayError(`${method} aborted`, 'closed'))
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+        st.removeAbortListener = () => signal.removeEventListener('abort', onAbort)
+      }
       this.streams.set(id, st)
     })
-    if (res.status >= 400) {
-      const errText = new TextDecoder().decode(res.body)
-      let errJson: unknown = errText
+  }
+
+  private responseHeader(
+    res: { headers?: Array<[string, string]> },
+    key: string
+  ): string | undefined {
+    return res.headers?.find(([name]) => name.toLowerCase() === key)?.[1]
+  }
+
+  /** Unary RPC. Returns parsed JSON (or text/records/binary) body; throws on HTTP ≥ 400. */
+  async request(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs?: number,
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    const pathBefore = this.pathOverrides.get(method)
+    const bodyMethodBefore = this.bodyMethodOverrides.get(method)
+    const wrapParamsBefore = this.bodyParamsEnvelopeOverrides.has(method)
+    const candidate: { path?: string; bodyMethod?: string; wrapParams?: boolean } = {}
+    for (;;) {
+      signal?.throwIfAborted()
+      await this.connect()
+      signal?.throwIfAborted()
+      const req = this.buildRequest(method, params, candidate)
+      if (req.subscription) throw new MuseGatewayError(`${method} is a subscription; use subscribe()`, 'unknown_method')
+      const res = await this.unary(method, req, timeoutMs ?? req.requestTimeoutMs ?? 30_000, [], signal)
+      signal?.throwIfAborted()
+      if (res.status < 200 || res.status >= 300) {
+        const detail = new TextDecoder().decode(res.body)
+        const spec = MUSE_METHODS[method]
+        if (spec && (res.status === 400 || res.status === 404)) {
+          const currentBase = req.path.split('?')[0]!
+          const sessionFallback = computeSessionPathFallback(currentBase)
+          const requiredPath = extractRequiredMethodPath(detail)
+          const required = !sessionFallback || requiredPath === currentBase || requiredPath === sessionFallback ? requiredPath : null
+          const sentMethod = candidate.bodyMethod ?? params['method'] ?? this.bodyMethodOverrides.get(method)
+          if (required && !candidate.bodyMethod && sentMethod !== required && spec.httpMethod !== 'GET' && spec.requestBody !== 'empty') {
+            candidate.bodyMethod = required
+            continue
+          }
+          const alreadyWrapped = candidate.wrapParams === true || this.bodyParamsEnvelopeOverrides.has(method)
+          if (!alreadyWrapped && requiresParamsEnvelope(detail) && spec.httpMethod !== 'GET' && spec.requestBody !== 'empty') {
+            candidate.wrapParams = true
+            continue
+          }
+          if (!candidate.path && !spec.path.includes('{')) {
+            const alternative = required && required !== currentBase
+              ? required
+              : res.status === 404 ? sessionFallback : null
+            if (alternative) {
+              candidate.path = alternative
+              continue
+            }
+          }
+        }
+        const errText = new TextDecoder().decode(res.body)
+        let errJson: unknown = errText
+        try {
+          errJson = errText ? JSON.parse(errText) : null
+        } catch {
+          /* keep text */
+        }
+        const pretty =
+          errJson && typeof errJson === 'object' ? JSON.stringify(errJson).slice(0, 200) : String(errText).slice(0, 200)
+        throw new MuseGatewayError(`${method}: HTTP ${res.status} ${pretty}`, 'http', res.status)
+      }
+      if (req.responseType === 'binary') {
+        const ct = this.responseHeader(res, 'content-type')
+        const clipped =
+          req.maxResponseBytes && res.body.byteLength > req.maxResponseBytes
+            ? res.body.subarray(0, req.maxResponseBytes)
+            : res.body
+        return {
+          contentType: ct ?? 'application/octet-stream',
+          byteLength: clipped.byteLength,
+          dataBase64: Buffer.from(clipped).toString('base64')
+        }
+      }
+      const responseText = new TextDecoder().decode(res.body)
+      if (req.streamMode === 'records') {
+        const records: unknown[] = []
+        for (const line of responseText.split(/\r?\n/)) {
+          if (!line.trim()) continue
+          try {
+            records.push(JSON.parse(line))
+          } catch {
+            /* ignore non-JSON line */
+          }
+        }
+        return { ok: true, result: { records, items: records } }
+      }
+      let result: unknown = responseText
       try {
-        errJson = errText ? JSON.parse(errText) : null
+        result = responseText ? JSON.parse(responseText) : null
       } catch {
         /* keep text */
       }
-      const detail = errJson && typeof errJson === 'object' ? JSON.stringify(errJson).slice(0, 200) : String(errText).slice(0, 200)
-      throw new MuseGatewayError(`${method}: HTTP ${res.status} ${detail}`, 'http', res.status)
-    }
-    if (req.responseType === 'binary') {
-      const ct = res.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1]
-      const clipped =
-        req.maxResponseBytes && res.body.byteLength > req.maxResponseBytes
-          ? res.body.subarray(0, req.maxResponseBytes)
-          : res.body
-      return {
-        contentType: ct ?? 'application/octet-stream',
-        byteLength: clipped.byteLength,
-        dataBase64: Buffer.from(clipped).toString('base64')
-      }
-    }
-    const text = new TextDecoder().decode(res.body)
-    if (req.streamMode === 'records') {
-      const lines = text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-      const records: unknown[] = []
-      for (const line of lines) {
-        try {
-          records.push(JSON.parse(line))
-        } catch {
-          /* ignore non-JSON line */
+      const envelope = result as { ok?: unknown; success?: unknown; error?: unknown } | null
+      const succeeded = envelope?.ok !== false && envelope?.success !== false && !envelope?.error
+      const validated = method === 'session.start'
+        ? Boolean(extractStartedSessionId(result)) && succeeded
+        : res.status === 204 || (result !== null && typeof result === 'object' && succeeded)
+      if (validated) {
+        if (candidate.path && this.pathOverrides.get(method) === pathBefore) this.pathOverrides.set(method, candidate.path)
+        if (candidate.bodyMethod && this.bodyMethodOverrides.get(method) === bodyMethodBefore) {
+          this.bodyMethodOverrides.set(method, candidate.bodyMethod)
+        }
+        if (candidate.wrapParams && this.bodyParamsEnvelopeOverrides.has(method) === wrapParamsBefore) {
+          this.bodyParamsEnvelopeOverrides.add(method)
         }
       }
-      return { ok: true, result: { records, items: records } }
+      return result
     }
-    let json: unknown = text
-    try {
-      json = text ? JSON.parse(text) : null
-    } catch {
-      /* keep text */
-    }
-    return json
   }
 
   /**

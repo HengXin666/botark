@@ -68,6 +68,17 @@ export function attachMuseSessionManager(window: BrowserWindow, views: WebConten
   return manager
 }
 
+/** Re-verify Muse sessions after a replica received fresher cookies from the primary. */
+export function refreshMuseSessions(accountIds: Iterable<string>): void {
+  const ids = [...new Set(accountIds)]
+  for (const manager of managers.values()) {
+    for (const accountId of ids) {
+      if (!manager.getStatus(accountId)) continue
+      void manager.refreshSession(accountId).catch(() => undefined)
+    }
+  }
+}
+
 function managerFor(event: IpcMainInvokeEvent): MuseSessionManager {
   const manager = managers.get(event.sender.id)
   if (!manager) throw new Error('Muse sessions are not available for this sender')

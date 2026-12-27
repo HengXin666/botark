@@ -13,10 +13,13 @@ import {
   type AccountSyncStatus
 } from '@shared/accountOps'
 import { defaultMirrorSettings } from '../hark/remoteMirror'
+import { refreshMuseSessions } from '../muse/museIpc'
 import { AccountLocalIds } from './accountLocalIds'
 import { AccountLog } from './accountLogStore'
 import { AccountReplica } from './accountSync'
 import { credentialsFor, materializeOps } from './accountCredentials'
+import { collectMuseVault, type MuseVault } from './museVault'
+import { setReplicaSyncActive } from './replicaState'
 
 const isPrimary = process.env['BOTARK_WEB'] === '1' || process.argv.includes('--web')
 
@@ -78,6 +81,11 @@ export function pageCredentials(ops: AccountOp[]): Promise<Record<string, string
   return credentialsFor(ops, liveAccounts(), ids())
 }
 
+/** Primary side: the current authoritative Muse sessions for every account it holds. */
+export function pageMuseVault(): Promise<MuseVault> {
+  return collectMuseVault(accountLog().entries(), ids())
+}
+
 /** Primary: ingest a replica's ops in arrival order and replay them in every open workspace. */
 export async function acceptReplicaOps(ops: AccountOp[], credentials: Record<string, string>): Promise<AccountOp[]> {
   const store = accountLog()
@@ -115,12 +123,14 @@ export function registerAccountLogIpc(): void {
     replica = new AccountReplica(app.getPath('userData'), store, ids(), {
       apply: (batch) => broadcast(ACCOUNT_OPS_CHANNELS.apply, batch),
       changed: (status) => broadcast(ACCOUNT_OPS_CHANNELS.syncChanged, status),
+      vaultApplied: (accountIds) => refreshMuseSessions(accountIds),
       fallbackConfig: () => {
         const settings = defaultMirrorSettings()
         return { url: String(settings.url ?? ''), token: String(settings.token ?? '') }
       }
     })
     replica.start()
+    setReplicaSyncActive(replica.status().role === 'replica')
   }
   ipcMain.handle(ACCOUNT_OPS_CHANNELS.record, (_event, raw: unknown) => {
     captureLocalIds(raw)
@@ -146,11 +156,13 @@ export function registerAccountLogIpc(): void {
   ipcMain.handle(ACCOUNT_OPS_CHANNELS.syncConfigure, (_event, raw: unknown): AccountSyncStatus => {
     if (!replica) return syncStatus()
     const config = (raw ?? {}) as Partial<AccountSyncConfig>
-    return replica.configure({
+    const status = replica.configure({
       url: typeof config.url === 'string' ? config.url : '',
       token: typeof config.token === 'string' ? config.token : '',
       enabled: config.enabled !== false
     })
+    setReplicaSyncActive(status.role === 'replica')
+    return status
   })
 }
 

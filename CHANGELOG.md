@@ -16,6 +16,18 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 ### Validation
 - `accountExport.test.ts`: 同 accountId 导入后原凭证不变、导入函数未被调用、计入已存在; 文件内重复 id 只导入第一条, 失败单独计数。
 
+## [1.13.25] - 2026-12-28
+
+### Added
+- **Muse 登录态全局共享（以 VPS/primary 为唯一权威源）**: account-ops 同步协议新增 `vault` 快照，primary 每次长轮询都附带其当前有效 Muse 账号的 `hatch_sess`/`hatch_gw`/`hatch_vml` cookie；replica 收到即写入对应账号分区并热重验会话，无需重启、不依赖新增 op、不触碰其他账号。replica 禁止本地 Muse 登录，避免顶掉 primary 会话。
+
+### Fixed
+- **Muse 假在线与已失效会话未识别**: 登录态校验改为带浏览器请求头请求 `/api/auth/check`，401/403 需两次确认才标记 signed-out；signed-out 状态在刷新时保持、不会回弹；native gateway 收到 401 标记会话失效。
+- **Muse native 网关协议对齐**: 请求补全浏览器 UA/Client Hints/Sec-Fetch 头、payload envelope 与重试/自愈，`session.start` 正确解析 session id。
+
+### Validation
+- 新增 `museVault.test.ts`、`accountSyncVault.test.ts`、`museSessionAuth.test.ts`、`gatewaySelfHeal.test.ts`；accountLog/muse/muse-native/restApi 回归 112 项通过，node typecheck 通过。
+
 ## [1.13.23] - 2026-12-27
 
 ### Added

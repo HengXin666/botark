@@ -1,6 +1,7 @@
 import { BrowserWindow, Notification, session as electronSession } from 'electron'
 import type { MuseMainEvent, MuseSessionStatus, WebViewBounds } from '@shared/ipc'
 import { partitionForAccount, WebContentsViewManager } from '../webContentsViewManager'
+import { isReplicaSyncActive } from '../accountLog/replicaState'
 import { MUSE_HOOK_SCRIPT, museDomSendScript, museRpcScript } from './hookScript'
 import {
   MuseGatewayError,
@@ -17,7 +18,8 @@ import {
   transcriptText,
   unwrapMuseResult,
   type MuseChatEvent,
-  type MuseOptionWidget
+  type MuseOptionWidget,
+  type MuseNativeClient
 } from '../muse-native'
 import {
   fetchFsRawPreview,
@@ -45,6 +47,12 @@ import {
   type MuseTaskRun as NativeRun
 } from '../muse-native/schedules'
 import { sessionsFromListResult, sessionIdParams } from '../muse-native/sessions'
+import { extractStartedSessionId } from '../muse-native/sessions'
+import {
+  buildChromeClientHints,
+  chromeVersionFromUserAgent,
+  inferPlatformFromUa
+} from '../chromeClientHints'
 import { artifactsFromListResult, libraryFromResult } from '../muse-native/files'
 import type {
   MuseChatSessionView,
@@ -65,6 +73,7 @@ import { raiseWindow } from '../mainWindowFocus'
 
 const MUSE_ORIGIN = 'https://muse.ai'
 const QUOTA_POLL_MS = 60_000
+const AUTH_CONFIRM_DELAY_MS = 400
 
 function mergeMuseFetchHeaders(initHeaders: RequestInit['headers'], additions: Record<string, string>): Record<string, string> {
   const merged: Record<string, string> = {}
@@ -115,6 +124,38 @@ interface AccountSession {
   chatSessions?: MuseChatSessionView[]
   files?: MuseFileEntryView[]
   connectors?: MuseConnectorView[]
+  /** True once the current hatch_sess has been verified against /api/auth/check. */
+  authChecked?: boolean
+  /** hatch_sess fingerprint that was last verified; a changed cookie must be re-checked. */
+  lastAuthCookie?: string
+  viewerId?: string
+  confirmingAuth?: Promise<void>
+}
+
+type MuseAuthCheckResult =
+  | { verdict: 'ok'; viewerId?: string }
+  | { verdict: 'rejected'; status: number; clearable: boolean }
+  | { verdict: 'challenge'; status?: number }
+  | { verdict: 'inconclusive'; status?: number }
+
+type MuseAuthConfirmation =
+  | { confirmed: false; verified: boolean; viewerId?: string }
+  | { confirmed: true; verified: false; status?: number; clearCookie: boolean }
+
+function sameHatchCookie(left: Electron.Cookie, right: Electron.Cookie): boolean {
+  return left.value === right.value && left.domain === right.domain && left.path === right.path && left.secure === right.secure
+}
+
+function sameHatchCookies(left: Electron.Cookie[], right: Electron.Cookie[]): boolean {
+  return left.length === right.length && left.every((cookie) => right.some((other) => sameHatchCookie(cookie, other)))
+}
+
+function hatchCookieKey(cookies: Electron.Cookie[]): string {
+  return cookies
+    .filter((cookie) => cookie.name === 'hatch_sess' && cookie.value)
+    .map((cookie) => `${cookie.value}|${cookie.domain}|${cookie.path}|${cookie.secure}`)
+    .sort()
+    .join('\n')
 }
 
 /**
@@ -296,6 +337,28 @@ export class MuseSessionManager {
     // sits on Meta/Facebook auth from the pre-login redirect; that URL must not
     // veto a cookie that the login window just wrote into the shared partition.
     const signedIn = hasNonEmptyHatchSession(cookies)
+    if (signedIn) {
+      const cookieKey = hatchCookieKey(cookies)
+      if (session.lastAuthCookie !== cookieKey) {
+        session.authChecked = false
+        session.lastAuthCookie = cookieKey
+      }
+      if (!session.authChecked) {
+        const check = await this.confirmAuthRejection(accountId)
+        if (this.sessions.get(accountId) !== session) return session.status
+        if (check.confirmed) {
+          this.markSessionSignedOut(session, check)
+          return session.status
+        }
+        if (check.verified) {
+          session.authChecked = true
+          if (check.viewerId) session.viewerId = check.viewerId
+        }
+      }
+    } else {
+      session.authChecked = false
+      session.lastAuthCookie = undefined
+    }
 
     if (signedIn !== session.status.signedIn) {
       session.status.signedIn = signedIn
@@ -433,10 +496,38 @@ export class MuseSessionManager {
       session.status.phase = 'ready'
       session.status.phaseDetail = undefined
       this.ensureChatWatch(accountId)
-    } else if (error && /cvm|owner/i.test(error)) {
-      session.status.phaseDetail = 'Muse needs Owner verification (CVM) — finish it in the web session'
+    } else if (phase === 'reconnecting' || phase === 'error') {
+      const gateway = this.native.peek(accountId)?.gateway
+      if (phase === 'error' && gateway?.lastErrorCode === 'signed_out') {
+        this.confirmNativeSignedOut(session, gateway)
+      }
+      session.status.ready = session.status.hook === 'sendRequest'
+      if (!session.status.ready) session.status.phase = 'connecting'
+      if (error && /cvm|owner/i.test(error)) {
+        session.status.phaseDetail = 'Muse needs Owner verification (CVM) — finish it in the web session'
+      }
     }
     this.emitStatus(accountId)
+  }
+
+  private confirmNativeSignedOut(session: AccountSession, gateway: MuseNativeClient['gateway']): void {
+    const { accountId } = session
+    if (session.confirmingAuth) return
+    const pending = (async () => {
+      const check = await this.confirmAuthRejection(accountId)
+      if (this.sessions.get(accountId) !== session || this.native.peek(accountId)?.gateway !== gateway) return
+      if (check.confirmed) {
+        this.markSessionSignedOut(session, check)
+      } else if (check.verified) {
+        session.authChecked = true
+        if (check.viewerId) session.viewerId = check.viewerId
+      }
+    })().catch((error) => {
+      console.warn('[muse] auth confirmation failed', error instanceof Error ? error.message : 'error')
+    }).finally(() => {
+      if (session.confirmingAuth === pending) session.confirmingAuth = undefined
+    })
+    session.confirmingAuth = pending
   }
 
 
@@ -634,37 +725,146 @@ export class MuseSessionManager {
   }
 
   /**
-   * Verify whether the partition's `hatch_sess` cookie is accepted by muse.ai.
-   * Returns `'rejected'` ONLY on an explicit 401/403; transient network/5xx errors
-   * return `'inconclusive'` so login isn't blocked by a momentary upstream hiccup.
+   * Classify `/api/auth/check` without conflating WAF/proxy HTML interstitials
+   * with Muse auth rejections (`ses.fetch` reports `redirected: false, url: ''`).
+   * Only explicit non-HTML 401s and signed-out JSON payloads are `clearable`.
    */
-  private async verifyAuthCheck(accountId: string, cleanUa: string): Promise<'ok' | 'rejected' | 'inconclusive'> {
+  private async verifyAuthCheck(
+    ses: Electron.Session,
+    cleanUa: string,
+    signal?: AbortSignal
+  ): Promise<MuseAuthCheckResult> {
+    const hints = buildChromeClientHints(chromeVersionFromUserAgent(cleanUa), inferPlatformFromUa(cleanUa))
     try {
-      const ses = electronSession.fromPartition(partitionForAccount(accountId))
       const res = await ses.fetch(`${MUSE_ORIGIN}/api/auth/check`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           Origin: MUSE_ORIGIN,
           Referer: `${MUSE_ORIGIN}/`,
-          'User-Agent': cleanUa
+          'User-Agent': cleanUa,
+          'Sec-CH-UA': hints.secChUa,
+          'Sec-CH-UA-Mobile': '?0',
+          'Sec-CH-UA-Platform': hints.secChUaPlatform,
+          'Sec-Fetch-Site': 'same-origin',
+          'Sec-Fetch-Mode': 'cors',
+          'Sec-Fetch-Dest': 'empty'
         },
-        body: '{}'
+        body: '{}',
+        signal
       })
-      if (res.status === 401 || res.status === 403) return 'rejected'
-      if (res.ok) {
-        try {
-          const json = (await res.json()) as { ok?: boolean }
-          if (json && json.ok === false) return 'rejected'
-        } catch {
-          /* ignore */
-        }
-        return 'ok'
+      const contentType = res.headers.get('content-type')?.toLowerCase() ?? ''
+      const text = await res.text()
+      signal?.throwIfAborted()
+      const isHtml = contentType.includes('text/html') || /^\s*<(?:!doctype|html)\b/i.test(text)
+      if (res.status === 401) {
+        return isHtml ? { verdict: 'challenge', status: 401 } : { verdict: 'rejected', status: 401, clearable: true }
       }
-      return 'inconclusive'
+      if (res.status === 403) {
+        return isHtml ? { verdict: 'challenge', status: 403 } : { verdict: 'rejected', status: 403, clearable: false }
+      }
+      if (res.ok) {
+        if (isHtml) return { verdict: 'challenge', status: res.status }
+        try {
+          const json = JSON.parse(text) as { ok?: unknown; viewer_id?: unknown; outcome?: unknown } | null
+          if (json && typeof json === 'object') {
+            if (json.ok === false) return { verdict: 'rejected', status: 401, clearable: true }
+            if (typeof json.outcome === 'string' && /(?:logged|signed)[_-]?out|unauth|invalid|expired|revoked/i.test(json.outcome)) {
+              return { verdict: 'rejected', status: 401, clearable: true }
+            }
+            const viewerId = typeof json.viewer_id === 'string' || typeof json.viewer_id === 'number'
+              ? String(json.viewer_id).trim()
+              : ''
+            return { verdict: 'ok', viewerId: viewerId || undefined }
+          }
+        } catch {
+          if (text.trim()) return { verdict: 'inconclusive', status: res.status }
+        }
+        return { verdict: 'ok' }
+      }
+      return { verdict: 'inconclusive', status: res.status }
     } catch {
-      return 'inconclusive'
+      signal?.throwIfAborted()
+      return { verdict: 'inconclusive' }
+    }
+  }
+
+  /**
+   * Background sign-out guard: never clear cookies or drop active streams on a
+   * single 401/403, HTML challenge, or network hiccup. Requires two consecutive
+   * Muse auth rejections against the same unchanged hatch_sess cookie.
+   */
+  private async confirmAuthRejection(accountId: string, signal?: AbortSignal): Promise<MuseAuthConfirmation> {
+    const ses = electronSession.fromPartition(partitionForAccount(accountId))
+    const cleanUa = cleanMuseChromeUserAgent(typeof ses.getUserAgent === 'function' ? ses.getUserAgent() : '')
+    const before = await ses.cookies.get({ name: 'hatch_sess' })
+    signal?.throwIfAborted()
+    if (!hasNonEmptyHatchSession(before)) return { confirmed: false, verified: false }
+    const first = await this.verifyAuthCheck(ses, cleanUa, signal)
+    signal?.throwIfAborted()
+    if (first.verdict === 'ok') return { confirmed: false, verified: true, viewerId: first.viewerId }
+    if (first.verdict !== 'rejected') return { confirmed: false, verified: false }
+    await sleep(AUTH_CONFIRM_DELAY_MS)
+    signal?.throwIfAborted()
+    const mid = await ses.cookies.get({ name: 'hatch_sess' })
+    if (!sameHatchCookies(before, mid)) return { confirmed: false, verified: false }
+    const second = await this.verifyAuthCheck(ses, cleanUa, signal)
+    signal?.throwIfAborted()
+    const after = await ses.cookies.get({ name: 'hatch_sess' })
+    if (!sameHatchCookies(before, after)) return { confirmed: false, verified: false }
+    if (second.verdict === 'ok') return { confirmed: false, verified: true, viewerId: second.viewerId }
+    if (second.verdict !== 'rejected') return { confirmed: false, verified: false }
+    return {
+      confirmed: true,
+      verified: false,
+      status: second.status,
+      clearCookie: first.status === 401 && second.status === 401 && first.clearable && second.clearable
+    }
+  }
+
+  /** Mark rejected and confirm the cookie is still the one that was rejected before clearing it. */
+  private markSessionSignedOut(
+    session: AccountSession,
+    opts: { status?: number; clearCookie?: boolean } = {}
+  ): void {
+    const { accountId } = session
+    if (this.sessions.get(accountId) !== session) return
+    const wasSignedIn = session.status.signedIn
+    session.status.signedIn = false
+    session.status.ready = false
+    session.status.phase = 'signed-out'
+    session.status.phaseDetail = 'Muse 会话已失效或被登出，请重新登录'
+    session.authChecked = false
+    session.lastAuthCookie = undefined
+    if (session.quotaTimer) {
+      clearInterval(session.quotaTimer)
+      session.quotaTimer = undefined
+    }
+    session.status.pendingApprovals = 0
+    this.emit({ type: 'approvals', accountId, pending: [] })
+    this.native.dispose(accountId)
+    this.activeStreams.get(accountId)?.abort(MUSE_STREAM_SUPERSEDED)
+    this.activeStreams.delete(accountId)
+    session.tasksSubCancel?.('dispose')
+    session.tasksSubCancel = undefined
+    session.filesSubCancel?.('dispose')
+    session.filesSubCancel = undefined
+    session.artifactsSubCancel?.('dispose')
+    session.artifactsSubCancel = undefined
+    if (wasSignedIn) {
+      console.warn(`[muse] ${accountId} session rejected by muse.ai (${opts.status ?? 'auth'}); marked signed out`)
+      this.emit({ type: 'login', accountId, signedIn: false })
+    }
+    this.emitStatus(accountId)
+    if (opts.clearCookie) {
+      const ses = electronSession.fromPartition(partitionForAccount(accountId))
+      void (async () => {
+        const current = await ses.cookies.get({ name: 'hatch_sess' })
+        if (!hasNonEmptyHatchSession(current)) return
+        await this.clearHatchCookies(ses)
+      })().catch(() => undefined)
     }
   }
 
@@ -1447,18 +1647,14 @@ export class MuseSessionManager {
   }
 
   async startSession(accountId: string): Promise<{ sessionId: string | null }> {
-    const raw = await this.rpcNativeOrHook(accountId, 'session.start', {})
-    const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-    const nested = o['session'] && typeof o['session'] === 'object' ? (o['session'] as Record<string, unknown>) : o
-    const sessionId =
-      typeof nested['session_id'] === 'string'
-        ? (nested['session_id'] as string)
-        : typeof nested['id'] === 'string'
-          ? (nested['id'] as string)
-          : null
+    const raw = await this.rpc(accountId, 'session.start', {
+      method: '/api/session/start',
+      params: { origin: 'fresh', lifecycle: 'persistent' }
+    })
+    const sessionId = extractStartedSessionId(raw)
     const session = this.sessions.get(accountId)
     if (session && sessionId) session.activeSessionId = sessionId
-    void this.listSessions(accountId)
+    void this.listSessions(accountId).catch(() => undefined)
     return { sessionId }
   }
 
@@ -1625,6 +1821,19 @@ export class MuseSessionManager {
    * reset the user's active OTP/SSO flow.
    */
   async openLogin(botId: string, accountId: string, opts?: { hidden?: boolean }): Promise<MuseSessionStatus> {
+    if (isReplicaSyncActive()) {
+      const current = this.sessions.get(accountId)?.status
+      console.warn('[muse] login is owned by the primary node; refusing a local login')
+      return current ?? this.getStatus(accountId) ?? {
+        accountId,
+        signedIn: false,
+        ready: false,
+        hook: 'none',
+        url: MUSE_ORIGIN,
+        pendingApprovals: 0,
+        phase: 'signed-out'
+      }
+    }
     await applyProxyToPartition(accountId)
 
     const partition = partitionForAccount(accountId)
@@ -1645,12 +1854,16 @@ export class MuseSessionManager {
     // If a non-empty hatch_sess cookie already exists, verify it isn't revoked
     // before skipping the login window. Clear explicitly rejected (401/403)
     // cookies so re-login always starts cleanly.
-    if (await this.hasSessionCookie(accountId)) {
-      const verdict = await this.verifyAuthCheck(accountId, cleanUa)
-      if (verdict !== 'rejected') {
-        return await this.ensure(botId, accountId)
+    const existingAuth = await this.checkLoginCookie(ses, cleanUa, true)
+    if (existingAuth.ok) {
+      const status = await this.ensure(botId, accountId)
+      const verified = this.sessions.get(accountId)
+      if (verified) {
+        verified.authChecked = true
+        if (existingAuth.viewerId) verified.viewerId = existingAuth.viewerId
+        this.emitStatus(accountId)
       }
-      await this.clearHatchCookies(ses)
+      return status
     }
 
     const existing = this.loginWindows.get(accountId)
@@ -1750,7 +1963,8 @@ export class MuseSessionManager {
       // Keep the optimistic signed-in flag if muse briefly churns cookies mid-load.
       const still = this.sessions.get(accountId)
       if (still) {
-        still.status.signedIn = true
+        if (still.status.phase !== 'signed-out') still.status.signedIn = true
+        if (still.lastAuthCookie) still.authChecked = true
         this.emitStatus(accountId)
       }
     }
@@ -1759,11 +1973,9 @@ export class MuseSessionManager {
       if (settling || checking || win.isDestroyed()) return
       checking = true
       try {
-        const cookies = await ses.cookies.get({ name: 'hatch_sess' })
-        if (!hasNonEmptyHatchSession(cookies)) return
         if (anyOnCheckpoint()) return
-        const verdict = await this.verifyAuthCheck(accountId, cleanUa)
-        if (verdict === 'rejected') return
+        const auth = await this.checkLoginCookie(ses, cleanUa)
+        if (!auth.ok) return
         if (settling || win.isDestroyed()) return
 
         // hatch_sess is present and accepted — emit signed-in and close the login
@@ -1833,13 +2045,11 @@ export class MuseSessionManager {
           this.emit({ type: 'login', accountId, signedIn: true })
           return
         }
-        if (await this.hasSessionCookie(accountId)) {
-          const verdict = await this.verifyAuthCheck(accountId, cleanUa)
-          if (verdict !== 'rejected') {
-            settling = true
-            await finalizeSignedIn()
-            return
-          }
+        const auth = await this.checkLoginCookie(ses, cleanUa)
+        if (auth.ok) {
+          settling = true
+          await finalizeSignedIn()
+          return
         }
         // Window went away without a valid session — offer reopen in add-bot UI.
         this.emit({ type: 'login', accountId, signedIn: false, windowClosed: true })
@@ -1856,6 +2066,43 @@ export class MuseSessionManager {
       }
     }
     return this.sessions.get(accountId)?.status ?? pendingStatus
+  }
+
+  private async checkLoginCookie(
+    ses: Electron.Session,
+    userAgent: string,
+    clearRejected = false
+  ): Promise<{ ok: boolean; viewerId?: string }> {
+    // Observe replacements before reading either the cookie or the auth verdict.
+    let cookieGeneration = 0
+    let clearing = false
+    const onCookie = (_event: unknown, cookie: { name: string }, cause: string, removed: boolean) => {
+      if (cookie.name !== 'hatch_sess') return
+      if (!removed || (cause !== 'explicit' || !clearing)) cookieGeneration++
+    }
+    ses.cookies.on('changed', onCookie)
+    try {
+      while (true) {
+        const version = cookieGeneration
+        const cookies = await ses.cookies.get({ name: 'hatch_sess' })
+        if (version !== cookieGeneration) continue
+        if (!hasNonEmptyHatchSession(cookies)) return { ok: false }
+        const result = await this.verifyAuthCheck(ses, userAgent)
+        if (version !== cookieGeneration) continue
+        const current = await ses.cookies.get({ name: 'hatch_sess' })
+        if (version !== cookieGeneration || !sameHatchCookies(cookies, current)) continue
+        if (result.verdict === 'ok') return { ok: true, viewerId: result.viewerId }
+        if (result.verdict === 'inconclusive') return { ok: true }
+        if (result.verdict === 'challenge' || !clearRejected || !result.clearable) return { ok: false }
+        clearing = true
+        await this.clearHatchCookies(ses)
+        clearing = false
+        const remaining = await ses.cookies.get({ name: 'hatch_sess' })
+        if (!hasNonEmptyHatchSession(remaining)) return { ok: false }
+      }
+    } finally {
+      ses.cookies.off('changed', onCookie)
+    }
   }
 
   private async clearHatchCookies(ses: Electron.Session): Promise<void> {

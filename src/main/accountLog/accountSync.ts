@@ -13,6 +13,7 @@ import { systemAwareFetch } from '../proxy/proxyTransport'
 import type { AccountLocalIds } from './accountLocalIds'
 import { writeFileDurable, type AccountLog } from './accountLogStore'
 import { credentialsFor, materializeOps } from './accountCredentials'
+import { applyMuseVaultSnapshot } from './museVault'
 
 const FILE = 'account-sync.json'
 const PUSH_BATCH = 200
@@ -33,6 +34,7 @@ interface SyncFile extends AccountSyncConfig {
 export interface ReplicaHooks {
   apply(batch: AccountOpsApply): void
   changed(status: AccountSyncStatus): void
+  vaultApplied?(accountIds: string[]): void
   fallbackConfig(): { url: string; token: string }
 }
 
@@ -231,7 +233,7 @@ export class AccountReplica {
         const body = (await this.call('/api/v1/account-ops' + query, {
           method: 'GET',
           timeoutMs: POLL_WAIT_S * 1000 + REQUEST_SLACK_MS
-        })) as { ops?: unknown; credentials?: unknown; nodeId?: unknown }
+        })) as { ops?: unknown; credentials?: unknown; vault?: unknown; nodeId?: unknown }
         if (generation !== this.generation) return
         if (this.primaryChanged(text(body.nodeId))) continue
         await this.applyPage(body)
@@ -267,7 +269,13 @@ export class AccountReplica {
     return known
   }
 
-  private async applyPage(body: { ops?: unknown; credentials?: unknown }): Promise<void> {
+  private async applyPage(body: { ops?: unknown; credentials?: unknown; vault?: unknown }): Promise<void> {
+    // The primary is the only source of truth for Muse sessions: apply its
+    // current snapshot even when this poll brought no new ops.
+    if (body.vault) {
+      const applied = await applyMuseVaultSnapshot(body.vault, this.localIds)
+      if (applied.length > 0) this.hooks.vaultApplied?.(applied)
+    }
     const page = (Array.isArray(body.ops) ? body.ops : []).map(parseAccountOp).filter((op): op is AccountOp => op !== null)
     if (page.length === 0) return
     const ops = withoutWipeDeletes(this.log.tableCopy(), page)

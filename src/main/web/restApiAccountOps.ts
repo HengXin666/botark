@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { parseAccountOp, type AccountOp } from '@shared/accountOps'
 import { acceptReplicaOps, accountLog, pageCredentials } from '../accountLog/accountLogIpc'
+import { pageMuseVault } from '../accountLog/accountLogIpc'
 
 const MAX_WAIT_S = 25
 const PAGE_LIMIT = 500
@@ -46,7 +47,15 @@ export async function handleAccountOpsRoute(ctx: AccountOpsRouteContext): Promis
     if (req.destroyed) return true
     const ops = log.since(after, PAGE_LIMIT)
     const credentials = url.searchParams.get('credentials') === '1' ? await pageCredentials(ops) : undefined
-    ctx.sendJson(res, 200, { ok: true, ops, head: log.head(), nodeId: log.nodeId, ...(credentials ? { credentials } : {}) })
+    const vault = url.searchParams.get('credentials') === '1' ? await pageMuseVault() : undefined
+    ctx.sendJson(res, 200, {
+      ok: true,
+      ops,
+      head: log.head(),
+      nodeId: log.nodeId,
+      ...(credentials ? { credentials } : {}),
+      ...(vault ? { vault } : {})
+    })
     return true
   }
 
