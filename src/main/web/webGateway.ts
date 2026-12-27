@@ -29,7 +29,7 @@ import { HARK_CHANNELS } from '../../shared/ipc'
 import { RestApi } from './restApi'
 import { WebhookStore } from './webhookStore'
 import { WebhookService } from './webhookService'
-import { getMobileWorkspaceSnapshot, subscribeMobileSyncEvents } from '../mobileSync/mobileSyncIpc'
+import { getChatLogStore, getMobileWorkspaceSnapshot, subscribeMobileSyncEvents } from '../mobileSync/mobileSyncIpc'
 import { getApiKeyStore } from '../apiKeys/apiKeyIpc'
 import {
   applyWorkspaceMetadataPatch as applyWorkspaceMetadataToRenderer,
@@ -823,8 +823,13 @@ export async function startWebGateway(window: BrowserWindow): Promise<number> {
     onUsage: (keyId, usage) => apiKeys.recordUsage(keyId, usage),
     applyWorkspaceMetadata: applyWorkspaceMetadataToRenderer,
     subscribeEvents: subscribeMobileSyncEvents,
-    webhooks: webhookService
+    webhooks: webhookService,
+    chatLog: getChatLogStore()
   })
+  // Seed the 7-day chat cache from platform history, then keep it synced hourly.
+  void restApi.backfillChatLog().catch(() => undefined)
+  const chatLogTimer = setInterval(() => void restApi?.backfillChatLog().catch(() => undefined), 60 * 60 * 1000)
+  chatLogTimer.unref?.()
   apiKeyRevokeUnsub = apiKeys.onRevoke((keyId) => restApi?.closeKeyStreams(keyId))
 
   const server = createServer((req, res) => {
