@@ -8,6 +8,11 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.23] - 2026-12-27
+
+### Fixed
+- 代理扫描/分配/测试按平台探测: muse 走 mmai.ai 专属探测, 不再借 Hark/通用探测判可用; 池扫描双端点都通才算可用。
+
 ## [1.13.22] - 2026-12-27
 
 ### Changed

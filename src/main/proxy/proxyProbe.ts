@@ -36,6 +36,7 @@ export type HarkProbeResult = {
 }
 
 const HARK_PROBE_URL = 'https://app.hark.com/api/auth/ok'
+const MMAI_PROBE_URL = 'https://mmai.ai/'
 const HARK_PROBE_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.88 Safari/537.36'
 
@@ -78,6 +79,25 @@ export async function probeHarkProxyNode(
       reachable: false,
       error: error instanceof Error ? error.message : String(error)
     }
+  }
+}
+
+
+/** Mmai-specific reachability probe: generic/Hark probes say nothing about mmai.ai. */
+export async function probeMmaiProxyNode(cfg: MmaiProxyConfig, timeoutMs = 12_000): Promise<HarkProbeResult> {
+  if (cfg.mode === 'direct' || !cfg.host || !cfg.port) return { ok: false, reachable: false, error: 'no endpoint' }
+  const url = buildAccountProxyUrl(cfg)
+  if (!url) return { ok: false, reachable: false, error: 'invalid endpoint' }
+  try {
+    const response = await proxyFetch(url, MMAI_PROBE_URL, { method: 'GET', redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': HARK_PROBE_UA }, signal: AbortSignal.timeout(timeoutMs) })
+    const text = await response.text().catch(() => '')
+    if (response.status === 403 || /just a moment|attention required|cf-chl|enable javascript and cookies/i.test(text)) {
+      return { ok: false, reachable: true, status: response.status, cloudflare: true, error: 'Mmai 403: 出口被拦截' }
+    }
+    if (response.status < 500) return { ok: true, reachable: true, status: response.status }
+    return { ok: false, reachable: true, status: response.status, error: 'Mmai probe HTTP ' + response.status }
+  } catch (error) {
+    return { ok: false, reachable: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
