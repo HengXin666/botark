@@ -27,6 +27,7 @@ import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspac
 import { captureIpcHandlers, startWebGateway, stopWebGateway } from './web/webGateway'
 import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
 import { registerAccountLogIpc, stopAccountSync } from './accountLog/accountLogIpc'
+import { registerAccountExportIpc } from './accountExport/accountExportIpc'
 import { closeFloatingWindow, ensureFloatingWindow, registerFloatingWindow } from './floatingWindow'
 import { raiseWindow, setMainWindowFocuser } from './mainWindowFocus'
 import { appIconPath, installDesktopIntegration } from './desktopIntegration'
@@ -335,6 +336,7 @@ app.whenReady().then(async () => {
   registerVaultIpc()
   registerApiKeyIpc()
   registerAccountLogIpc()
+  registerAccountExportIpc()
   registerWorkspaceIpc(() => mainWindow)
   registerWorkspacePortalIpc(() => mainWindow)
   if (!WEB_MODE) setMainWindowFocuser(focusMainWindow)

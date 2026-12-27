@@ -1,4 +1,5 @@
 import type { MuseAutoLoginRequest, MuseAutoLoginResult } from './museBatch'
+import type { AccountExportRequest, AccountExportResult, AccountImportResult } from './accountExport'
 import type {
   CreateWebViewRequest,
   MuseChatSessionView,
@@ -339,6 +340,11 @@ export interface FloatingBridge {
   onTasks(listener: (tasks: import('./floatingTasks').FloatingTask[]) => void): () => void
 }
 
+export interface AccountExportBridge {
+  exportAccounts(request: AccountExportRequest): Promise<AccountExportResult>
+  importAccounts(): Promise<AccountImportResult>
+}
+
 export interface BotHubBridge {
   /** Node-style platform string, e.g. "darwin", "win32", "linux". */
   readonly platform: string
@@ -363,5 +369,6 @@ export interface BotHubBridge {
   readonly workspacePortal?: PortalBridge
   readonly workspaceMetadata?: WorkspaceMetadataBridge
   readonly accountOps?: AccountOpsBridge
+  readonly accountExport?: AccountExportBridge
   readonly floating?: FloatingBridge
 }

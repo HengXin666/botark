@@ -32,6 +32,7 @@ import {
   type ApiKeyView
 } from '@shared/apiKeys'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
+import { ACCOUNT_EXPORT_CHANNELS } from '@shared/accountExport'
 import {
   ACCOUNT_OPS_CHANNELS,
   type AccountOp,
@@ -309,6 +310,10 @@ const bridge: BotHubBridge = {
       ipcRenderer.on(ACCOUNT_OPS_CHANNELS.syncChanged, handler)
       return () => ipcRenderer.removeListener(ACCOUNT_OPS_CHANNELS.syncChanged, handler)
     }
+  },
+  accountExport: {
+    exportAccounts: (request) => ipcRenderer.invoke(ACCOUNT_EXPORT_CHANNELS.exportAccounts, request),
+    importAccounts: () => ipcRenderer.invoke(ACCOUNT_EXPORT_CHANNELS.importAccounts)
   },
   vault: {
     status: (request) => ipcRenderer.invoke(VAULT_CHANNELS.status, request ?? {}),
