@@ -17,7 +17,7 @@ import {
 import { partitionForAccount } from '../webContentsViewManager'
 import { exportHarkCredentials } from '../hark/harkCredentials'
 import { importHarkCredentials } from '../hark/harkClient'
-import { findRemoteMmaiImport, applyRemoteMmaiCookies, importRemoteMmaiAccount } from '../mmai/remoteMmaiStore'
+import { findRemoteLoaiImport, applyRemoteLoaiCookies, importRemoteLoaiAccount } from '../loai/remoteLoaiStore'
 import { importDotCredentialsFromRaw, listStoredDotAccounts } from '../dot/dotClient'
 import { getGrokMainAuth, setGrokMainAuth } from '../grok/grokAuthStore'
 import { loadSandTokens, persistSandTokens, type SandTokens } from '../grok/grokSandAuth'
@@ -59,13 +59,13 @@ function str(value: unknown): string {
 async function collectCredential(target: AccountExportTarget): Promise<Record<string, unknown>> {
   const { accountId, platformId } = target
   switch (platformId) {
-    case 'meta-mmai': {
-      const cookies = await partitionCookies(accountId, 'mmai.ai')
+    case 'meta-loai': {
+      const cookies = await partitionCookies(accountId, 'loai.ai')
       if (!cookies.some((c) => c.name === 'hatch_sess')) throw new Error('未登录或无会话 cookie')
-      const remote = target.handle ? findRemoteMmaiImport(target.handle) : undefined
+      const remote = target.handle ? findRemoteLoaiImport(target.handle) : undefined
       const email = target.handle || remote?.email || ''
       return {
-        kind: 'mmai-remote-import',
+        kind: 'loai-remote-import',
         email,
         inboxUrl: remote?.inboxUrl ?? '',
         displayName: target.displayName || remote?.displayName || email,
@@ -186,11 +186,11 @@ async function applyCookies(accountId: string, cookies: unknown, fallbackDomain:
 async function importOne(account: ExportedAccount): Promise<ImportedAccount> {
   const { accountId, platformId, credential } = account
   switch (platformId) {
-    case 'meta-mmai': {
+    case 'meta-loai': {
       const email = str(credential['email']) || account.handle || ''
       const inboxUrl = str(credential['inboxUrl'])
       if (email && inboxUrl) {
-        const record = await importRemoteMmaiAccount({
+        const record = await importRemoteLoaiAccount({
           accountId,
           email,
           inboxUrl,
@@ -199,7 +199,7 @@ async function importOne(account: ExportedAccount): Promise<ImportedAccount> {
         })
         return { ...account, accountId: record.accountId, handle: record.email, displayName: record.displayName }
       }
-      const applied = await applyRemoteMmaiCookies(accountId, credential['cookies'])
+      const applied = await applyRemoteLoaiCookies(accountId, credential['cookies'])
       if (applied === 0) throw new Error('cookie 写入失败')
       return { ...account, handle: email || account.handle }
     }

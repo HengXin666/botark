@@ -312,7 +312,7 @@ export function registerMuseIpc(): void {
       accountId,
       config as MuseProxyConfig | undefined,
       undefined,
-      platformId === 'hark' || platformId === 'mmai' ? platformId : undefined
+      platformId === 'hark' || platformId === 'loai' ? platformId : undefined
     )
   })
 

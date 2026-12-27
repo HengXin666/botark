@@ -355,7 +355,7 @@ carries `hasMore` and `nextBefore` (the id to pass next, or `null`).
 
 All accounts' chat history in a time range, from the local 7-day cache
 (`chat-log.jsonl` in userData, `0600`). Messages are stored as they sync;
-on startup and hourly the server backfills recent Hark/Mmai history, and
+on startup and hourly the server backfills recent Hark/Loai history, and
 records older than 7 days are pruned. Same bearer auth as every endpoint.
 
 - `from` / `to`: ISO time or millisecond timestamp, both optional.

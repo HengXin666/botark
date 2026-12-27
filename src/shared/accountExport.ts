@@ -1,6 +1,6 @@
 // Account credential export file shared by main (collect/write/import) and renderer (menus).
 // The per-account credential payload matches the existing import path of its platform:
-// meta-mmai -> remoteImport body, hark -> importCredentials cookie JSON, dot -> AT/RT JSON,
+// meta-loai -> remoteImport body, hark -> importCredentials cookie JSON, dot -> AT/RT JSON,
 // grok -> setAccessToken input, heymomo/hermes/antigravity -> their configure/cookie inputs.
 
 export const ACCOUNT_EXPORT_CHANNELS = {

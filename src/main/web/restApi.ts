@@ -886,7 +886,7 @@ export class RestApi {
   }
 
   /**
-   * Pull recent history (retention window) for every Hark/Mmai account into
+   * Pull recent history (retention window) for every Hark/Loai account into
    * the chat-log cache. Snapshot ingest covers live traffic; this covers
    * restarts and conversations nobody opened. Counts only, never content.
    */
@@ -954,10 +954,10 @@ export class RestApi {
                 errors += 1
               }
             }
-          } else if (account.platformId === 'meta-mmai') {
+          } else if (account.platformId === 'meta-loai') {
             accounts += 1
             await this.ensureLoaiSignedIn(account.id, bot?.id)
-            const rows = (await this.invokeIpc(MMAI_CHANNELS.listSessions, [account.id])) as Array<
+            const rows = (await this.invokeIpc(LOAI_CHANNELS.listSessions, [account.id])) as Array<
               Record<string, unknown>
             >
             const sessions = (Array.isArray(rows) ? rows : [])
@@ -967,7 +967,7 @@ export class RestApi {
               .slice(0, 30)
             for (const session of sessions) {
               try {
-                const history = (await this.invokeIpc(MMAI_CHANNELS.loadSessionHistory, [
+                const history = (await this.invokeIpc(LOAI_CHANNELS.loadSessionHistory, [
                   account.id,
                   stringValue(session['id'])
                 ])) as Array<Record<string, unknown>>
