@@ -38,7 +38,8 @@ export type StoredDelivery = {
   createdAt: number
   attempts: number
   nextAt: number
-  status: 'pending' | 'done' | 'failed'
+  // skipped_live: not sent because a live SSE client already covered the account
+  status: 'pending' | 'done' | 'failed' | 'skipped_live'
 }
 
 type WebhookFile = { version: 1; webhooks: StoredWebhook[]; deliveries: StoredDelivery[] }

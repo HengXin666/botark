@@ -143,6 +143,15 @@ Then connect with `GET /api/v1/events?ticket=tk_...`. Add the AIOA origin to
 `BOTARK_API_CORS_ORIGIN` (comma-separated values are supported); preflight
 allows `Authorization` and `Last-Event-ID`.
 
+While a stream is open (connected for at least 2 seconds and still writable),
+the gateway skips webhook deliveries for the accounts it covers: the page that
+holds the stream already receives those events, so the callback is not needed.
+A stream covers every account by default; `?accounts=acc_a,acc_b` narrows it
+(the stream content is not filtered). Skipped deliveries are kept in the
+delivery log with status `skipped_live`, and `GET /api/v1/webhooks` reports
+`skippedLive` (count since start) and `skipWhenLive`. Set
+`BOTARK_WEBHOOK_SKIP_WHEN_LIVE=0` to always deliver.
+
 ### Webhooks
 
 Register a callback for completed replies and for the run lifecycle of a send.
@@ -157,7 +166,7 @@ run events.
 | Method and path | Request | Response |
 | --- | --- | --- |
 | `POST /api/v1/webhooks` | `{url, events?:["message.completed","run.started","run.failed"], secret?}` | `{id,url,events,secret,createdAt}`; `secret` is returned only on creation |
-| `GET /api/v1/webhooks` | - | `{webhooks:[{id,url,events,createdAt,lastDeliveryAt?,lastStatus?}]}` without secrets |
+| `GET /api/v1/webhooks` | - | `{webhooks:[{id,url,events,createdAt,lastDeliveryAt?,lastStatus?}],skippedLive,skipWhenLive}` without secrets |
 | `PATCH /api/v1/webhooks/{id}` | `{url?,events?,rotateSecret?:true}` | Updated fields; `secret` is returned only when rotated |
 | `DELETE /api/v1/webhooks/{id}` | - | `{ok:true}` |
 | `POST /api/v1/webhooks/{id}/ping` | - | Delivers `webhook.ping` and returns the status code and duration |

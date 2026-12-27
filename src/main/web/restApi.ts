@@ -41,6 +41,9 @@ const FOLLOW_MAX_MS = 6 * 60 * 60_000
 const PREFIX_HARK = 'hark_'
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
+// An SSE client counts as live (callbacks skipped for its accounts) only after this long connected
+const SSE_LIVE_GRACE_MS = 2_000
+type SseClient = { keyId: string; since: number; accounts: '*' | Set<string> }
 
 
 /** Coalesce window for live snapshot events on the REST SSE stream. */
@@ -502,7 +505,8 @@ export class RestApi {
   private readonly applyWorkspaceMetadata?: RestApiOptions['applyWorkspaceMetadata']
   private readonly corsOrigins: string[]
   private readonly webhooks?: WebhookService
-  private readonly sseClients = new Map<ServerResponse, string>()
+  // SSE client -> owning key, when it connected and which accounts it covers ('*' = all; today's stream is unfiltered)
+  private readonly sseClients = new Map<ServerResponse, SseClient>()
   private readonly tickets = new Map<string, { keyId: string; expiresAt: number }>()
   private readonly sseHistory: Array<{ id: string; payload: string; at: number }> = []
   private sseSeq = 0
@@ -523,6 +527,7 @@ export class RestApi {
 
   dispose(): void {
     this.unsubscribeEvents?.()
+    this.webhooks?.setLiveCheck?.(null)
     if (this.snapshotTimer) clearTimeout(this.snapshotTimer)
     this.snapshotTimer = null
     for (const client of this.sseClients.keys()) {
@@ -537,8 +542,8 @@ export class RestApi {
 
   /** Close every SSE stream belonging to a revoked key immediately. */
   closeKeyStreams(keyId: string): void {
-    for (const [client, ownerId] of this.sseClients) {
-      if (ownerId !== keyId) continue
+    for (const [client, info] of this.sseClients) {
+      if (info.keyId !== keyId) continue
       try {
         client.end()
       } catch {
@@ -559,6 +564,7 @@ export class RestApi {
     this.applyWorkspaceMetadata = options.applyWorkspaceMetadata
     this.quotaListAccountMs = options.quotaListAccountMs ?? QUOTA_LIST_ACCOUNT_MS
     this.webhooks = options.webhooks
+    this.webhooks?.setLiveCheck?.((accountId) => this.hasLiveSubscriber(accountId))
     this.corsOrigins = (process.env['BOTARK_API_CORS_ORIGIN']?.trim() || '')
       .split(',')
       .map((item) => item.trim())
@@ -746,7 +752,7 @@ export class RestApi {
 
   private writeSse(event: unknown): void {
     const payload = this.ssePayload(event)
-    for (const [client, keyId] of this.sseClients) {
+    for (const [client, { keyId }] of this.sseClients) {
       if (this.isKeyActive && !this.isKeyActive(keyId)) {
         try {
           client.end()
@@ -764,7 +770,7 @@ export class RestApi {
     }
   }
 
-  private openEvents(req: IncomingMessage, res: ServerResponse, keyId: string, lastEventId?: string): void {
+  private openEvents(req: IncomingMessage, res: ServerResponse, keyId: string, lastEventId?: string, accounts: SseClient['accounts'] = '*'): void {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
@@ -778,7 +784,7 @@ export class RestApi {
     // Replay only when resuming with Last-Event-ID; fresh connections rely on the snapshot
     const replay = since >= 0 ? this.sseHistory.slice(since + 1) : []
     for (const item of replay) res.write(item.payload)
-    this.sseClients.set(res, keyId)
+    this.sseClients.set(res, { keyId, since: Date.now(), accounts })
     const heartbeat = setInterval(() => {
       if (this.isKeyActive && !this.isKeyActive(keyId)) {
         try {
@@ -804,6 +810,21 @@ export class RestApi {
     req.on('close', cleanup)
     req.on('error', cleanup)
     res.on('close', cleanup)
+  }
+
+  /**
+   * A live SSE client already receives this account's events, so callbacks can be skipped. Live means
+   * connected for at least SSE_LIVE_GRACE_MS and the stream is still writable (a failed write or
+   * heartbeat drops the client from the map). A tab in the background still counts: the page is open.
+   */
+  hasLiveSubscriber(accountId: string, now = Date.now()): boolean {
+    for (const [client, info] of this.sseClients) {
+      if (now - info.since < SSE_LIVE_GRACE_MS) continue
+      if (client.writableEnded || client.destroyed) continue
+      if (this.isKeyActive && !this.isKeyActive(info.keyId)) continue
+      if (info.accounts === '*' || info.accounts.has(accountId)) return true
+    }
+    return false
   }
 
   private issueTicket(keyId: string): { ticket: string; expiresAt: number } {
@@ -1426,12 +1447,16 @@ export class RestApi {
       }
       if (parts[2] === 'events' && parts.length === 3 && method === 'GET') {
         const lastEventId = req.headers['last-event-id']
-        this.openEvents(req, res, identity.id, typeof lastEventId === 'string' ? lastEventId : undefined)
+        // ?accounts=a,b narrows which accounts this stream stands in for (callback skip); default all
+        const declared = (url.searchParams.get('accounts') || '').split(',').map((item) => item.trim()).filter(Boolean)
+        const accounts = declared.length > 0 ? new Set(declared) : '*'
+        this.openEvents(req, res, identity.id, typeof lastEventId === 'string' ? lastEventId : undefined, accounts)
         return true
       }
 
       if (parts[2] === 'webhooks' && parts.length === 3 && method === 'GET') {
-        sendJson(res, 200, { ok: true, webhooks: this.webhookService().list(identity.id) })
+        const service = this.webhookService()
+        sendJson(res, 200, { ok: true, webhooks: service.list(identity.id), skippedLive: service.skippedLiveCount(), skipWhenLive: service.skipWhenLive })
         return true
       }
 

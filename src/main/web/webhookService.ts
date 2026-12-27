@@ -35,6 +35,17 @@ export type RunFailedInfo = RunInfo & {
 }
 
 const ERROR_MAX = 500
+/** Opt-out switch: BOTARK_WEBHOOK_SKIP_WHEN_LIVE=0 keeps delivering even while a live SSE client covers the account. */
+export const SKIP_WHEN_LIVE_ENV = 'BOTARK_WEBHOOK_SKIP_WHEN_LIVE'
+export const DELIVERY_SKIPPED_LIVE = 'skipped_live'
+
+/** Whether a live SSE subscriber of `keyId` already receives events for `accountId`. */
+export type LiveCheck = (accountId: string, keyId: string) => boolean
+
+function skipWhenLiveDefault(): boolean {
+  const raw = process.env[SKIP_WHEN_LIVE_ENV]?.trim().toLowerCase()
+  return !(raw === '0' || raw === 'false' || raw === 'off' || raw === 'no')
+}
 
 export type DeliveryResult = { statusCode: number | null; durationMs: number; error?: string }
 
@@ -45,13 +56,28 @@ function signature(secret: string, timestamp: string, body: string): string {
 export class WebhookService {
   private pumping = false
   private readonly timer: NodeJS.Timeout
+  private liveCheck: LiveCheck | null = null
+  private skippedLive = 0
+  readonly skipWhenLive: boolean
 
   constructor(
     private readonly store: WebhookStore,
-    private readonly fetchImpl: typeof fetch = globalThis.fetch
+    private readonly fetchImpl: typeof fetch = globalThis.fetch,
+    options: { skipWhenLive?: boolean } = {}
   ) {
+    this.skipWhenLive = options.skipWhenLive ?? skipWhenLiveDefault()
     this.timer = setInterval(() => void this.pump(), 1000)
     this.timer.unref?.()
+  }
+
+  /** The REST API registers how to tell a live SSE subscriber; without one every event is delivered. */
+  setLiveCheck(check: LiveCheck | null): void {
+    this.liveCheck = check
+  }
+
+  /** Account-scoped events skipped because a live SSE client already had them (since process start). */
+  skippedLiveCount(): number {
+    return this.skippedLive
   }
 
   close(): void {
@@ -132,7 +158,25 @@ export class WebhookService {
     const body = JSON.stringify(event)
     const hooks = this.store.list(keyId).filter((hook) => hook.disabledAt === undefined && hook.events.includes(event.type))
     if (hooks.length === 0) return
+    const accountId = typeof event['accountId'] === 'string' ? event['accountId'] : ''
+    // The page that owns this account is open and already got the event over SSE: no callback needed
+    const live = Boolean(this.skipWhenLive && accountId && this.liveCheck?.(accountId, keyId))
+    if (live) this.skippedLive++
     for (const hook of hooks) {
+      if (live) {
+        this.store.enqueue({
+          id: 'dlv_' + randomUUID(),
+          webhookId: hook.id,
+          keyId,
+          event: event.type,
+          body,
+          createdAt: event.createdAt,
+          attempts: 0,
+          nextAt: event.createdAt,
+          status: DELIVERY_SKIPPED_LIVE
+        })
+        continue
+      }
       // One delivery id per webhook so retries for several hooks never overwrite each other
       this.store.enqueue({
         id: 'dlv_' + randomUUID(),
@@ -146,7 +190,7 @@ export class WebhookService {
         status: 'pending'
       })
     }
-    void this.pump()
+    if (!live) void this.pump()
   }
 
   async ping(keyId: string, id: string): Promise<DeliveryResult> {
