@@ -957,7 +957,7 @@ export class RestApi {
           } else if (account.platformId === 'meta-loai') {
             accounts += 1
             await this.ensureLoaiSignedIn(account.id, bot?.id)
-            const rows = (await this.invokeIpc(LOAI_CHANNELS.listSessions, [account.id])) as Array<
+            const rows = (await this.invokeIpc(MMAI_CHANNELS.listSessions, [account.id])) as Array<
               Record<string, unknown>
             >
             const sessions = (Array.isArray(rows) ? rows : [])
@@ -967,7 +967,7 @@ export class RestApi {
               .slice(0, 30)
             for (const session of sessions) {
               try {
-                const history = (await this.invokeIpc(LOAI_CHANNELS.loadSessionHistory, [
+                const history = (await this.invokeIpc(MMAI_CHANNELS.loadSessionHistory, [
                   account.id,
                   stringValue(session['id'])
                 ])) as Array<Record<string, unknown>>

@@ -84,7 +84,7 @@ export async function probeHarkProxyNode(
 
 
 /** Loai-specific reachability probe: generic/Hark probes say nothing about loai.ai. */
-export async function probeLoaiProxyNode(cfg: LoaiProxyConfig, timeoutMs = 12_000): Promise<HarkProbeResult> {
+export async function probeLoaiProxyNode(cfg: MmaiProxyConfig, timeoutMs = 12_000): Promise<HarkProbeResult> {
   if (cfg.mode === 'direct' || !cfg.host || !cfg.port) return { ok: false, reachable: false, error: 'no endpoint' }
   const url = buildAccountProxyUrl(cfg)
   if (!url) return { ok: false, reachable: false, error: 'invalid endpoint' }
