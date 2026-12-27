@@ -11,8 +11,8 @@ import { isBlockedProxyHost } from "@shared/proxyBlocklist"
 import type { AssignNextProxyResult, MuseProxyTestResult } from "@shared/ipc"
 import { probeProxyUrl, runWithConcurrency, type ProxyProbeOptions } from "./proxyHealthCheck"
 import { syncNodeMaintLiveNodes, type NodeMaintLiveNode } from './nodeMaint'
-import { buildAccountProxyUrl, probeHarkProxyNode, probeLoaiProxyNode, probeProxyNode } from './proxyProbe'
-export { buildAccountProxyUrl, probeHarkProxyNode, probeLoaiProxyNode, probeProxyNode } from './proxyProbe'
+import { buildAccountProxyUrl, probeHarkProxyNode, PLATFORM_PROBE_URL, probePlatformProxyNode, probeProxyNode } from './proxyProbe'
+export { buildAccountProxyUrl, probeHarkProxyNode, PLATFORM_PROBE_URL, probePlatformProxyNode, probeProxyNode } from './proxyProbe'
 import { parseProxyLine } from './proxySubscription'
 export { importSubscription, parseProxyLine, type SubscriptionResult } from './proxySubscription'
 import { registerProxyCredentials } from './proxyCredentials'
@@ -763,8 +763,8 @@ export async function assignOneUnusedProxy(
           const verdict = await checkExit(cfg)
           return { slot, ok: verdict === 'ok', reachable: verdict !== 'dead', blocked: verdict === 'refused' }
         }
-        if (harkOnly || platformId === 'loai') {
-          const probe = harkOnly ? await probeHarkProxyNode(cfg, 12_000) : await probeLoaiProxyNode(cfg, 12_000)
+        if (harkOnly || (platformId !== undefined && platformId !== 'hark')) {
+          const probe = harkOnly ? await probeHarkProxyNode(cfg, 12_000) : await probePlatformProxyNode(cfg, 12_000)
           return { slot, ok: probe.ok, reachable: probe.reachable, blocked: !probe.ok && probe.reachable }
         }
         const probe = await probeProxyNode(cfg, cfg.mode === 'https' ? 8_000 : 4_000)
@@ -1007,10 +1007,10 @@ export async function testAccountProxy(
       resolved = await loadProxyConfig(accountId)
     }
     const probeOpts: ProxyProbeOptions | undefined =
-      platformId === 'hark' || platformId === 'loai'
+      platformId === 'hark' || (platformId !== undefined && platformId !== 'hark')
         ? {
             ...opts,
-            probeUrls: [platformId === 'hark' ? 'https://app.hark.com/api/auth/ok' : 'https://loai.ai/'],
+            probeUrls: [platformId === 'hark' ? 'https://app.hark.com/api/auth/ok' : PLATFORM_PROBE_URL],
             timeoutMs: opts?.timeoutMs ?? 12_000
           }
         : opts
@@ -1045,11 +1045,11 @@ export async function testProxyPoolItems(
       ] as const
     }
     const url = buildAccountProxyUrl(config) ?? undefined
-    const [hark, loai] = await Promise.all([
+    const [hark, platform] = await Promise.all([
       probeProxyUrl(url, { ...opts, probeUrls: ['https://app.hark.com/api/auth/ok'] }),
-      probeProxyUrl(url, { ...opts, probeUrls: ['https://loai.ai/'] })
+      probeProxyUrl(url, { ...opts, probeUrls: [PLATFORM_PROBE_URL] })
     ])
-    return [slot.id, { ...loai, ok: hark.ok && loai.ok, error: hark.ok ? loai.error : hark.error }] as const
+    return [slot.id, { ...platform, ok: hark.ok && platform.ok, error: hark.ok ? platform.error : hark.error }] as const
   })
   return Object.fromEntries(entries)
 }

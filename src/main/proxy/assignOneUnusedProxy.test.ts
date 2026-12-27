@@ -9,11 +9,11 @@ const setProxy = vi.fn(async (_cfg: unknown) => undefined)
 // Deterministic probe: host '10.0.0.1' is dead, every other endpoint is live.
 const probe = vi.hoisted(() => vi.fn())
 const harkProbe = vi.hoisted(() => vi.fn())
-const loaiProbe = vi.hoisted(() => vi.fn())
+const platformProbe = vi.hoisted(() => vi.fn())
 vi.mock('./proxyProbe', () => ({
   probeProxyNode: probe,
   probeHarkProxyNode: harkProbe,
-  probeLoaiProxyNode: loaiProbe,
+  probePlatformProxyNode: platformProbe,
   buildAccountProxyUrl: (cfg: { mode: string; host?: string; port?: number }) =>
     cfg.mode === 'direct' || !cfg.host || !cfg.port ? null : `${cfg.mode}://${cfg.host}:${cfg.port}`
 }))
@@ -41,8 +41,8 @@ beforeEach(() => {
   clearProxyCooldowns()
   probe.mockReset()
   harkProbe.mockReset()
-  loaiProbe.mockReset()
-  loaiProbe.mockImplementation(async (cfg: { host?: string }) => ({ ok: cfg.host !== '10.0.0.1', reachable: cfg.host !== '10.0.0.1' }))
+  platformProbe.mockReset()
+  platformProbe.mockImplementation(async (cfg: { host?: string }) => ({ ok: cfg.host !== '10.0.0.1', reachable: cfg.host !== '10.0.0.1' }))
   setProxy.mockClear()
   probe.mockImplementation(async (cfg: { host?: string }) => ({ ok: cfg.host !== '10.0.0.1' }))
   harkProbe.mockImplementation(async (cfg: { host?: string }) => ({

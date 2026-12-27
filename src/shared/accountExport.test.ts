@@ -19,9 +19,9 @@ describe('account export file', () => {
         },
         {
           accountId: 'acc_2',
-          platformId: 'meta-loai',
+          platformId: 'meta-x',
           handle: 'b@example.com',
-          credential: { kind: 'loai-remote-import', email: 'b@example.com', cookies: [] }
+          credential: { kind: 'remote-import', email: 'b@example.com', cookies: [] }
         }
       ],
       new Date('2026-12-27T00:00:00.000Z')

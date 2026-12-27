@@ -17,7 +17,6 @@ import {
 import { partitionForAccount } from '../webContentsViewManager'
 import { exportHarkCredentials } from '../hark/harkCredentials'
 import { importHarkCredentials } from '../hark/harkClient'
-import { findRemoteLoaiImport, applyRemoteLoaiCookies, importRemoteLoaiAccount } from '../loai/remoteLoaiStore'
 import { importDotCredentialsFromRaw, listStoredDotAccounts } from '../dot/dotClient'
 import { getGrokMainAuth, setGrokMainAuth } from '../grok/grokAuthStore'
 import { loadSandTokens, persistSandTokens, type SandTokens } from '../grok/grokSandAuth'
@@ -58,20 +57,22 @@ function str(value: unknown): string {
 
 async function collectCredential(target: AccountExportTarget): Promise<Record<string, unknown>> {
   const { accountId, platformId } = target
-  switch (platformId) {
-    case 'meta-loai': {
-      const cookies = await partitionCookies(accountId, 'loai.ai')
-      if (!cookies.some((c) => c.name === 'hatch_sess')) throw new Error('未登录或无会话 cookie')
-      const remote = target.handle ? findRemoteLoaiImport(target.handle) : undefined
-      const email = target.handle || remote?.email || ''
-      return {
-        kind: 'loai-remote-import',
-        email,
-        inboxUrl: remote?.inboxUrl ?? '',
-        displayName: target.displayName || remote?.displayName || email,
-        cookies
-      }
+  if (platformId.startsWith('meta-')) {
+    const ses = electronSession.fromPartition(partitionForAccount(accountId))
+    const all = await ses.cookies.get({})
+    const session = all.find((c) => c.name === 'hatch_sess' && c.value)
+    if (!session) throw new Error('未登录或无会话 cookie')
+    const cookies = await partitionCookies(accountId, (session.domain || '').replace(/^\./, ''))
+    const email = target.handle || ''
+    return {
+      kind: 'remote-import',
+      email,
+      inboxUrl: '',
+      displayName: target.displayName || email,
+      cookies
     }
+  }
+  switch (platformId) {
     case 'hark': {
       const raw = await exportHarkCredentials(accountId)
       if (!raw) throw new Error('未登录或无会话 cookie')
@@ -185,24 +186,15 @@ async function applyCookies(accountId: string, cookies: unknown, fallbackDomain:
 
 async function importOne(account: ExportedAccount): Promise<ImportedAccount> {
   const { accountId, platformId, credential } = account
+  if (platformId.startsWith('meta-')) {
+    const email = str(credential['email']) || account.handle || ''
+    const rows = Array.isArray(credential['cookies']) ? credential['cookies'] : []
+    const first = rows.find((row) => row && typeof row === 'object') as Record<string, unknown> | undefined
+    const applied = await applyCookies(accountId, rows, str(first?.['domain']) || '')
+    if (applied === 0) throw new Error('cookie 写入失败')
+    return { ...account, handle: email || account.handle }
+  }
   switch (platformId) {
-    case 'meta-loai': {
-      const email = str(credential['email']) || account.handle || ''
-      const inboxUrl = str(credential['inboxUrl'])
-      if (email && inboxUrl) {
-        const record = await importRemoteLoaiAccount({
-          accountId,
-          email,
-          inboxUrl,
-          displayName: str(credential['displayName']) || account.displayName,
-          cookies: credential['cookies']
-        })
-        return { ...account, accountId: record.accountId, handle: record.email, displayName: record.displayName }
-      }
-      const applied = await applyRemoteLoaiCookies(accountId, credential['cookies'])
-      if (applied === 0) throw new Error('cookie 写入失败')
-      return { ...account, handle: email || account.handle }
-    }
     case 'hark': {
       const raw = str(credential['sessionToken']) || JSON.stringify(credential['cookies'] ?? [])
       const ok = await importHarkCredentials(accountId, raw)

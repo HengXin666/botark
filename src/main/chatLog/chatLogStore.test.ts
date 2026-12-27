@@ -57,7 +57,7 @@ describe('ChatLogStore', () => {
       bots: [
         {
           id: 'bot9',
-          platformId: 'meta-loai',
+          platformId: 'hark',
           name: 'Bot Nine',
           emoji: 'x',
           groupId: 'g1',
@@ -66,7 +66,7 @@ describe('ChatLogStore', () => {
           lastActivityAt: now
         }
       ],
-      accounts: { a9: { id: 'a9', platformId: 'meta-loai', displayName: 'A9', handle: 'a9@x', status: 'online' } },
+      accounts: { a9: { id: 'a9', platformId: 'hark', displayName: 'A9', handle: 'a9@x', status: 'online' } },
       messages: {
         bot9: [{ id: 'mm1', botId: 'bot9', accountId: 'a9', role: 'bot', text: 'hi', createdAt: now }]
       },
@@ -74,6 +74,6 @@ describe('ChatLogStore', () => {
     })
     expect(added).toBe(1)
     const rows = store.query({ limit: 10, accountIds: ['a9'] }).messages
-    expect(rows[0]).toMatchObject({ platformId: 'meta-loai', botName: 'Bot Nine', groupName: '组一', role: 'assistant' })
+    expect(rows[0]).toMatchObject({ platformId: 'hark', botName: 'Bot Nine', groupName: '组一', role: 'assistant' })
   })
 })
