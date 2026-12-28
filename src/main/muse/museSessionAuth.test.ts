@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   applyProxy: vi.fn(),
   getCookies: vi.fn(),
   removeCookie: vi.fn(),
+  setCookie: vi.fn(),
+  flushStore: vi.fn(),
+  clearStorageData: vi.fn(),
   fetch: vi.fn(),
   partition: vi.fn()
 }))
@@ -44,17 +47,28 @@ function json(status: number, body: unknown, contentType = 'application/json'): 
 
 describe('Muse session auth verification', () => {
   let manager: MuseSessionManager
-  let cookies: EventEmitter & { get: typeof mocks.getCookies; remove: typeof mocks.removeCookie }
+  let cookies: EventEmitter & {
+    get: typeof mocks.getCookies
+    remove: typeof mocks.removeCookie
+    set: typeof mocks.setCookie
+    flushStore: typeof mocks.flushStore
+  }
   let createView: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     vi.resetAllMocks()
     vi.stubEnv('BOTHUB_MUSE_TRANSPORT', 'hook')
-    cookies = Object.assign(new EventEmitter(), { get: mocks.getCookies, remove: mocks.removeCookie })
+    cookies = Object.assign(new EventEmitter(), {
+      get: mocks.getCookies,
+      remove: mocks.removeCookie,
+      set: mocks.setCookie,
+      flushStore: mocks.flushStore
+    })
     mocks.applyProxy.mockResolvedValue(undefined)
     mocks.getCookies.mockResolvedValue([])
     mocks.partition.mockReturnValue({
       cookies,
+      clearStorageData: mocks.clearStorageData,
       fetch: mocks.fetch,
       getUserAgent: () => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
       setUserAgent: vi.fn()
@@ -83,7 +97,9 @@ describe('Muse session auth verification', () => {
     expect(status.signedIn).toBe(false)
     expect(status.phase).toBe('signed-out')
     expect(mocks.fetch).toHaveBeenCalledTimes(2)
-    expect(mocks.removeCookie).toHaveBeenCalledWith('https://muse.ai/', 'hatch_sess')
+    // Clearing runs asynchronously after the status flips to signed-out.
+    await vi.waitFor(() => expect(mocks.clearStorageData).toHaveBeenCalledWith({ storages: ['cookies'] }))
+    expect(mocks.setCookie).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'hatch_sess' }))
   })
 
   it('does not sign out or clear on an HTML challenge response', async () => {

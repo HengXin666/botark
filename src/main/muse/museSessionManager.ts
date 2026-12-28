@@ -2,6 +2,7 @@ import { BrowserWindow, Notification, session as electronSession } from 'electro
 import type { MuseMainEvent, MuseSessionStatus, WebViewBounds } from '@shared/ipc'
 import { partitionForAccount, WebContentsViewManager } from '../webContentsViewManager'
 import { isReplicaSyncActive } from '../accountLog/replicaState'
+import { replaceMuseAuthCookies } from '../accountLog/museVault'
 import { MUSE_HOOK_SCRIPT, museDomSendScript, museRpcScript } from './hookScript'
 import {
   MuseGatewayError,
@@ -2106,17 +2107,10 @@ export class MuseSessionManager {
   }
 
   private async clearHatchCookies(ses: Electron.Session): Promise<void> {
-    try {
-      const cookies = await ses.cookies.get({ name: 'hatch_sess' })
-      for (const c of cookies) {
-        const host = (c.domain || 'muse.ai').replace(/^\./, '')
-        const protocol = c.secure ? 'https' : 'http'
-        const path = c.path || '/'
-        await ses.cookies.remove(`${protocol}://${host}${path}`, c.name)
-      }
-    } catch {
-      /* ignore */
-    }
+    // cookies.remove cannot see a hidden duplicate row, so a rejected session
+    // could be resurrected from the cookie DB. Clear the whole jar and write
+    // back every non-Muse-auth cookie instead.
+    await replaceMuseAuthCookies(ses, []).catch(() => undefined)
   }
 
   /**

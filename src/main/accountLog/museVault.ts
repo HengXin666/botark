@@ -28,8 +28,97 @@ export interface MuseVaultEntry {
 
 export type MuseVault = Record<string, MuseVaultEntry>
 
-const AUTH_COOKIE_NAMES = ['hatch_sess', 'hatch_gw', 'hatch_vml'] as const
+export const AUTH_COOKIE_NAMES = ['hatch_sess', 'hatch_gw', 'hatch_vml'] as const
 const AUTH_NAMES = new Set<string>(AUTH_COOKIE_NAMES)
+
+/** Partitions this process has already rewritten through clearStorageData. */
+const cleanedPartitions = new Set<string>()
+
+function isAuthCookie(name: string, domain: string | undefined): boolean {
+  return AUTH_NAMES.has(name) && isMuseDomain(domain)
+}
+
+/**
+ * Rebuild the cookie jar with the given muse.ai auth rows and keep every other
+ * cookie. `cookies.remove` cannot delete a hidden duplicate row (it is keyed by
+ * name + domain + path + cross-site-ancestor flag), so a stale hatch_sess can
+ * survive a write and later be served back as the session. Wiping the cookie
+ * store and writing the non-auth rows back is the only way to make the auth
+ * set exact.
+ */
+export async function replaceMuseAuthCookies(
+  ses: Electron.Session,
+  authRows: MuseVaultCookie[],
+  cacheKey?: string
+): Promise<number> {
+  const existing = await ses.cookies.get({}).catch(() => [])
+  const existingAuth = existing.filter((cookie) => isAuthCookie(cookie.name, cookie.domain))
+  const same =
+    existingAuth.length === authRows.length &&
+    authRows.every((row) =>
+      existingAuth.some(
+        (cookie) =>
+          cookie.name === row.name &&
+          cookie.value === row.value &&
+          (cookie.domain || '') === (row.domain || '') &&
+          (cookie.path || '/') === (row.path || '/')
+      )
+    )
+  if (same && (!cacheKey || cleanedPartitions.has(cacheKey))) return 0
+  const keep = existing.filter((cookie) => !isAuthCookie(cookie.name, cookie.domain))
+  await ses.clearStorageData({ storages: ['cookies'] })
+  const seen = new Set<string>()
+  for (const cookie of keep) {
+    if (!cookie.name || !cookie.value) continue
+    const key = `${cookie.name}|${cookie.domain || ''}|${cookie.path || '/'}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const host = (cookie.domain || 'muse.ai').replace(/^\./, '')
+    try {
+      await ses.cookies.set({
+        url: `https://${host}${cookie.path || '/'}`,
+        name: cookie.name,
+        value: cookie.value,
+        ...(cookie.domain ? { domain: cookie.domain } : {}),
+        path: cookie.path || '/',
+        secure: cookie.secure !== false,
+        httpOnly: cookie.httpOnly === true,
+        sameSite: mapSameSite(cookie.sameSite),
+        ...(cookie.expirationDate ? { expirationDate: cookie.expirationDate } : {})
+      })
+    } catch {
+      /* keep going; unrelated malformed cookies must not block the session */
+    }
+  }
+  let applied = 0
+  for (const row of authRows) {
+    const host = (row.domain || '.muse.ai').replace(/^\./, '')
+    try {
+      await ses.cookies.set({
+        url: 'https://' + host + (row.path || '/'),
+        name: row.name,
+        value: row.value,
+        domain: row.domain,
+        path: row.path || '/',
+        secure: row.secure !== false,
+        httpOnly: row.httpOnly === true,
+        sameSite: mapSameSite(row.sameSite),
+        ...(row.expires ? { expirationDate: row.expires } : {})
+      })
+      applied += 1
+    } catch {
+      /* skip an individual malformed cookie */
+    }
+  }
+  await ses.cookies.flushStore().catch(() => undefined)
+  if (cacheKey) cleanedPartitions.add(cacheKey)
+  return applied
+}
+
+/** Drop every muse.ai auth cookie and keep the rest of the partition cookies. */
+export async function clearMuseAuthCookies(ses: Electron.Session): Promise<void> {
+  await replaceMuseAuthCookies(ses, [])
+}
 
 function isMuseDomain(domain: string | undefined): boolean {
   const host = (domain || '').replace(/^\./, '').toLowerCase()
@@ -107,48 +196,7 @@ export async function applyMuseVaultCookies(accountId: string, rawCookies: unkno
   // Only the session cookies are replicated; device cookies stay node-local.
   const authRows = rows.filter((row) => AUTH_NAMES.has(row.name))
   const ses = electronSession.fromPartition(partitionForAccount(accountId))
-  const existing = await ses.cookies.get({}).catch(() => [])
-  const existingAuth = existing.filter((cookie) => AUTH_NAMES.has(cookie.name) && isMuseDomain(cookie.domain))
-  const same =
-    existingAuth.length === authRows.length &&
-    authRows.every((row) =>
-      existingAuth.some(
-        (cookie) =>
-          cookie.name === row.name &&
-          cookie.value === row.value &&
-          (cookie.domain || '') === (row.domain || '') &&
-          (cookie.path || '/') === (row.path || '/')
-      )
-    )
-  if (same) return 0
-  for (const cookie of existing) {
-    if (!isMuseDomain(cookie.domain)) continue
-    if (!AUTH_NAMES.has(cookie.name)) continue
-    const host = (cookie.domain || 'muse.ai').replace(/^\./, '')
-    await ses.cookies.remove('https://' + host + (cookie.path || '/'), cookie.name).catch(() => undefined)
-  }
-  let applied = 0
-  for (const row of authRows) {
-    const host = (row.domain || '.muse.ai').replace(/^\./, '')
-    try {
-      await ses.cookies.set({
-        url: 'https://' + host + (row.path || '/'),
-        name: row.name,
-        value: row.value,
-        domain: row.domain,
-        path: row.path || '/',
-        secure: row.secure !== false,
-        httpOnly: row.httpOnly === true,
-        sameSite: mapSameSite(row.sameSite),
-        ...(row.expires ? { expirationDate: row.expires } : {})
-      })
-      applied += 1
-    } catch {
-      /* skip an individual malformed cookie */
-    }
-  }
-  await ses.cookies.flushStore().catch(() => undefined)
-  return applied
+  return replaceMuseAuthCookies(ses, authRows, partitionForAccount(accountId))
 }
 
 /** Replica side: apply the primary snapshot to the accounts this node already knows. */

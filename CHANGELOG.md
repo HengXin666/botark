@@ -8,6 +8,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.26] - 2026-12-28
+
+### Fixed
+- **Muse 登录态共享后 cookie 被清空（重复 hatch_sess 行）**: 同步写入 `hatch_sess` 时 `cookies.remove` 删不掉分区 Cookie 库里 cross-site-ancestor 不同的隐藏旧行，导致 `cookies.get` 仍取到旧失效值、两次 401 后把唯一有效会话也清掉，primary 的 vault 随之变空、全部账号 offline。现在写入/清除会用 `clearStorageData({storages:['cookies']})` 重建 cookie 库并回写非 auth cookie，保证分区内 auth cookie 集合精确为新值；会话管理器清除被拒 cookie 也走同一路径。
+
+### Validation
+- `museVault.test.ts` 增加清除 auth cookie 保留其他 cookie、重启后同值重写仍会清理、重复调用不留重复行等用例；`museSessionAuth.test.ts` 覆盖清除路径；全量 `vitest` 132 文件 914 项通过，`npm run typecheck` 通过。
+
 ## [1.13.24] - 2026-12-27
 
 ### Fixed

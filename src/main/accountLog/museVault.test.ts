@@ -41,6 +41,9 @@ vi.mock('electron', () => ({
                 }
               },
               flushStore: async () => undefined
+            },
+            clearStorageData: async (options?: { storages?: string[] }) => {
+              if (!options?.storages || options.storages.includes('cookies')) cookies.length = 0
             }
           }
         }
@@ -55,6 +58,7 @@ vi.mock('../webContentsViewManager', () => ({
 }))
 
 const { applyMuseVaultSnapshot, applyMuseVaultCookies, collectMuseVault, readMuseVaultCookies } = await import('./museVault')
+const { clearMuseAuthCookies } = await import('./museVault')
 
 function cookie(name: string, value: string, domain = '.muse.ai'): Cookie {
   return { name, value, domain, path: '/', secure: true, httpOnly: true, sameSite: 'lax' }
@@ -138,6 +142,22 @@ describe('Muse session vault', () => {
     expect(applied).toBe(1)
     const cookies = partitions.get('persist:acc_domain')!.cookies.filter((c) => c.name === 'hatch_sess')
     expect(cookies.map((c) => c.value)).toEqual(['new'])
+  })
+
+  it('drops every muse auth cookie but keeps unrelated cookies', async () => {
+    await applyMuseVaultCookiesInternal('acc_clear', [cookie('hatch_sess', 's'), cookie('hatch_gw', 'g')])
+    partitions.get('persist:acc_clear')!.cookies.push({ ...cookie('theme', 'dark'), domain: 'muse.ai' })
+    const ses = partitions.get('persist:acc_clear')!.session as Electron.Session
+    await clearMuseAuthCookies(ses)
+    const left = partitions.get('persist:acc_clear')!.cookies
+    expect(left.map((c) => c.name)).toEqual(['theme'])
+  })
+
+  it('rewrites the jar when asked to apply the same auth set after restart', async () => {
+    await applyMuseVaultCookies('acc_again', [cookie('hatch_sess', 'a')])
+    const applied = await applyMuseVaultCookies('acc_again', [cookie('hatch_sess', 'a')])
+    expect(applied).toBe(0)
+    expect(partitions.get('persist:acc_again')!.cookies.filter((c) => c.name === 'hatch_sess').length).toBe(1)
   })
 })
 

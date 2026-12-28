@@ -10,6 +10,7 @@ import { app, session as electronSession } from 'electron'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { partitionForAccount } from '../webContentsViewManager'
+import { AUTH_COOKIE_NAMES, replaceMuseAuthCookies, type MuseVaultCookie } from '../accountLog/museVault'
 
 export interface MuseRemoteCookie {
   name: string
@@ -111,19 +112,11 @@ function inboxUrlOf(value: unknown): string {
   return ''
 }
 
-function mapSameSite(value: unknown): 'unspecified' | 'no_restriction' | 'lax' | 'strict' {
-  const v = String(value || '').toLowerCase()
-  if (v === 'strict') return 'strict'
-  if (v === 'lax') return 'lax'
-  if (v === 'none' || v === 'no_restriction') return 'no_restriction'
-  return 'unspecified'
-}
-
 /** Write registration-service cookies into the account's persist partition. */
 export async function applyRemoteMuseCookies(accountId: string, rawCookies: unknown): Promise<number> {
   if (!Array.isArray(rawCookies)) return 0
   const ses = electronSession.fromPartition(partitionForAccount(accountId))
-  let applied = 0
+  const rows: MuseVaultCookie[] = []
   for (const raw of rawCookies) {
     if (!raw || typeof raw !== 'object') continue
     const row = raw as Record<string, unknown>
@@ -132,27 +125,21 @@ export async function applyRemoteMuseCookies(accountId: string, rawCookies: unkn
     if (!name || !value) continue
     const domain = typeof row.domain === 'string' && row.domain ? row.domain : '.muse.ai'
     const path = typeof row.path === 'string' && row.path.startsWith('/') ? row.path : '/'
-    const host = domain.replace(/^\./, '')
     const expires = Number(row.expires || row.expirationDate || 0)
-    try {
-      await ses.cookies.set({
-        url: 'https://' + host + path,
-        name,
-        value,
-        domain,
-        path,
-        secure: row.secure !== false,
-        httpOnly: row.httpOnly === true,
-        sameSite: mapSameSite(row.sameSite),
-        ...(expires > 0 ? { expirationDate: expires } : {})
-      })
-      applied += 1
-    } catch {
-      /* skip individual cookie errors */
-    }
+    rows.push({
+      name,
+      value,
+      domain,
+      path,
+      secure: row.secure !== false,
+      httpOnly: row.httpOnly === true,
+      sameSite: String(row.sameSite || ''),
+      ...(expires > 0 ? { expires } : {})
+    })
   }
-  await ses.cookies.flushStore().catch(() => undefined)
-  return applied
+  if (!rows.some((row) => row.name === 'hatch_sess' && row.value)) return 0
+  const authNames = new Set<string>(AUTH_COOKIE_NAMES)
+  return replaceMuseAuthCookies(ses, rows.filter((row) => authNames.has(row.name)))
 }
 
 /** List accounts imported through the registration-service API, newest last. */
