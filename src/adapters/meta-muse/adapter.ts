@@ -1,7 +1,7 @@
 import { statusAfterSendFailure } from '../sendFailure'
 import { createId } from '@shared/id'
 import { autoApproveDecision, isAutoApproveEnabled } from '@shared/autoApprove'
-import type { MuseMainEvent } from '@shared/ipc'
+import { museSessionStatusToAccountView, type MuseMainEvent } from '@shared/ipc'
 import { getBotHubBridge } from './electronBridge'
 import {
   AdapterError,
@@ -168,19 +168,8 @@ export class MuseAdapter implements PlatformAdapter {
   private handleMainEvent(event: MuseMainEvent): void {
     switch (event.type) {
       case 'status': {
-        const s = event.status
-        const status: ConnectionStatus = !s.signedIn
-          ? 'offline'
-          : s.pendingApprovals > 0
-            ? 'attention'
-            : s.ready
-              ? 'online'
-              : 'busy'
-        this.setStatus(
-          s.accountId,
-          s.phase && s.phase !== 'ready' && s.signedIn ? 'busy' : status,
-          s.phase && s.phase !== 'ready' ? s.phaseDetail : s.hook === 'none' ? 'Waiting for muse.ai gateway…' : undefined
-        )
+        const view = museSessionStatusToAccountView(event.status)
+        this.setStatus(event.status.accountId, view.status, view.detail)
         break
       }
       case 'login': {

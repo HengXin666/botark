@@ -12,11 +12,16 @@ import {
   type DirectHermesCredential,
   type MobileBridgeLiveEvent,
   type MobileHarkCredential,
+  type MobileConnectionStatus,
   type MobileProxyNode,
   type MobileRelayCommand,
   type MobileSyncStateView,
   type MobileWorkspaceSnapshot
 } from '@shared/mobileSync'
+import {
+  applyMuseAccountStatusOverrides,
+  type MuseAccountStatusView
+} from '@shared/museAccountStatus'
 import { getHermesAccount, listHermesAccountRecords } from '../hermes/hermesStore'
 import { partitionForAccount } from '../webContentsViewManager'
 import { getProxyPoolItemSecret, listProxyPool } from '../proxy/accountProxy'
@@ -27,6 +32,22 @@ import { chatLogStore, type ChatLogStore } from '../chatLog/chatLogStore'
 
 let syncServer: MobileSyncServer | null = null
 let registered = false
+/** Main-process Muse statuses; authoritative over snapshots pushed by a browser. */
+const museAccountOverrides = new Map<string, MuseAccountStatusView>()
+
+/** Record a Muse status observed by the main process and persist it into the snapshot. */
+export function setMuseAccountStatus(
+  accountId: string,
+  status: MobileConnectionStatus,
+  statusDetail?: string
+): void {
+  if (!accountId) return
+  museAccountOverrides.set(accountId, { status, detail: statusDetail })
+  const server = ensureServer()
+  const current = server.getSnapshot()
+  const next = applyMuseAccountStatusOverrides(current, museAccountOverrides)
+  if (next !== current) server.applySnapshotPatch(next)
+}
 
 function broadcastState(state: MobileSyncStateView): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -298,7 +319,11 @@ export function registerMobileSyncIpc(): void {
 
   ipcMain.on(MOBILE_SYNC_CHANNELS.pushSnapshot, (_event, snapshot: unknown) => {
     if (!snapshot || typeof snapshot !== 'object') return
-    ensureServer().updateSnapshot(snapshot as MobileWorkspaceSnapshot)
+    const incoming = applyMuseAccountStatusOverrides(
+      snapshot as MobileWorkspaceSnapshot,
+      museAccountOverrides
+    )
+    ensureServer().updateSnapshot(incoming)
   })
 
   ipcMain.on(MOBILE_SYNC_CHANNELS.pushEvent, (_event, payload: unknown) => {

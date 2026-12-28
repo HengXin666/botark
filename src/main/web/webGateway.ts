@@ -29,7 +29,12 @@ import { HARK_CHANNELS } from '../../shared/ipc'
 import { RestApi } from './restApi'
 import { WebhookStore } from './webhookStore'
 import { WebhookService } from './webhookService'
-import { getChatLogStore, getMobileWorkspaceSnapshot, subscribeMobileSyncEvents } from '../mobileSync/mobileSyncIpc'
+import {
+  getChatLogStore,
+  getMobileWorkspaceSnapshot,
+  setMuseAccountStatus,
+  subscribeMobileSyncEvents
+} from '../mobileSync/mobileSyncIpc'
 import { getApiKeyStore } from '../apiKeys/apiKeyIpc'
 import {
   applyWorkspaceMetadataPatch as applyWorkspaceMetadataToRenderer,
@@ -822,6 +827,7 @@ export async function startWebGateway(window: BrowserWindow): Promise<number> {
     onRequest: (entry) => apiKeys.recordRequest(entry),
     onUsage: (keyId, usage) => apiKeys.recordUsage(keyId, usage),
     applyWorkspaceMetadata: applyWorkspaceMetadataToRenderer,
+    applyAccountStatus: (accountId, view) => setMuseAccountStatus(accountId, view.status, view.detail),
     subscribeEvents: subscribeMobileSyncEvents,
     webhooks: webhookService,
     chatLog: getChatLogStore()

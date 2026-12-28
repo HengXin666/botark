@@ -1,5 +1,12 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
-import { MUSE_CHANNELS, type MuseEnsureRequest, type MuseRpcRequest, type WebViewBounds } from '@shared/ipc'
+import {
+  MUSE_CHANNELS,
+  museLoginToAccountView,
+  museSessionStatusToAccountView,
+  type MuseEnsureRequest,
+  type MuseRpcRequest,
+  type WebViewBounds
+} from '@shared/ipc'
 import { WebContentsViewManager } from '../webContentsViewManager'
 import { MuseSessionManager } from './museSessionManager'
 import {
@@ -28,6 +35,7 @@ import { rebindDotAccountNetwork } from '../dot/dotClient'
 import { cancelHarkWatch } from '../hark/harkClient'
 import { importRemoteMuseAccount, listRemoteMuseImports, type MuseRemoteImportInput } from './remoteMuseStore'
 import { leaseThrough } from './museEgress'
+import { setMuseAccountStatus } from '../mobileSync/mobileSyncIpc'
 
 const managers = new Map<number, MuseSessionManager>()
 
@@ -61,6 +69,16 @@ export function attachMuseSessionManager(window: BrowserWindow, views: WebConten
 
   // Forward muse events to the renderer that owns this window.
   manager.onEvent((event) => {
+    // The primary process owns the Muse sessions: mirror its live status into
+    // the workspace snapshot so REST/mobile clients do not depend on a browser
+    // tab being open and pushing the store back.
+    if (event.type === 'status') {
+      const view = museSessionStatusToAccountView(event.status)
+      setMuseAccountStatus(event.status.accountId, view.status, view.detail)
+    } else if (event.type === 'login') {
+      const view = museLoginToAccountView(event.signedIn)
+      setMuseAccountStatus(event.accountId, view.status, view.detail)
+    }
     if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
       window.webContents.send(MUSE_CHANNELS.event, event)
     }

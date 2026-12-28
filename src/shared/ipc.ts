@@ -3,6 +3,7 @@
 export * from './appIpc'
 export * from './museIpc'
 export * from './museDataIpc'
+export * from './museAccountStatus'
 export * from './grokIpc'
 export * from './harkIpc'
 export * from './dotIpc'

@@ -12,7 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiKeyIdentity } from '@shared/apiKeys'
-import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
+import { HARK_CHANNELS, MUSE_CHANNELS, museStatusFieldsToAccountView, type MuseAccountStatusView } from '@shared/ipc'
 import { LOCAL_ONLY_ERROR_CODE, LOCAL_ONLY_MESSAGE, isAccountLockedForRemote, isRemoteLockEnforced } from '../remoteLockGuard'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import { parseHarkConversations, parseHarkStatuses } from '@shared/harkProjects'
@@ -95,6 +95,8 @@ export interface RestApiOptions {
   quotaListAccountMs?: number
   /** Apply a metadata-only workspace patch and report per-field counters. */
   applyWorkspaceMetadata?: (payload: unknown) => Promise<Record<string, unknown>>
+  /** Record a Muse account status observed by the main process into the workspace snapshot. */
+  applyAccountStatus?: (accountId: string, view: MuseAccountStatusView) => void
   /** Subscribe to live workspace events; return an unsubscribe function. */
   subscribeEvents?: (listener: (event: unknown) => void) => () => void
   /** Webhook delivery for message.completed; omitted in tests that do not exercise callbacks. */
@@ -517,6 +519,7 @@ export class RestApi {
   private readonly onUsage?: RestApiOptions['onUsage']
   private readonly isKeyActive?: (keyId: string) => boolean
   private readonly applyWorkspaceMetadata?: RestApiOptions['applyWorkspaceMetadata']
+  private readonly applyAccountStatus?: RestApiOptions['applyAccountStatus']
   private readonly corsOrigins: string[]
   private readonly webhooks?: WebhookService
   private readonly chatLog?: ChatLogStore
@@ -578,6 +581,7 @@ export class RestApi {
     this.onUsage = options.onUsage
     this.isKeyActive = options.isKeyActive
     this.applyWorkspaceMetadata = options.applyWorkspaceMetadata
+    this.applyAccountStatus = options.applyAccountStatus
     this.quotaListAccountMs = options.quotaListAccountMs ?? QUOTA_LIST_ACCOUNT_MS
     this.webhooks = options.webhooks
     this.chatLog = options.chatLog
@@ -2104,6 +2108,21 @@ export class RestApi {
         const status = (await this.invokeIpc(MUSE_CHANNELS.ensure, [
           { botId: bot?.id ?? 'loai', accountId: parts[3] }
         ])) as Record<string, unknown> | null
+        if (status) {
+          // ensure() attaches/refreshes the session; record the live status now
+          // so the account list does not wait for a browser push.
+          this.applyAccountStatus?.(
+            parts[3],
+            museStatusFieldsToAccountView({
+              signedIn: status['signedIn'] === true,
+              ready: status['ready'] === true,
+              hook: typeof status['hook'] === 'string' ? status['hook'] : undefined,
+              phase: typeof status['phase'] === 'string' ? status['phase'] : undefined,
+              phaseDetail: typeof status['phaseDetail'] === 'string' ? status['phaseDetail'] : undefined,
+              pendingApprovals: numberValue(status['pendingApprovals']) ?? 0
+            })
+          )
+        }
         sendJson(res, 200, {
           ok: true,
           accountId: parts[3],

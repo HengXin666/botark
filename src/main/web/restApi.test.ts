@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
+import type { MuseAccountStatusView } from '@shared/ipc'
 import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
 import { RestApi, SSE_HISTORY_MAX } from './restApi'
 import { decodeHistoryCursor } from '../hark/harkHistory'
@@ -397,6 +398,7 @@ describe('rest api v1', () => {
       }
     } as unknown as MobileWorkspaceSnapshot
     const seen: Array<{ channel: string; args: unknown[] }> = []
+    const applied: Array<[string, MuseAccountStatusView]> = []
     const connectApi = new RestApi({
       version: '1.0.0-test',
       getSnapshot: () => loaiSnapshot,
@@ -404,6 +406,7 @@ describe('rest api v1', () => {
         seen.push({ channel, args })
         return { signedIn: true, ready: false, phase: 'connecting', pendingApprovals: 2 }
       },
+      applyAccountStatus: (accountId, view) => applied.push([accountId, view]),
       apiToken: TOKEN
     })
     const srv = createServer((req, res) => {
@@ -428,6 +431,7 @@ describe('rest api v1', () => {
       expect(seen).toEqual([
         { channel: MUSE_CHANNELS.ensure, args: [{ botId: 'bot-loai', accountId: 'l1' }] }
       ])
+      expect(applied).toEqual([['l1', { status: 'busy', detail: undefined }]])
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()))
     }

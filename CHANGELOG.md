@@ -8,6 +8,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.28] - 2026-12-29
+
+### Fixed
+- **Muse 账号状态不写回 workspace snapshot**: REST `POST /api/v1/accounts/<id>/connect` 调 `ensure` 后已登录，但账号列表仍显示 offline。原因：Muse 会话状态只作为 IPC 事件发给浏览器 renderer，主进程的 snapshot 依赖浏览器 `pushSnapshot` 回写；Web/VPS 上没有持有旧状态的页面时 snapshot 永远不变。现在主进程在 Muse `status`/`login` 事件和 REST connect 返回后直接把权威状态 patch 进 snapshot 并持久化，同时用主进程状态覆盖浏览器旧快照中的 `meta-muse` 账号状态，避免过期状态回写覆盖。
+
+### Validation
+- 新增 `museAccountStatus.test.ts` 覆盖 status/phase 映射与 snapshot overlay；`restApi.test.ts` 断言 connect 后写入 live status；全量 `vitest` 133 文件 918 项、`npm run typecheck` 通过。
+
 ## [1.13.27] - 2026-12-28
 
 ### Fixed
