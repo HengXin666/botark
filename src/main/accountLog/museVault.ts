@@ -55,6 +55,7 @@ export async function replaceMuseAuthCookies(
   const existingAuth = existing.filter((cookie) => isAuthCookie(cookie.name, cookie.domain))
   const same =
     existingAuth.length === authRows.length &&
+    existingAuth.every((cookie) => typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0) &&
     authRows.every((row) =>
       existingAuth.some(
         (cookie) =>
@@ -91,6 +92,12 @@ export async function replaceMuseAuthCookies(
     }
   }
   let applied = 0
+  // Electron treats a cookie that is stored without expirationDate as a
+  // session cookie; SQLite keeps has_expires=0 and Chromium drops it when the
+  // network service restarts (container restart, app quit). Muse's hatch_* auth
+  // cookies are therefore written as 30-day persistent cookies so the
+  // authoritative VPS session survives a restart.
+  const persistentExpiry = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30
   for (const row of authRows) {
     const host = (row.domain || '.muse.ai').replace(/^\./, '')
     try {
@@ -103,7 +110,7 @@ export async function replaceMuseAuthCookies(
         secure: row.secure !== false,
         httpOnly: row.httpOnly === true,
         sameSite: mapSameSite(row.sameSite),
-        ...(row.expires ? { expirationDate: row.expires } : {})
+        expirationDate: row.expires && row.expires > Date.now() / 1000 ? row.expires : persistentExpiry
       })
       applied += 1
     } catch {

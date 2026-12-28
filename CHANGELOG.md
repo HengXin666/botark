@@ -8,6 +8,14 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.27] - 2026-12-28
+
+### Fixed
+- **Muse 登录态在容器/进程重启后丢失**: Electron 把没有 `expirationDate` 的 cookie 当会话 cookie，SQLite 里 `has_expires=0`，网络服务重启（VPS 容器重建、升级、桌面退出）时 Chromium 会丢弃它。此前注入的 `hatch_sess`/`hatch_gw`/`hatch_vml` 全部没有过期时间，导致 VPS 一重启 primary 的 vault 就变 0、全部 Muse 账号 offline。现在写入 auth cookie 时缺省设置为 30 天持久 cookie（已有且未过期的保留原值），写入后 `flushStore`；`same` 判定也要求已存在 auth cookie 是持久 cookie，保证旧会话 cookie 会被重写。
+
+### Validation
+- Electron 隔离实测：无 `expirationDate` 写入后 Cookie 库无行、重启后 `cookies.get` 为空；带 `expirationDate` 写入后 Cookie 库 `has_expires=1`、重启后仍在。
+
 ## [1.13.26] - 2026-12-28
 
 ### Fixed
