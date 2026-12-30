@@ -20,6 +20,7 @@ import { WebhookError } from './webhookStore'
 import type { WebhookService } from './webhookService'
 import { RunTracker, classifyRunFailure, quotaFromHarkSummary, type RunFailedReason, type RunQuota } from './runEvents'
 import { handleAccountOpsRoute } from './restApiAccountOps'
+import { LoaiAliasStore, isLoaiAlias } from './loaiAliasStore'
 import type { ChatLogRecord, ChatLogStore } from '../chatLog/chatLogStore'
 import * as sharedIpc from '@shared/ipc'
 
@@ -123,6 +124,8 @@ export interface RestApiOptions {
   webhooks?: WebhookService
   /** 7-day chat-history cache behind GET /chat-log. */
   chatLog?: ChatLogStore
+  /** Loai `loai_new_*` 别名 → 真实会话的映射, 落盘后重启可恢复 (HX-AIOA#2403); 不给时只在内存。 */
+  loaiAliases?: LoaiAliasStore
 }
 
 /** Most SSE events kept for Last-Event-ID replay. */
@@ -528,7 +531,8 @@ function findTokenUsage(value: unknown, depth = 0): { promptTokens: number; comp
 }
 
 export class RestApi {
-  private readonly pendingLoaiSessions = new Map<string, string>()
+  /** loai_new_ 占位别名 → 真实会话; 持久化, 重启后恢复 (HX-AIOA#2403) */
+  private readonly loaiAliases: LoaiAliasStore
   /** Loai 在途发送: `账号:会话 id` (含 loai_new_ 别名) → 在途条数; /projects 据此报 working (HX-AIOA#2403) */
   private readonly loaiInflight = new Map<string, number>()
   /** 本进程发过、在途都已结束且回复收齐的 Loai 会话 (`账号:会话 id`); 不在这里也不在途的会话不报状态, 不伪造 idle */
@@ -615,6 +619,7 @@ export class RestApi {
     this.followErrorMaxMs = options.followErrorMaxMs ?? FOLLOW_ERROR_MAX_MS
     this.webhooks = options.webhooks
     this.chatLog = options.chatLog
+    this.loaiAliases = options.loaiAliases ?? new LoaiAliasStore()
     this.webhooks?.setLiveCheck?.((accountId) => this.hasLiveSubscriber(accountId))
     this.corsOrigins = (process.env['BOTARK_API_CORS_ORIGIN']?.trim() || '')
       .split(',')
@@ -1182,7 +1187,7 @@ export class RestApi {
     const snapshot = this.snapshot()
     const bot = botId ? this.findBot(snapshot, botId) : null
     const sessionId =
-      (projectId ? (this.pendingLoaiSessions.get(projectId) ?? (projectId.startsWith('loai_new_') ? null : projectId)) : null) ||
+      (projectId ? (isLoaiAlias(projectId) ? this.loaiAliases.resolve(projectId) : projectId) : null) ||
       (bot && !projectId ? stringValue(bot['activeSessionId']) || null : null)
     const status = (await this.invokeIpc(MUSE_CHANNELS.ensure, [
       { botId: botId ?? 'loai', accountId }
@@ -1231,7 +1236,7 @@ export class RestApi {
         const replyText =
           stringValue(result?.['text']) || stringValue(result?.['reply']) || stringValue(result?.['display_text'])
         replySessionId = stringValue(result?.['session_id']) || sessionId || ''
-        if (projectId?.startsWith('loai_new_') && replySessionId) this.pendingLoaiSessions.set(projectId, replySessionId)
+        if (isLoaiAlias(projectId) && replySessionId) this.loaiAliases.map(accountId, projectId, replySessionId)
         if (!replyText) throw new Error('Loai 已收到消息，但等待超时仍没有回复')
         this.runStarted(messageId)
         // chat.stream 只在回复收齐后返回: 这一回合到此结束, 先撤 working 再投 final, 下游收到 final 后查到的就是 idle
@@ -1963,10 +1968,6 @@ export class RestApi {
         const account = this.findAccount(this.snapshot(), parts[3])
         if (accountPlatform(account) === 'meta-muse') {
           await this.ensureLoaiSignedIn(parts[3])
-          if (parts[5]?.startsWith('loai_new_') && !this.pendingLoaiSessions.has(parts[5])) {
-            sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], messages: [], hasMore: false, nextBefore: null })
-            return true
-          }
           const accountId = parts[3]
           const rows = (await this.invokeIpc(MUSE_CHANNELS.listSessions, [accountId])) as Array<Record<string, unknown>>
           // 状态 (HX-AIOA#2403): 本进程在途发送 working, 发完回复收齐 idle; 别处发起的、出错没收齐的不知道, 不带 status
@@ -1990,23 +1991,28 @@ export class RestApi {
                 ...(status ? { status } : {})
               }
             })
-          // loai_new_ 占位会话: 调用方只认得这个别名, 有状态时补一行 (aliasOf 指真实会话, 还没建出来时为 null)
-          const aliases = new Set<string>()
+          // loai_new_ 占位会话: 调用方只认得这个别名, 记得的别名 (含重启前发出的) 始终补一行, aliasOf 指真实会话
+          // (还没建出来时为 null); status 只在本进程知道时带 (HX-AIOA#2403), 不伪造 idle
+          const aliases = new Map<string, number>()
+          for (const entry of this.loaiAliases.list(accountId)) aliases.set(entry.alias, entry.updatedAt)
           for (const key of [...this.loaiInflight.keys(), ...this.loaiSettled]) {
             const id = key.startsWith(accountId + ':') ? key.slice(accountId.length + 1) : ''
-            if (id.startsWith('loai_new_')) aliases.add(id)
+            if (isLoaiAlias(id) && !aliases.has(id)) aliases.set(id, Date.now())
           }
-          for (const alias of aliases) {
-            const real = this.pendingLoaiSessions.get(alias) ?? null
+          for (const [alias, touchedAt] of aliases) {
+            const real = this.loaiAliases.resolve(alias)
             const status = this.loaiStatus(accountId, alias) ?? (real ? this.loaiStatus(accountId, real) : undefined)
-            if (!status) continue
             const of = real ? listed.find((row) => row.id === real) : undefined
+            const base: Record<string, unknown> = of
+              ? { ...of }
+              : { kind: 'project', title: null, favorite: false, archivedAt: null, activityAt: new Date(touchedAt).toISOString(), preview: null }
+            delete base['status']
             listed.push({
-              ...(of ?? { kind: 'project', title: null, favorite: false, archivedAt: null, activityAt: '', preview: null }),
+              ...base,
               id: alias,
               aliasOf: real,
-              activityMs: of?.activityMs ?? Date.now(),
-              status
+              activityMs: of?.activityMs ?? touchedAt,
+              ...(status ? { status } : {})
             })
           }
           const projects = listed.sort((a, b) => b.activityMs - a.activityMs)
@@ -2127,6 +2133,7 @@ export class RestApi {
           await this.ensureLoaiSignedIn(parts[3])
           // Loai 新会话由第一条消息创建 (session.start 上游不可用), 先给占位 id, 发送时映射到真实会话
           const placeholder = 'loai_new_' + randomBytes(8).toString('hex')
+          this.loaiAliases.remember(parts[3], placeholder)
           sendJson(res, 200, {
             ok: true,
             accountId: parts[3],
@@ -2151,9 +2158,15 @@ export class RestApi {
         const account = this.findAccount(this.snapshot(), parts[3])
         if (accountPlatform(account) === 'meta-muse') {
           await this.ensureLoaiSignedIn(parts[3])
+          // loai_new_ 别名走持久化的映射 (重启后也在); 还没建出真实会话的别名没有历史, 不拿别名去问 Loai
+          const sessionId = isLoaiAlias(parts[5]) ? this.loaiAliases.resolve(parts[5]) : parts[5]
+          if (!sessionId) {
+            sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], messages: [], hasMore: false, nextBefore: null })
+            return true
+          }
           const rows = (await this.invokeIpc(MUSE_CHANNELS.loadSessionHistory, [
             parts[3],
-            this.pendingLoaiSessions.get(parts[5]!) ?? parts[5]
+            sessionId
           ])) as Array<Record<string, unknown>>
           const all = (Array.isArray(rows) ? rows : []).map((row) => ({
             id: stringValue(row['id']),

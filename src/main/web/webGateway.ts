@@ -29,6 +29,7 @@ import { HARK_CHANNELS } from '../../shared/ipc'
 import { RestApi } from './restApi'
 import { startWsHeartbeat } from './wsHeartbeat'
 import { WebhookStore } from './webhookStore'
+import { LoaiAliasStore } from './loaiAliasStore'
 import { WebhookService } from './webhookService'
 import {
   getChatLogStore,
@@ -834,7 +835,8 @@ export async function startWebGateway(window: BrowserWindow): Promise<number> {
     applyAccountStatus: (accountId, view) => setMuseAccountStatus(accountId, view.status, view.detail),
     subscribeEvents: subscribeMobileSyncEvents,
     webhooks: webhookService,
-    chatLog: getChatLogStore()
+    chatLog: getChatLogStore(),
+    loaiAliases: new LoaiAliasStore(app.getPath('userData'))
   })
   // Seed the 7-day chat cache from platform history, then keep it synced hourly.
   void restApi.backfillChatLog().catch(() => undefined)
