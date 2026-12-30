@@ -8,6 +8,8 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.29] - 2026-12-30
+
 ### Fixed
 - **过渡回复后回合被误报结束 (`done` + `final: true`)** (#110, 配套 HX-AIOA#2403): Hark 先回「好的, 我看看工作区」这类过渡消息、会话仍在 `working` 时, REST 回调跟随 (`followReplies`) 只查一次 `conversationStatus`, 状态表瞬时缺 key 就投 final, 游标丢失 / 连续轮询出错也伪装成正常 `done` 落定, 下游误判空闲重复派单。现在: `pollReply` 返回会话级 `working` (同步状态机 `isWorking()`), 跟随期间它为真就不落定; 空闲须连续两次确认且过 15 秒宽限; 轮询出错按指数退避重试, 持续 10 分钟才以 `status: interrupted` 投 final; 游标暂时认不出先重同步, 连续 3 次才以 `interrupted` 结束, 都不再报 `done`。
 - `pollReply` 广播的 `stream` 不再把未写完的消息写死 `done: true`, 并带上会话级 `working`。
