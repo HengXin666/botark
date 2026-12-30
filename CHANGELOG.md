@@ -8,6 +8,8 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.30] - 2026-12-30
+
 ### Fixed
 - **Loai 回合没有终态, 会话一直被当成在忙或被当成空闲** (#113, 配套 HX-AIOA#2403): REST 发给 Loai 的消息 (`sendLoaiMessage`) 回调 `message.completed` 一律带 `final: false`, 下游永远等不到这一回合落定; `/accounts/<id>/projects` 对 Loai 会话也不带状态。现在 `chat.stream` 回复收齐后投 `status: done` + `final: true`; 出错同样投 `final: true`, 等不到回复 / 连接断开投 `status: interrupted` (回合是否结束不明), 其余投 `status: error` (同 #111 语义)。
 - `/accounts/<id>/projects` 对 Loai 会话报 `status`: 本进程有在途发送时为 `working` (含 `loai_new_*` 占位别名, 补一行带 `aliasOf` 指向真实会话, 未建出时为 `null`), 发送结束且回复收齐后为 `idle`; 出错、或不是本进程发起的会话不知道是否空闲, 不带 `status`, 不伪造 `idle`。
