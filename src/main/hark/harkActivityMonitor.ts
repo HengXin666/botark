@@ -70,11 +70,14 @@ const POLL_INTERVAL_MS = 30_000
 const POLL_FALLBACK_MS = 30_000
 const RETRY_BASE_MS = 30_000
 const RETRY_MAX_MS = 5 * 60_000
+/** First redials after a drop are quick (botark#110): most drops are a blip, and the turn state is blind meanwhile. */
+const RETRY_FAST_MS = [5_000, 15_000]
 
-/** Reconnect delay for a dead stream: >=30s, then doubling up to five minutes. */
+/** Reconnect delay for a dead stream: 5s, 15s, then 30s doubling up to five minutes. */
 export function nextActivityRetryDelay(failures: number): number {
-  if (failures <= 1) return RETRY_BASE_MS
-  return Math.min(RETRY_BASE_MS * 2 ** (failures - 1), RETRY_MAX_MS)
+  const fast = RETRY_FAST_MS[Math.max(failures, 1) - 1]
+  if (fast !== undefined) return fast
+  return Math.min(RETRY_BASE_MS * 2 ** (failures - 1 - RETRY_FAST_MS.length), RETRY_MAX_MS)
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -105,7 +108,8 @@ function publishHealth(watch: ActivityWatch, stale: boolean): void {
   watch.listener({
     conversationId: watch.conversationId,
     text: stale ? '同步连接中断，正在重试' : null,
-    busy: false,
+    // botark#110: a health notice is not a turn state; keep the last known busy flag
+    busy: watch.lastBusy ?? false,
     stale
   })
 }

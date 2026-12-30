@@ -106,13 +106,19 @@ export function watchConversationOp(
   touchHarkStatuses(req.accountId);
   watchHarkActivity(req.accountId, req.conversationId, (update) => {
     if (update.stale !== undefined) {
+      // botark#110: a dropped sync stream says nothing about the turn; keep the
+      // last known busy state instead of reporting the conversation idle.
       broadcast({
         type: "activity",
         accountId: req.accountId,
         conversationId: update.conversationId,
-        activityCode: update.stale ? "sync_stale" : "idle",
+        activityCode: update.stale
+          ? "sync_stale"
+          : update.busy
+            ? "working"
+            : "idle",
         activityText: update.text ?? undefined,
-        busy: false,
+        busy: update.busy,
       });
       return;
     }
@@ -229,6 +235,9 @@ export async function pollReplyOp(
       finalReply.artifacts?.length)
   ) {
     const msgId = `hark_${finalReply.id}`;
+    // botark#110: the message can be settled while the turn is still running
+    // (a transitional "let me look at it" reply); only the message is done.
+    const messageDone = isHarkReplyDone(finalReply);
     const tools = mapHarkTools(finalReply);
     const media = mapHarkMedia(finalReply);
     const richWidgets = mapHarkRichWidgets(finalReply);
@@ -239,7 +248,8 @@ export async function pollReplyOp(
       sessionId: req.conversationId,
       messageId: msgId,
       text: finalReply.content.trim(),
-      done: true,
+      done: messageDone,
+      ...(watched.working !== undefined ? { working: watched.working } : {}),
       ...(tools ? { tools } : {}),
       ...(media ? { media } : {}),
       ...(richWidgets ? { richWidgets } : {}),
@@ -249,7 +259,10 @@ export async function pollReplyOp(
       data: {
         conversationId: req.conversationId,
         messages: watched.messages,
-        done: isHarkReplyDone(finalReply),
+        done: messageDone,
+        // Conversation-level liveness from the sync state: REST follow-up keeps
+        // the turn open while this is true instead of settling it as final.
+        ...(watched.working !== undefined ? { working: watched.working } : {}),
         reply: {
           ...finalReply,
           id: msgId,
@@ -280,6 +293,7 @@ export async function pollReplyOp(
       messages: watched.messages,
       reply: null,
       timedOut: true,
+      ...(watched.working !== undefined ? { working: watched.working } : {}),
       // The sync connection never answered during this window (proxy / IP / network)
       ...(watched.unreachable ? { unreachable: watched.unreachable } : {}),
     },

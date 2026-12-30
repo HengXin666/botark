@@ -8,6 +8,15 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **过渡回复后回合被误报结束 (`done` + `final: true`)** (#110, 配套 HX-AIOA#2403): Hark 先回「好的, 我看看工作区」这类过渡消息、会话仍在 `working` 时, REST 回调跟随 (`followReplies`) 只查一次 `conversationStatus`, 状态表瞬时缺 key 就投 final, 游标丢失 / 连续轮询出错也伪装成正常 `done` 落定, 下游误判空闲重复派单。现在: `pollReply` 返回会话级 `working` (同步状态机 `isWorking()`), 跟随期间它为真就不落定; 空闲须连续两次确认且过 15 秒宽限; 轮询出错按指数退避重试, 持续 10 分钟才以 `status: interrupted` 投 final; 游标暂时认不出先重同步, 连续 3 次才以 `interrupted` 结束, 都不再报 `done`。
+- `pollReply` 广播的 `stream` 不再把未写完的消息写死 `done: true`, 并带上会话级 `working`。
+- 同步流断开 (`sync_stale`) 不再把 `busy` 强置为 `false`, 保留上次已知状态; 断流后的重连节奏改为 5s / 15s / 30s 起翻倍 (原首次即 30s)。
+- Web 网关 WebSocket 增加服务端 ping/pong 保活 (25s, 漏一次 pong 即剔除半开连接); 浏览器端 Web bridge 每 20s 应用层 ping, 50s 无任何帧视为半开并立即重连, 重连 1.5s 起指数退避到 30s, 网络恢复 (`online`) 时立即重连。
+
+### Validation
+- `restApiFollow.test.ts` 新增: 过渡文本 + `working` 持续不落定、状态表瞬时缺 key 不落定、持续轮询出错投 `interrupted`、单次出错恢复后继续跟随、游标持续丢失投 `interrupted`; 新增 `wsHeartbeat.test.ts`、`wsLiveness.test.ts`, `harkActivityMonitor.test.ts` 覆盖重连节奏; 全量 `vitest` 135 文件 930 项、`npm run typecheck` 通过。
+
 ## [1.13.28] - 2026-12-29
 
 ### Fixed

@@ -27,6 +27,7 @@ import {
 } from './webAuth'
 import { HARK_CHANNELS } from '../../shared/ipc'
 import { RestApi } from './restApi'
+import { startWsHeartbeat } from './wsHeartbeat'
 import { WebhookStore } from './webhookStore'
 import { WebhookService } from './webhookService'
 import {
@@ -732,6 +733,9 @@ function attachUpgrade(server: Server): WebSocketServer {
     const sessionId = sessionIdFromRequest(req)
     wss.handleUpgrade(req, socket, head, (ws) => {
       sockets.add(ws)
+      const stopHeartbeat = startWsHeartbeat(ws)
+      ws.once('close', stopHeartbeat)
+      ws.once('error', stopHeartbeat)
       const timer = sessionId
         ? setInterval(() => {
             if (!webAuth?.validateSession(sessionId)) {

@@ -50,11 +50,21 @@ const RUN_QUOTA_WAIT_MS = 3_000
 // 取不到会话状态时才退回按静默算; 整个回合最长盯这么久
 const FOLLOW_QUIET_MS = 30 * 60_000
 const FOLLOW_MAX_MS = 6 * 60 * 60_000
+// botark#110: 回合落定去抖。conversationStatus 单次不是 working (状态表瞬时缺 key / 刚切子任务) 不算结束,
+// 要连续这么多次确认空闲, 且首次看到空闲起已过宽限窗口; 期间 pollReply 报会话仍 working 就清零重来
+const FOLLOW_IDLE_CONFIRMS = 2
+const FOLLOW_IDLE_GRACE_MS = 15_000
+// 后续回复轮询出错 / 认不出游标: 退避重试, 不当成回合正常结束; 持续这么久 (或连续这么多次认不出游标) 才投 interrupted
+const FOLLOW_ERROR_MAX_MS = 10 * 60_000
+const FOLLOW_RETRY_MAX_MS = 60_000
+const FOLLOW_LOST_MAX = 3
 const PREFIX_HARK = 'hark_'
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
 // An SSE client counts as live (callbacks skipped for its accounts) only after this long connected
 const SSE_LIVE_GRACE_MS = 2_000
+/** How followReplies ended: idle / user / quiet / cap are a settled turn; errors / lost are not (botark#110). */
+type FollowResult = { cursor: string; ended: 'idle' | 'user' | 'quiet' | 'cap' | 'errors' | 'lost'; error?: string }
 type SseClient = { keyId: string; since: number; accounts: '*' | Set<string> }
 
 
@@ -95,6 +105,12 @@ export interface RestApiOptions {
   quotaListAccountMs?: number
   /** Apply a metadata-only workspace patch and report per-field counters. */
   applyWorkspaceMetadata?: (payload: unknown) => Promise<Record<string, unknown>>
+  /** Grace window before a quiet, non-working Hark turn is settled as final (botark#110); default FOLLOW_IDLE_GRACE_MS. */
+  followIdleGraceMs?: number
+  /** Base backoff between failed follow-up polls; default REPLY_POLL_RETRY_MS. */
+  followRetryMs?: number
+  /** How long follow-up polls may keep failing before the turn is reported interrupted; default FOLLOW_ERROR_MAX_MS. */
+  followErrorMaxMs?: number
   /** Record a Muse account status observed by the main process into the workspace snapshot. */
   applyAccountStatus?: (accountId: string, view: MuseAccountStatusView) => void
   /** Subscribe to live workspace events; return an unsubscribe function. */
@@ -516,6 +532,9 @@ export class RestApi {
   private readonly authenticateKey?: (token: string) => ApiKeyIdentity | null
   private readonly onRequest?: RestApiOptions['onRequest']
   private readonly quotaListAccountMs: number
+  private readonly followIdleGraceMs: number
+  private readonly followRetryMs: number
+  private readonly followErrorMaxMs: number
   private readonly onUsage?: RestApiOptions['onUsage']
   private readonly isKeyActive?: (keyId: string) => boolean
   private readonly applyWorkspaceMetadata?: RestApiOptions['applyWorkspaceMetadata']
@@ -583,6 +602,9 @@ export class RestApi {
     this.applyWorkspaceMetadata = options.applyWorkspaceMetadata
     this.applyAccountStatus = options.applyAccountStatus
     this.quotaListAccountMs = options.quotaListAccountMs ?? QUOTA_LIST_ACCOUNT_MS
+    this.followIdleGraceMs = options.followIdleGraceMs ?? FOLLOW_IDLE_GRACE_MS
+    this.followRetryMs = options.followRetryMs ?? REPLY_POLL_RETRY_MS
+    this.followErrorMaxMs = options.followErrorMaxMs ?? FOLLOW_ERROR_MAX_MS
     this.webhooks = options.webhooks
     this.chatLog = options.chatLog
     this.webhooks?.setLiveCheck?.((accountId) => this.hasLiveSubscriber(accountId))
@@ -1440,8 +1462,15 @@ export class RestApi {
         if (!done || !reply || !(text || media.media)) continue
         publish(reply)
         if (!notify || !hasWebhook) return
-        const last = await this.followReplies(poll, publish, idle, messageId, Array.isArray(data['messages']) ? (data['messages'] as RawMessage[]) : [])
-        finish('done', PREFIX_HARK + rawId(last), '', null, 0, true)
+        const follow = await this.followReplies(poll, publish, idle, messageId, Array.isArray(data['messages']) ? (data['messages'] as RawMessage[]) : [])
+        const lastId = PREFIX_HARK + rawId(follow.cursor)
+        // 失联 / 连续轮询出错: 不知道回合是否真的结束, 不能伪装成 done (下游会当空闲重复派单)
+        if (follow.ended === 'errors' || follow.ended === 'lost') {
+          const why = follow.ended === 'errors' ? '后续回复轮询持续出错: ' + (follow.error || 'unknown') : '后续回复游标丢失, 无法确认回合是否结束'
+          finish('interrupted', lastId, '', why, 0, true)
+          return
+        }
+        finish('done', lastId, '', null, 0, true)
         return
       }
       finish('interrupted', 'api-reply', '', '超过 30 分钟仍未回完', 0)
@@ -1449,8 +1478,10 @@ export class RestApi {
   }
 
   /**
-   * 首条之后同一回合的回复: 每条落定就 publish (回调一次); 下一条用户消息 (交给下一回合), Hark 不再跑这个会话且没新回复, 或盯满 6 小时结束;
-   * Hark 还在跑就不按静默结束 (长任务的回复可能隔几十分钟), 取不到会话状态时才按静默 30 分钟算。返回最后一条的 id, 由调用方投 final。
+   * 首条之后同一回合的回复: 每条落定就 publish (回调一次); 下一条用户消息 (交给下一回合), Hark 确认不再跑这个会话且没新回复, 或盯满 6 小时结束;
+   * Hark 还在跑就不按静默结束 (长任务的回复可能隔几十分钟), 取不到会话状态时才按静默 30 分钟算。
+   * 空闲要去抖 (连续 FOLLOW_IDLE_CONFIRMS 次 + 宽限窗口, pollReply 报 working 就清零), 过渡回复后的状态抖动不落定 final;
+   * 轮询出错 / 认不出游标时退避重试, 坚持不下去才以 errors / lost 结束, 由调用方投 interrupted 而不是 done。
    */
   private async followReplies(
     poll: (extra: Record<string, unknown>) => Promise<Record<string, unknown>>,
@@ -1458,41 +1489,76 @@ export class RestApi {
     idle: () => Promise<boolean | null>,
     first: string,
     messages: RawMessage[]
-  ): Promise<string> {
+  ): Promise<FollowResult> {
     const end = Date.now() + FOLLOW_MAX_MS
+    const grace = this.followIdleGraceMs
+    const retryBase = this.followRetryMs
     let cursor = first
     let seen = messages
     let quietSince = Date.now()
     let errors = 0
+    let errorSince = 0
+    let lastError = ''
+    let lostStreak = 0
+    let idleStreak = 0
+    let idleSince = 0
     while (Date.now() < end) {
       let data: Record<string, unknown>
       try {
         data = await poll({ afterMessageIds: seenIds(seen) })
         errors = 0
-      } catch {
+        errorSince = 0
+      } catch (error) {
         errors += 1
-        if (errors >= REPLY_POLL_MAX_ERRORS) return cursor
-        await new Promise((resolve) => setTimeout(resolve, REPLY_POLL_RETRY_MS))
+        if (!errorSince) errorSince = Date.now()
+        lastError = error instanceof Error ? error.message : String(error)
+        if (Date.now() - errorSince >= this.followErrorMaxMs) return { cursor, ended: 'errors', error: lastError }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(retryBase * 2 ** (errors - 1), FOLLOW_RETRY_MAX_MS)))
         continue
       }
       const list = Array.isArray(data['messages']) ? (data['messages'] as RawMessage[]) : []
       const reply = data['reply'] as Record<string, unknown> | null | undefined
       const doneId = data['done'] === true && reply ? stringValue(reply['id']) : null
-      const r = settledAfter(list.length ? list : seen, cursor, doneId)
+      const basis = list.length ? list : seen
+      // No transcript at all (older pollReply / nothing synced yet): no evidence the cursor is lost
+      const r = basis.length ? settledAfter(basis, cursor, doneId) : { replies: [] as RawMessage[], user: false, lost: false }
       for (const m of r.replies) {
         publish(m)
         cursor = stringValue(m['id'])
         quietSince = Date.now()
       }
-      if (r.user || r.lost) return cursor
-      // 这次没等到新回复: Hark 已不在跑这个会话就结束; 还在跑接着盯; 取不到状态才按静默 30 分钟算
-      if (!r.replies.length) {
+      if (r.user) return { cursor, ended: 'user' }
+      if (r.lost) {
+        // 这次的消息列表里找不到游标 (分页 / 快照截断): 用上次已知的列表重同步, 连续多次才算失联
+        lostStreak += 1
+        if (lostStreak >= FOLLOW_LOST_MAX) return { cursor, ended: 'lost' }
+        await new Promise((resolve) => setTimeout(resolve, retryBase))
+        continue
+      }
+      lostStreak = 0
+      if (r.replies.length || data['working'] === true) {
+        // 有新回复或同步流明确说会话还在跑: 空闲确认清零
+        idleStreak = 0
+        idleSince = 0
+      } else {
+        // 这次没等到新回复: 确认 Hark 不在跑这个会话 (去抖) 才结束; 还在跑接着盯; 取不到状态才按静默 30 分钟算
         const state = await idle()
-        if (state === true || (state === null && Date.now() - quietSince >= FOLLOW_QUIET_MS)) return cursor
+        if (state === true) {
+          idleStreak += 1
+          if (!idleSince) idleSince = Date.now()
+          if (idleStreak >= FOLLOW_IDLE_CONFIRMS && Date.now() - idleSince >= grace) return { cursor, ended: 'idle' }
+          // pollReply 可能立刻返回 (没在长等): 至少隔一会儿再确认一次
+          const wait = Math.min(Math.max(grace - (Date.now() - idleSince), 0), retryBase)
+          if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+        } else {
+          idleStreak = 0
+          idleSince = 0
+          if (state === null && Date.now() - quietSince >= FOLLOW_QUIET_MS) return { cursor, ended: 'quiet' }
+        }
       }
       if (list.length) seen = list.slice(0, list.findIndex((m) => rawId(stringValue(m['id'])) === rawId(cursor)) + 1)
     }
-    return cursor
+    return { cursor, ended: 'cap' }
   }
 
   private async quotaForAccount(accountId: string): Promise<Record<string, unknown>> {
