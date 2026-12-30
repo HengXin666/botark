@@ -8,6 +8,13 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Loai 回合没有终态, 会话一直被当成在忙或被当成空闲** (#113, 配套 HX-AIOA#2403): REST 发给 Loai 的消息 (`sendLoaiMessage`) 回调 `message.completed` 一律带 `final: false`, 下游永远等不到这一回合落定; `/accounts/<id>/projects` 对 Loai 会话也不带状态。现在 `chat.stream` 回复收齐后投 `status: done` + `final: true`; 出错同样投 `final: true`, 等不到回复 / 连接断开投 `status: interrupted` (回合是否结束不明), 其余投 `status: error` (同 #111 语义)。
+- `/accounts/<id>/projects` 对 Loai 会话报 `status`: 本进程有在途发送时为 `working` (含 `loai_new_*` 占位别名, 补一行带 `aliasOf` 指向真实会话, 未建出时为 `null`), 发送结束且回复收齐后为 `idle`; 出错、或不是本进程发起的会话不知道是否空闲, 不带 `status`, 不伪造 `idle`。
+
+### Validation
+- `restApi.test.ts` 新增 5 例: 在途 `working` → 收齐 `idle` + `final: true`、`loai_new_` 别名 `working` → 映射到新会话 `idle`、同会话两条在途时第一条完不报空闲、等不到回复投 `interrupted` + `final` 且不报 `idle`、出错投 `error` + `final` 并撤掉 `working`; 改前代码上全部失败。全量 `vitest` 135 文件 935 项、`npm run typecheck` 通过。
+
 ## [1.13.29] - 2026-12-30
 
 ### Fixed

@@ -66,6 +66,10 @@ const SSE_LIVE_GRACE_MS = 2_000
 /** How followReplies ended: idle / user / quiet / cap are a settled turn; errors / lost are not (botark#110). */
 type FollowResult = { cursor: string; ended: 'idle' | 'user' | 'quiet' | 'cap' | 'errors' | 'lost'; error?: string }
 type SseClient = { keyId: string; since: number; accounts: '*' | Set<string> }
+// Loai 会话状态 (HX-AIOA#2403): 本进程发完且回复已收齐的会话记成 idle, 最多记这么多个 (先进先出)
+const LOAI_SETTLED_MAX = 500
+// chat.stream 等不到回复 / 连接断了: 不知道 Loai 那边回合是否已结束, 投 interrupted 而不是 error
+const LOAI_UNSETTLED_RE = /超时|没有回复|timed? ?out|abort|中断|断开|closed|reset|socket|disconnect/i
 
 
 /** Coalesce window for live snapshot events on the REST SSE stream. */
@@ -525,6 +529,10 @@ function findTokenUsage(value: unknown, depth = 0): { promptTokens: number; comp
 
 export class RestApi {
   private readonly pendingLoaiSessions = new Map<string, string>()
+  /** Loai 在途发送: `账号:会话 id` (含 loai_new_ 别名) → 在途条数; /projects 据此报 working (HX-AIOA#2403) */
+  private readonly loaiInflight = new Map<string, number>()
+  /** 本进程发过、在途都已结束且回复收齐的 Loai 会话 (`账号:会话 id`); 不在这里也不在途的会话不报状态, 不伪造 idle */
+  private readonly loaiSettled = new Set<string>()
   private readonly version: string
   private readonly getSnapshot: () => MobileWorkspaceSnapshot | null
   private readonly invokeIpc: (channel: string, args: unknown[]) => Promise<unknown>
@@ -1119,6 +1127,43 @@ export class RestApi {
     return this.sendHarkMessage(accountId, botId, projectId, text, timezone, keyId, notify, media)
   }
 
+  private loaiBegin(accountId: string, ids: Array<string | null | undefined>): string[] {
+    const keys = [...new Set(ids.filter((id): id is string => Boolean(id)).map((id) => accountId + ':' + id))]
+    for (const key of keys) {
+      this.loaiInflight.set(key, (this.loaiInflight.get(key) ?? 0) + 1)
+      this.loaiSettled.delete(key)
+    }
+    return keys
+  }
+
+  /** 一条在途发送结束; settled = 回复已收齐 (会话确定空闲), 否则只撤掉 working, 不报 idle */
+  private loaiEnd(keys: string[], settled: boolean, extra: Array<string | null | undefined> = [], accountId = ''): void {
+    const all = [...keys]
+    for (const id of extra) if (id && accountId && !all.includes(accountId + ':' + id)) all.push(accountId + ':' + id)
+    for (const key of all) {
+      const left = (this.loaiInflight.get(key) ?? 0) - (keys.includes(key) ? 1 : 0)
+      if (left > 0) {
+        this.loaiInflight.set(key, left)
+        continue
+      }
+      this.loaiInflight.delete(key)
+      this.loaiSettled.delete(key)
+      if (!settled) continue
+      this.loaiSettled.add(key)
+      if (this.loaiSettled.size > LOAI_SETTLED_MAX) {
+        const oldest = this.loaiSettled.values().next().value
+        if (oldest !== undefined) this.loaiSettled.delete(oldest)
+      }
+    }
+  }
+
+  /** Loai 会话 (或 loai_new_ 别名) 的状态: 在途 working, 本进程确认收齐 idle, 其余不知道 (undefined) */
+  private loaiStatus(accountId: string, id: string): 'working' | 'idle' | undefined {
+    const key = accountId + ':' + id
+    if ((this.loaiInflight.get(key) ?? 0) > 0) return 'working'
+    return this.loaiSettled.has(key) ? 'idle' : undefined
+  }
+
   /**
    * Loai send for REST dispatch (HX-AIOA): ensure the session, then run
    * chat.stream in the background — it only settles when the reply is
@@ -1166,7 +1211,11 @@ export class RestApi {
     if (hasWebhook && keyId) {
       this.runs.track({ keyId, replyTo: messageId, botId: botKey, accountId, projectId: sessionId ?? '' })
     }
+    // 在途期间 /projects 对会话与 loai_new_ 别名都报 working; 结束 (成功或出错) 时撤掉
+    const inflight = this.loaiBegin(accountId, [sessionId, projectId])
     void (async () => {
+      let replySessionId = ''
+      let ended = false
       try {
         const result = (await this.invokeIpc(MUSE_CHANNELS.rpc, [
           {
@@ -1181,10 +1230,13 @@ export class RestApi {
         ])) as Record<string, unknown> | null
         const replyText =
           stringValue(result?.['text']) || stringValue(result?.['reply']) || stringValue(result?.['display_text'])
-        const replySessionId = stringValue(result?.['session_id']) || sessionId || ''
+        replySessionId = stringValue(result?.['session_id']) || sessionId || ''
         if (projectId?.startsWith('loai_new_') && replySessionId) this.pendingLoaiSessions.set(projectId, replySessionId)
         if (!replyText) throw new Error('Loai 已收到消息，但等待超时仍没有回复')
         this.runStarted(messageId)
+        // chat.stream 只在回复收齐后返回: 这一回合到此结束, 先撤 working 再投 final, 下游收到 final 后查到的就是 idle
+        this.loaiEnd(inflight, true, [replySessionId], accountId)
+        ended = true
         const replyId = stringValue(result?.['assistant_message_id']) || 'loai_reply_' + randomBytes(6).toString('hex')
         this.broadcastSse({
           type: 'message',
@@ -1210,28 +1262,31 @@ export class RestApi {
             error: null,
             preview: replyText.slice(0, 200),
             toolCalls: 0,
-            final: false
+            final: true
           })
           const estimated = Math.max(1, Math.ceil(replyText.length / 4))
           this.onUsage?.(keyId, { promptTokens: 0, completionTokens: estimated, totalTokens: estimated, estimated: true })
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
+        // 出错不等于 Loai 那边确定空闲: 只撤 working, 不报 idle (不伪造空闲)
+        if (!ended) this.loaiEnd(inflight, false)
         if (hasWebhook) {
           await this.runFailed(messageId, classifyRunFailure({ message }), message).catch(() => false)
         }
         if (keyId && notify) {
+          // 本次发送到此结束, 下游据 final 收口; 等不到回复 / 连接断了投 interrupted (回合是否结束不明), 其余 error (同 #111)
           this.webhooks?.complete(keyId, {
             botId: botKey,
             accountId,
-            projectId: sessionId ?? '',
+            projectId: replySessionId || sessionId || '',
             messageId: 'api-reply',
             replyTo: messageId,
-            status: 'error',
+            status: LOAI_UNSETTLED_RE.test(message) ? 'interrupted' : 'error',
             error: message,
             preview: '',
             toolCalls: 0,
-            final: false
+            final: true
           })
         }
         this.broadcastSse({
@@ -1912,14 +1967,18 @@ export class RestApi {
             sendJson(res, 200, { ok: true, accountId: parts[3], projectId: parts[5], messages: [], hasMore: false, nextBefore: null })
             return true
           }
-          const rows = (await this.invokeIpc(MUSE_CHANNELS.listSessions, [parts[3]])) as Array<Record<string, unknown>>
-          const projects = (Array.isArray(rows) ? rows : [])
+          const accountId = parts[3]
+          const rows = (await this.invokeIpc(MUSE_CHANNELS.listSessions, [accountId])) as Array<Record<string, unknown>>
+          // 状态 (HX-AIOA#2403): 本进程在途发送 working, 发完回复收齐 idle; 别处发起的、出错没收齐的不知道, 不带 status
+          const listed: Array<Record<string, unknown> & { id: string; activityMs: number }> = (Array.isArray(rows) ? rows : [])
             .filter((row) => row['archived'] !== true && stringValue(row['id']))
             .map((row) => {
+              const id = stringValue(row['id'])
               const updated = typeof row['updatedAtMs'] === 'number' ? row['updatedAtMs'] : null
               const created = typeof row['createdAtMs'] === 'number' ? row['createdAtMs'] : null
+              const status = this.loaiStatus(accountId, id)
               return {
-                id: stringValue(row['id']),
+                id,
                 kind: 'project',
                 title: stringValue(row['title']) || null,
                 favorite: row['pinned'] === true,
@@ -1927,11 +1986,31 @@ export class RestApi {
                 ...(created ? { createdAt: new Date(created).toISOString() } : {}),
                 activityAt: updated ? new Date(updated).toISOString() : created ? new Date(created).toISOString() : '',
                 activityMs: updated ?? created ?? 0,
-                preview: stringValue(row['preview']) || null
+                preview: stringValue(row['preview']) || null,
+                ...(status ? { status } : {})
               }
             })
-            .sort((a, b) => b.activityMs - a.activityMs)
-          sendJson(res, 200, { ok: true, accountId: parts[3], projects })
+          // loai_new_ 占位会话: 调用方只认得这个别名, 有状态时补一行 (aliasOf 指真实会话, 还没建出来时为 null)
+          const aliases = new Set<string>()
+          for (const key of [...this.loaiInflight.keys(), ...this.loaiSettled]) {
+            const id = key.startsWith(accountId + ':') ? key.slice(accountId.length + 1) : ''
+            if (id.startsWith('loai_new_')) aliases.add(id)
+          }
+          for (const alias of aliases) {
+            const real = this.pendingLoaiSessions.get(alias) ?? null
+            const status = this.loaiStatus(accountId, alias) ?? (real ? this.loaiStatus(accountId, real) : undefined)
+            if (!status) continue
+            const of = real ? listed.find((row) => row.id === real) : undefined
+            listed.push({
+              ...(of ?? { kind: 'project', title: null, favorite: false, archivedAt: null, activityAt: '', preview: null }),
+              id: alias,
+              aliasOf: real,
+              activityMs: of?.activityMs ?? Date.now(),
+              status
+            })
+          }
+          const projects = listed.sort((a, b) => b.activityMs - a.activityMs)
+          sendJson(res, 200, { ok: true, accountId, projects })
           return true
         }
         if (accountPlatform(account) !== 'hark') {

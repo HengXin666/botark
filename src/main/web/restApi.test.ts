@@ -1,10 +1,11 @@
 import { createServer, type Server } from 'node:http'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { MobileWorkspaceSnapshot } from '@shared/mobileSync'
 import type { MuseAccountStatusView } from '@shared/ipc'
 import { HARK_CHANNELS, MUSE_CHANNELS } from '@shared/ipc'
 import { RestApi, SSE_HISTORY_MAX } from './restApi'
 import { decodeHistoryCursor } from '../hark/harkHistory'
+import type { MessageCompletedInfo, WebhookService } from './webhookService'
 
 const TOKEN = 'test-api-token-1234567890'
 
@@ -786,6 +787,173 @@ describe('rest api v1', () => {
       controller.abort()
       relayApi.dispose()
       await new Promise<void>((resolve) => relayServer.close(() => resolve()))
+    }
+  })
+})
+
+// HX-AIOA#2403: Loai 回合终态 — webhook complete 带 final, /projects 报在途 working / 收齐后 idle
+describe('Loai turn final state', () => {
+  const loaiSnapshot = {
+    ...snapshot,
+    bots: [
+      { id: 'bot-loai', platformId: 'meta-muse', name: 'Loai One', groupId: 'g1', activeAccountId: 'l1', activeSessionId: 'sess-1', lastActivityAt: Date.now() }
+    ],
+    accounts: { l1: { id: 'l1', platformId: 'meta-muse', displayName: 'Loai One', handle: 'loai@example.com', status: 'online' } }
+  } as unknown as MobileWorkspaceSnapshot
+
+  async function loaiHarness(stream: (params: Record<string, unknown>) => Promise<unknown>) {
+    const completes: MessageCompletedInfo[] = []
+    const webhooks = {
+      setLiveCheck: () => undefined,
+      hasActive: () => true,
+      complete: async (_keyId: string, info: MessageCompletedInfo) => {
+        completes.push(info)
+      },
+      runStarted: async () => undefined,
+      runFailed: async () => undefined
+    } as unknown as WebhookService
+    const sessions = [
+      { id: 'sess-1', title: '主会话', pinned: false, archived: false, updatedAtMs: 2000, createdAtMs: 800, preview: 'b' },
+      { id: 'sess-2', title: '别处会话', pinned: false, archived: false, updatedAtMs: 1000, createdAtMs: 700, preview: 'a' }
+    ]
+    const api = new RestApi({
+      version: '1.0.0-test',
+      getSnapshot: () => loaiSnapshot,
+      invokeIpc: async (channel, args) => {
+        if (channel === MUSE_CHANNELS.ensure) return { signedIn: true, ready: true, phase: 'ready' }
+        if (channel === MUSE_CHANNELS.listSessions) return sessions
+        if (channel === MUSE_CHANNELS.rpc) {
+          const params = (args[0] as Record<string, unknown>)['params'] as Record<string, unknown>
+          return stream(params)
+        }
+        return { ok: false, status: 404, message: 'not mocked' }
+      },
+      apiToken: TOKEN,
+      webhooks
+    })
+    const srv = createServer((req, res) => {
+      void api.handle(req, res, new URL(req.url || '/', 'http://localhost'))
+    })
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    const base = 'http://127.0.0.1:' + (srv.address() as { port: number }).port
+    const headers = { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }
+    const send = async (body: Record<string, unknown>) => {
+      const response = await fetch(base + '/api/v1/bots/bot-loai/messages', { method: 'POST', headers, body: JSON.stringify(body) })
+      expect(response.status).toBe(200)
+      return (await response.json()) as Record<string, unknown>
+    }
+    const projects = async () => {
+      const response = await fetch(base + '/api/v1/accounts/l1/projects', { headers })
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as { projects: Array<Record<string, unknown>> }
+      return Object.fromEntries(body.projects.map((row) => [String(row['id']), row]))
+    }
+    const newProject = async () => {
+      const response = await fetch(base + '/api/v1/accounts/l1/projects', { method: 'POST', headers, body: JSON.stringify({ title: 'x' }) })
+      return String(((await response.json()) as { project: { id: string } }).project.id)
+    }
+    const close = () => new Promise<void>((resolve) => srv.close(() => resolve()))
+    return { completes, sessions, send, projects, newProject, close }
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  it('reports working while a send is in flight, then idle with final: true once the reply is in', async () => {
+    const reply = deferred<unknown>()
+    const h = await loaiHarness(() => reply.promise)
+    try {
+      expect((await h.projects())['sess-1']).not.toHaveProperty('status')
+      await h.send({ projectId: 'sess-1', text: '干活' })
+      const during = await h.projects()
+      expect(during['sess-1']).toMatchObject({ status: 'working' })
+      // 别处的会话本进程不知道, 不伪造 idle
+      expect(during['sess-2']).not.toHaveProperty('status')
+      expect(h.completes).toEqual([])
+      reply.resolve({ session_id: 'sess-1', text: '做完了', assistant_message_id: 'm-bot' })
+      await vi.waitFor(() => expect(h.completes).toHaveLength(1))
+      expect(h.completes[0]).toMatchObject({ status: 'done', final: true, projectId: 'sess-1', messageId: 'm-bot', error: null })
+      const after = await h.projects()
+      expect(after['sess-1']).toMatchObject({ status: 'idle' })
+      expect(after['sess-2']).not.toHaveProperty('status')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('reports a loai_new_ alias as working, then maps it to the created session as idle', async () => {
+    const reply = deferred<unknown>()
+    const h = await loaiHarness(() => reply.promise)
+    try {
+      const alias = await h.newProject()
+      expect(alias).toMatch(/^loai_new_/)
+      expect(await h.projects()).not.toHaveProperty(alias)
+      await h.send({ projectId: alias, text: '新会话' })
+      const during = await h.projects()
+      expect(during[alias]).toMatchObject({ id: alias, status: 'working', aliasOf: null })
+      h.sessions.push({ id: 'sess-new', title: '新会话', pinned: false, archived: false, updatedAtMs: 3000, createdAtMs: 3000, preview: 'c' })
+      reply.resolve({ session_id: 'sess-new', text: '好', assistant_message_id: 'm-new' })
+      await vi.waitFor(() => expect(h.completes).toHaveLength(1))
+      expect(h.completes[0]).toMatchObject({ status: 'done', final: true, projectId: 'sess-new' })
+      const after = await h.projects()
+      expect(after['sess-new']).toMatchObject({ status: 'idle' })
+      expect(after[alias]).toMatchObject({ id: alias, status: 'idle', aliasOf: 'sess-new', title: '新会话' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('stays working while a second send on the same session is still in flight', async () => {
+    const first = deferred<unknown>()
+    const second = deferred<unknown>()
+    const queue = [first, second]
+    const h = await loaiHarness(() => queue.shift()!.promise)
+    try {
+      await h.send({ projectId: 'sess-1', text: '一' })
+      await h.send({ projectId: 'sess-1', text: '二' })
+      first.resolve({ session_id: 'sess-1', text: '一好' })
+      await vi.waitFor(() => expect(h.completes).toHaveLength(1))
+      expect((await h.projects())['sess-1']).toMatchObject({ status: 'working' })
+      second.resolve({ session_id: 'sess-1', text: '二好' })
+      await vi.waitFor(() => expect(h.completes).toHaveLength(2))
+      expect((await h.projects())['sess-1']).toMatchObject({ status: 'idle' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('ends a send that never got a reply with interrupted + final, without faking idle', async () => {
+    const h = await loaiHarness(async () => ({ session_id: 'sess-1' }))
+    try {
+      await h.send({ projectId: 'sess-1', text: '在吗' })
+      await vi.waitFor(() => expect(h.completes).toHaveLength(1))
+      expect(h.completes[0]).toMatchObject({ status: 'interrupted', final: true, projectId: 'sess-1' })
+      expect(String(h.completes[0]!.error)).toContain('没有回复')
+      expect((await h.projects())['sess-1']).not.toHaveProperty('status')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('ends a failed send with error + final and drops working', async () => {
+    const reply = deferred<unknown>()
+    const h = await loaiHarness(() => reply.promise)
+    try {
+      await h.send({ projectId: 'sess-1', text: '在吗' })
+      expect((await h.projects())['sess-1']).toMatchObject({ status: 'working' })
+      reply.reject(new Error('Muse native client not ready'))
+      await vi.waitFor(() => expect(h.completes).toHaveLength(1))
+      expect(h.completes[0]).toMatchObject({ status: 'error', final: true, error: 'Muse native client not ready' })
+      expect((await h.projects())['sess-1']).not.toHaveProperty('status')
+    } finally {
+      await h.close()
     }
   })
 })
