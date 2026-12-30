@@ -894,7 +894,10 @@ describe('Loai turn final state', () => {
     try {
       const alias = await h.newProject()
       expect(alias).toMatch(/^loai_new_/)
-      expect(await h.projects()).not.toHaveProperty(alias)
+      // 发出的别名常驻一行 (HX-AIOA#2403); 还没发过消息, 不带 status
+      const fresh = (await h.projects())[alias]
+      expect(fresh).toMatchObject({ id: alias, aliasOf: null })
+      expect(fresh).not.toHaveProperty('status')
       await h.send({ projectId: alias, text: '新会话' })
       const during = await h.projects()
       expect(during[alias]).toMatchObject({ id: alias, status: 'working', aliasOf: null })
