@@ -19,6 +19,7 @@ vi.mock("./harkProxyAuto", () => ({
 import {
   ACTIVITY_PUBLISH_COALESCE_MS,
   messageDigest,
+  nextActivityRetryDelay,
   unwatchAllHarkActivity,
   watchHarkActivity,
   type HarkActivityUpdate,
@@ -156,5 +157,14 @@ describe("messageDigest", () => {
     expect(digest.length).toBeLessThanOrEqual(28);
     expect(messageDigest({ ...big })).toBe(digest);
     expect(messageDigest({ ...big, content: big.content + "y" })).not.toBe(digest);
+  });
+});
+
+describe("nextActivityRetryDelay (botark#110)", () => {
+  it("redials quickly after a drop, then backs off to five minutes", () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map(nextActivityRetryDelay)).toEqual([
+      5_000, 15_000, 30_000, 60_000, 120_000, 240_000, 300_000, 300_000,
+    ]);
+    expect(nextActivityRetryDelay(0)).toBe(5_000);
   });
 });

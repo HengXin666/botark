@@ -1899,7 +1899,13 @@ export async function watchHarkConversationSync(
     timeoutMs?: number
     onUpdate?: (msg: HarkChatMessage, state: HarkConversationSyncState) => void
   } = {}
-): Promise<{ reply: HarkChatMessage | null; messages: HarkChatMessage[]; unreachable?: { error: string; status?: number } }> {
+): Promise<{
+  reply: HarkChatMessage | null
+  messages: HarkChatMessage[]
+  /** Conversation-level liveness when the sync connection answered (botark#110); absent when it never did. */
+  working?: boolean
+  unreachable?: { error: string; status?: number }
+}> {
   const ses = await preparedSessionForAccount(accountId)
   ensureHarkAutoProxy(accountId)
   // Whether the sync connection answered at least once in this window; when it never did, report the
@@ -2119,7 +2125,13 @@ export async function watchHarkConversationSync(
 
   // Assigned inside the loops' closures, so TS would narrow it to null here without the cast
   const unreachable = !reached && !lastReply ? (netError as { error: string; status?: number } | null) : null
-  return { reply: lastReply, messages: syncState.orderedMessages(), ...(unreachable ? { unreachable } : {}) }
+  return {
+    reply: lastReply,
+    messages: syncState.orderedMessages(),
+    // A settled message is not a settled turn: tell callers whether the conversation still has work in flight
+    ...(reached ? { working: syncState.isWorking() } : {}),
+    ...(unreachable ? { unreachable } : {})
+  }
 }
 
 export function conversationIdFromPayload(payload: unknown): string | undefined {

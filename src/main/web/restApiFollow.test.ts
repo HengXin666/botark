@@ -37,14 +37,19 @@ async function run(replies: Array<Record<string, unknown>>, status: Record<strin
       if (channel === 'bothub:hark:rpc' && request.op === 'sendMessage') return { ok: true, data: { responseMessageId: 'm2' } }
       if (channel === 'bothub:hark:rpc' && request.op === 'pollReply') {
         polls.push(request)
-        return { ok: true, data: replies[Math.min(polls.length - 1, replies.length - 1)] }
+        const entry = replies[Math.min(polls.length - 1, replies.length - 1)]!
+        if (entry['__error']) return { ok: false, status: 502, message: String(entry['__error']) }
+        return { ok: true, data: entry }
       }
       if (channel === 'bothub:hark:rpc' && request.op === 'conversationStatus') return { ok: true, data: { statuses: typeof status === 'function' ? status() : status } }
       if (channel === 'bothub:hark:rpc' && request.op === 'conversationMessages') return { ok: true, data: { messages: prior } }
       return { ok: false, status: 404, message: 'not mocked' }
     },
     apiToken: TOKEN,
-    webhooks
+    webhooks,
+    followIdleGraceMs: 0,
+    followRetryMs: 2,
+    followErrorMaxMs: 40
   })
   const server = createServer((req, res) => void api.handle(req, res, new URL(req.url || '/', 'http://localhost')))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -95,11 +100,12 @@ describe('reply webhook follow-up', () => {
       ],
       {}
     )
-    expect(r.events.map((e) => [e.messageId, e.final])).toEqual([
-      ['hark_r1', false],
-      ['hark_r1', true]
+    expect(r.events.map((e) => [e.messageId, e.final, e.status])).toEqual([
+      ['hark_r1', false, 'done'],
+      ['hark_r1', true, 'done']
     ])
-    expect(r.polls).toHaveLength(2)
+    // botark#110: idle is confirmed twice (debounce) before the turn settles
+    expect(r.polls).toHaveLength(3)
   })
 
   it('first poll skips messages that were already in the conversation before the send', async () => {
@@ -127,5 +133,97 @@ describe('reply webhook follow-up', () => {
       ['hark_r2', true]
     ])
     expect(polls.length).toBeGreaterThanOrEqual(5)
+  })
+
+  // botark#110: a transitional reply ("好的, 我看看工作区") must not settle the turn while Hark still works
+  it('keeps the turn open after a transitional reply while pollReply says the conversation is still working', async () => {
+    const { events, polls } = await run(
+      [
+        { done: true, working: true, reply: { id: 'hark_r1', content: '好的, 我现在看看工作区' }, messages: [u('m2'), a('r1', '好的, 我现在看看工作区')] },
+        { done: false, working: true, reply: null, messages: [u('m2'), a('r1', '好的, 我现在看看工作区')] },
+        { done: false, working: true, reply: null, messages: [u('m2'), a('r1', '好的, 我现在看看工作区')] },
+        { done: true, working: false, reply: { id: 'hark_r2', content: '改好了' }, messages: [u('m2'), a('r1', '好的, 我现在看看工作区'), a('r2', '改好了')] },
+        { done: false, working: false, reply: null, messages: [u('m2'), a('r1', '好的, 我现在看看工作区'), a('r2', '改好了')] }
+      ],
+      // conversationStatus misses the key the whole time: only the sync-state working flag keeps the turn open
+      {}
+    )
+    expect(events.map((e) => [e.messageId, e.final])).toEqual([
+      ['hark_r1', false],
+      ['hark_r2', false],
+      ['hark_r2', true]
+    ])
+    expect(polls.length).toBeGreaterThanOrEqual(6)
+  })
+
+  it('does not settle on a single status blip (statuses momentarily missing the key)', async () => {
+    let n = 0
+    // working, then one blip without the key, then working again, finally idle for good
+    const seq: Array<Record<string, string>> = [{ p1: 'working' }, {}, { p1: 'working' }, { p1: 'working' }]
+    const status = (): Record<string, string> => seq[n++] ?? {}
+    const { events } = await run(
+      [
+        { done: true, reply: { id: 'hark_r1', content: '收到' }, messages: [u('m2'), a('r1', '收到')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '收到')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '收到')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '收到')] },
+        { done: true, reply: { id: 'hark_r2', content: '做完了' }, messages: [u('m2'), a('r1', '收到'), a('r2', '做完了')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '收到'), a('r2', '做完了')] }
+      ],
+      status
+    )
+    expect(events.map((e) => [e.messageId, e.final, e.status])).toEqual([
+      ['hark_r1', false, 'done'],
+      ['hark_r2', false, 'done'],
+      ['hark_r2', true, 'done']
+    ])
+  })
+
+  it('reports persistent follow-up poll errors as interrupted, never as a done final', async () => {
+    const { events } = await run(
+      [
+        { done: true, reply: { id: 'hark_r1', content: '我先看看' }, messages: [u('m2'), a('r1', '我先看看')] },
+        { __error: 'upstream reset' }
+      ],
+      { p1: 'working' }
+    )
+    expect(events.map((e) => [e.messageId, e.final, e.status])).toEqual([
+      ['hark_r1', false, 'done'],
+      ['hark_r1', true, 'interrupted']
+    ])
+    expect(events[1]!.error).toContain('upstream reset')
+  })
+
+  it('recovers from one poll error and keeps following', async () => {
+    let n = 0
+    const status = (): Record<string, string> => (++n < 2 ? { p1: 'working' } : {})
+    const { events } = await run(
+      [
+        { done: true, reply: { id: 'hark_r1', content: '我先看看' }, messages: [u('m2'), a('r1', '我先看看')] },
+        { __error: 'blip' },
+        { done: true, reply: { id: 'hark_r2', content: '好了' }, messages: [u('m2'), a('r1', '我先看看'), a('r2', '好了')] },
+        { done: false, reply: null, messages: [u('m2'), a('r1', '我先看看'), a('r2', '好了')] }
+      ],
+      status
+    )
+    expect(events.map((e) => [e.messageId, e.final, e.status])).toEqual([
+      ['hark_r1', false, 'done'],
+      ['hark_r2', false, 'done'],
+      ['hark_r2', true, 'done']
+    ])
+  })
+
+  it('resyncs when the cursor is briefly missing and reports a lasting loss as interrupted', async () => {
+    const { events } = await run(
+      [
+        { done: true, reply: { id: 'hark_r1', content: '我先看看' }, messages: [u('m2'), a('r1', '我先看看')] },
+        { done: false, reply: null, messages: [u('m9'), a('zz', '别的会话片段')] }
+      ],
+      { p1: 'working' }
+    )
+    expect(events.map((e) => [e.messageId, e.final, e.status])).toEqual([
+      ['hark_r1', false, 'done'],
+      ['hark_r1', true, 'interrupted']
+    ])
   })
 })

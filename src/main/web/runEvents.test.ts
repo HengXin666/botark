@@ -66,7 +66,9 @@ async function harness(poll: Poll, billing: unknown = null) {
       return { ok: false, status: 404, message: 'not mocked' }
     },
     apiToken: TOKEN,
-    webhooks: service
+    webhooks: service,
+    followIdleGraceMs: 0,
+    followRetryMs: 2
   })
   const server = createServer((req, res) => void api.handle(req, res, new URL(req.url || '/', 'http://localhost')))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))

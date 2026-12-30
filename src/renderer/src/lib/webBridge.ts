@@ -9,6 +9,7 @@
  *
  * Installed only when the page is served by the gateway (or ?web=1 in dev).
  */
+import { isWsStale, webReconnectDelay, WS_PING_MS } from './wsLiveness'
 import type { BotHubBridge } from '@shared/bridge'
 import {
   ANTIGRAVITY_CHANNELS,
@@ -42,6 +43,9 @@ interface PendingRequest {
 
 let socket: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let reconnectAttempts = 0
+let lastSeenAt = 0
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let nextRequestId = 1
 const pending = new Map<number, PendingRequest>()
 const listeners = new Map<string, Set<Listener>>()
@@ -97,10 +101,70 @@ export async function logoutWebSession(): Promise<void> {
 
 function scheduleReconnect(): void {
   if (reconnectTimer) return
+  reconnectAttempts += 1
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null
     connect()
-  }, 1500)
+  }, webReconnectDelay(reconnectAttempts))
+}
+
+/** Redial now (tab visible again, network back online), skipping the backoff timer. */
+function reconnectNow(): void {
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+    if (socket.readyState === WebSocket.OPEN) checkHeartbeat()
+    return
+  }
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+  connect()
+}
+
+/** The socket is gone (closed, or silent long enough to be half-open): fail pending calls and redial. */
+function socketLost(ws: WebSocket, code?: number): void {
+  if (socket !== ws) return
+  socket = null
+  ws.onopen = null
+  ws.onmessage = null
+  ws.onclose = null
+  ws.onerror = null
+  for (const [id, request] of pending) {
+    clearTimeout(request.timer)
+    request.reject(new Error('Web gateway disconnected'))
+    pending.delete(id)
+  }
+  if (code === 4401) {
+    redirectToLogin()
+    return
+  }
+  scheduleReconnect()
+  probeSession()
+}
+
+function checkHeartbeat(): void {
+  const ws = socket
+  if (!ws || ws.readyState !== WebSocket.OPEN) return
+  if (isWsStale(lastSeenAt, Date.now())) {
+    console.warn('[web-bridge] gateway socket silent, reconnecting')
+    socketLost(ws)
+    try {
+      ws.close()
+    } catch {
+      /* already gone */
+    }
+    return
+  }
+  try {
+    ws.send(JSON.stringify({ type: 'ping' }))
+  } catch {
+    /* onclose follows */
+  }
+}
+
+function startHeartbeat(): void {
+  if (heartbeatTimer) return
+  heartbeatTimer = setInterval(checkHeartbeat, WS_PING_MS)
 }
 
 function connect(): void {
@@ -116,8 +180,12 @@ function connect(): void {
     return
   }
   socket = ws
+  lastSeenAt = Date.now()
 
   ws.onopen = () => {
+    reconnectAttempts = 0
+    lastSeenAt = Date.now()
+    startHeartbeat()
     while (outbox.length > 0) {
       const payload = outbox.shift()
       if (payload) ws.send(payload)
@@ -125,6 +193,7 @@ function connect(): void {
   }
 
   ws.onmessage = (message) => {
+    lastSeenAt = Date.now()
     let payload: Record<string, unknown>
     try {
       payload = JSON.parse(String(message.data)) as Record<string, unknown>
@@ -171,18 +240,7 @@ function connect(): void {
   }
 
   ws.onclose = (event) => {
-    if (socket === ws) socket = null
-    for (const [id, request] of pending) {
-      clearTimeout(request.timer)
-      request.reject(new Error('Web gateway disconnected'))
-      pending.delete(id)
-    }
-    if (event.code === 4401) {
-      redirectToLogin()
-      return
-    }
-    scheduleReconnect()
-    probeSession()
+    socketLost(ws, event.code)
   }
 
   ws.onerror = () => {
@@ -344,15 +402,10 @@ export function installWebBridge(): void {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return
       probeSession()
-      if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
-        if (reconnectTimer) {
-          clearTimeout(reconnectTimer)
-          reconnectTimer = null
-        }
-        connect()
-      }
+      reconnectNow()
     })
   }
+  if (typeof window !== 'undefined') window.addEventListener('online', () => reconnectNow())
   window.addEventListener('beforeunload', () => {
     socket?.close()
     socket = null
