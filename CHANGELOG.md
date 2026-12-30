@@ -8,6 +8,8 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.31] - 2026-12-30
+
 ### Fixed
 - **Loai `loai_new_*` 别名重启后丢失, 取不到历史也不在会话列表** (#116, 配套 HX-AIOA#2403): REST 新建 Loai 会话先发占位别名, 第一条消息建出真实会话后映射过去; 映射只在进程内, BotArk 重启 (升级) 后用别名取历史拿不到真实会话、`/accounts/<id>/projects` 不再列出别名、再发消息会另建新会话, 下游回合卡卡死。现在映射落到数据目录 `loai-aliases.json` (最多 1000 个, 30 天没动的丢弃), 重启后恢复; `/projects` 对已知别名始终列一行 (`aliasOf` 指真实会话, 未建出时为 `null`), 本进程不知道状态时不带 `status`, 不伪造 `idle`; 用别名取历史与发消息都走映射, 还没建出会话的别名取历史返回空列表。
 
