@@ -10,6 +10,7 @@ import { quotasToMirror, type WorkspaceMetadataQuota } from '@shared/workspaceMe
 import { isAioaOwnedGroupId } from '@shared/workspaceAioa'
 import { loadVpsAioaHandles, saveVpsAioaHandles, usageHandleOf } from '@shared/usageCategories'
 import { handleOfBot } from '@shared/fleetDiff'
+import { looksLikeStrippedWorkspace } from '@shared/groupRecovery'
 import {
   LOCAL_USAGE_ROOT_ID,
   buildLocalUsageProjection,
@@ -60,6 +61,23 @@ function harkRows(): Array<{ accountId: string; email: string; name: string; gro
 
 function localRows(): Array<{ email: string; name: string; groupId: string }> {
   return harkRows().map(({ email, name, groupId }) => ({ email, name, groupId }))
+}
+
+/** Group-sync rows for every platform whose bot maps to an account handle (Hark + Muse, etc.). */
+function allSyncBotRows(): Array<{ email: string; name: string; groupId: string }> {
+  const state = useBotStore.getState()
+  const out: Array<{ email: string; name: string; groupId: string }> = []
+  const seen = new Set<string>()
+  for (const bot of state.bots) {
+    const first = bot.activeAccountId || bot.accountIds[0] || ''
+    const account = state.accounts[first]
+    if (!account) continue
+    const email = (account.handle || account.displayName || '').trim().toLowerCase()
+    if (!email || seen.has(email)) continue
+    seen.add(email)
+    out.push({ email, name: bot.name, groupId: bot.groupId })
+  }
+  return out
 }
 
 /** Fresh quota readings of the mirrored Hark accounts; built only when a push goes out. */
@@ -248,7 +266,7 @@ function saveSyncBase(url: string, base: SyncBase): void {
 
 function localView(): SyncView {
   const groups = treeGroups().map(({ id, name, parentId }) => ({ id, name, ...(parentId ? { parentId } : {}) }))
-  return { groups, bots: harkRows().map((row) => ({ handle: row.email, name: row.name, groupId: row.groupId })) }
+  return { groups, bots: allSyncBotRows().map((row) => ({ handle: row.email, name: row.name, groupId: row.groupId })) }
 }
 
 function readSyncStates(): Record<string, SyncState> {
@@ -301,11 +319,23 @@ export async function planVpsSync(): Promise<SyncPlan> {
   // Bots inside the VPS 本地使用中 marker subtree have their VPS groupId owned by
   // the marker push; strip them from the remote diff view so sync neither pulls
   // them nor complains that local groups differ.
+  const aioaOnlyIds = subtreeIdsUnder(remoteView.groups, AIOA_USAGE_ROOT_ID)
+  const excludedRemoteGroups = new Set([...markerGroupIds, ...aioaOnlyIds])
   const diffView: SyncView = {
     groups: remoteView.groups,
-    bots: remoteView.bots.filter((bot) => !markerGroupIds.has(bot.groupId))
+    bots: remoteView.bots.filter((bot) => !excludedRemoteGroups.has(bot.groupId))
   }
-  const plan = planSync(localView(), diffView, loadSyncBase(settings.url.trim()))
+  const localFiltered: SyncView = {
+    ...localView(),
+    bots: localView().bots.filter((bot) => {
+      const state = useBotStore.getState()
+      const botRow = state.bots.find(
+        (b) => ((state.accounts[b.activeAccountId || b.accountIds[0] || '']?.handle || state.accounts[b.activeAccountId || b.accountIds[0] || '']?.displayName || '').trim().toLowerCase()) === bot.handle
+      )
+      return !botRow || !excludedRemoteGroups.has(botRow.groupId)
+    })
+  }
+  const plan = planSync(localFiltered, diffView, loadSyncBase(settings.url.trim()))
   if (typeof remote.groupsRev === 'number') plan.remoteRev = remote.groupsRev
   return plan
 }
@@ -320,7 +350,11 @@ function applyLocalView(view: SyncView): void {
   if (groups.length === 0) return
   const byHandle = new Map(view.bots.map((bot) => [bot.handle, bot]))
   const bots = state.bots.map((bot) => {
-    const pick = byHandle.get(handleOfBot(bot, state.accounts))
+    const account = state.accounts[bot.activeAccountId || bot.accountIds[0] || '']
+    const handle = account
+      ? (account.handle || account.displayName || '').trim().toLowerCase()
+      : handleOfBot(bot, state.accounts)
+    const pick = handle ? byHandle.get(handle) : undefined
     // A bot whose group is not part of the synced view (for example one that
     // sits in a VPS AIOA group) keeps its group: never drop it into groups[0].
     return pick ? { ...bot, name: pick.name, groupId: pick.groupId } : bot
@@ -481,7 +515,7 @@ export async function applyVpsSync(plan: SyncPlan, items: SyncItem[]): Promise<H
   const aioaIds = new Set(plan.aioaParentIds)
   const bots = [
     ...resolved.push.bots.map((bot) => ({ email: bot.handle, name: bot.name, groupId: bot.groupId })),
-    ...localRows().filter(
+    ...allSyncBotRows().filter(
       (row) => !shared.has(row.email) && !vpsHandles.has(row.email) && !aioaIds.has(row.groupId)
     )
   ]
@@ -530,6 +564,18 @@ function exclusive(run: () => Promise<HarkMetadataResult>): Promise<HarkMetadata
 export function autoSyncToVps(): Promise<HarkMetadataResult> {
   return exclusive(async () => {
     const once = async (): Promise<HarkMetadataResult> => {
+      // Never push a workspace whose group tree was just wiped and rebuilt as
+      // '同步' over a healthy VPS tree. Recover local groups from VPS first.
+      const state = useBotStore.getState()
+      if (looksLikeStrippedWorkspace(state.groups, state.bots)) {
+        try {
+          const { applyRecoveredGroups, fetchRemotePlacement } = await import('@/services/accountOpsApplier')
+          const remote = await fetchRemotePlacement()
+          if (remote) applyRecoveredGroups(remote.raw)
+        } catch {
+          /* recovery best-effort; planSync still keeps remote-only items remote */
+        }
+      }
       const plan = await planVpsSync()
       return applyVpsSync(plan, autoChoices(plan.items))
     }
