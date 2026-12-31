@@ -53,12 +53,12 @@ export function looksLikeStrippedWorkspace(
   groups: ReadonlyArray<RecoveryGroup>,
   bots: ReadonlyArray<{ groupId: string }>
 ): boolean {
-  if (bots.length < 10) return false
+  if (bots.length === 0) return false
   const customGroups = groups.filter((g) => !isStagingGroup(g) && !isAioaOwnedGroupId(g.id) && g.name.trim() !== 'Workspace')
   if (customGroups.length === 0) return true
   const stagingIds = new Set(groups.filter(isStagingGroup).map((g) => g.id))
   const inStaging = bots.filter((b) => stagingIds.has(b.groupId)).length
-  return inStaging >= 10 && inStaging >= bots.length * 0.25
+  return inStaging > 0 && inStaging >= bots.length * 0.5
 }
 
 function normalizeHandle(value: string | undefined): string {
