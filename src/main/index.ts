@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { app, BrowserWindow, Menu, shell } from 'electron'
+import { app, BrowserWindow, Menu, session, shell } from 'electron'
 import { attachWebViewManager, registerWebViewIpc } from './webViewIpc'
 import { attachMuseSessionManager, disposeAllMuseManagers, registerMuseIpc } from './muse/museIpc'
 import { registerUpdaterIpc, startAutoUpdater } from './updater'
@@ -32,7 +32,9 @@ import { closeFloatingWindow, ensureFloatingWindow, registerFloatingWindow } fro
 import { raiseWindow, setMainWindowFocuser } from './mainWindowFocus'
 import { appIconPath, installDesktopIntegration } from './desktopIntegration'
 import { FLOATING_TASK_OPEN_CHANNEL, type FloatingTaskTarget } from '../shared/floatingTasks'
+import { skipKdeProxyWatcher } from './kdeProxyWatcher'
 
+skipKdeProxyWatcher(session)
 app.setName('BotArk')
 const WEB_MODE = process.env['BOTARK_WEB'] === '1' || process.argv.includes('--web')
 const configuredDataDir = process.env['BOTARK_DATA_DIR']?.trim()
