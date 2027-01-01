@@ -193,3 +193,28 @@ export function splitAwaitingAction(
   }
   return { awaiting, rest }
 }
+
+/**
+ * 项目页的列表分组: 正在进行的放上面, 「已完成 · 待我处理」的收进底部的
+ * 「等待中」分组 (默认折叠), 免得已经做完的项目把主列表挤乱。
+ * 关键词同时过滤两组; 两组互不重复, 都按最近活动倒序。
+ */
+export function harkProjectListGroups(options: {
+  projects: HarkProjectSummary[]
+  statuses?: Record<string, string>
+  openedAt?: Record<string, number>
+  completedAt?: Record<string, number>
+  query?: string
+}): { active: HarkProjectSummary[]; waiting: HarkProjectSummary[] } {
+  const keyword = (options.query ?? '').trim().toLowerCase()
+  const matches = keyword
+    ? options.projects.filter((project) => harkProjectTitle(project).toLowerCase().includes(keyword))
+    : options.projects
+  const split = splitAwaitingAction(matches, options.statuses ?? {}, options.openedAt ?? {}, options.completedAt ?? {})
+  return { active: split.rest, waiting: split.awaiting }
+}
+
+/** 「等待中」分组的标题 */
+export function harkWaitingGroupLabel(count: number): string {
+  return `等待中 (${count})`
+}

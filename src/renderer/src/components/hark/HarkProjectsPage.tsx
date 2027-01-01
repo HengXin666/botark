@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, ChevronRight, FolderKanban, Loader2, Plus, RefreshCw, Search, Star, Trash2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, FolderKanban, Inbox, Loader2, Plus, RefreshCw, Search, Star, Trash2 } from 'lucide-react'
 import { PaneHeader } from '@/components/layout/PaneHeader'
 import { BotAvatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -8,9 +8,12 @@ import { IconButton } from '@/components/ui/IconButton'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { markProjectOpened, openedAtByProject, useProjectReadAt } from '@/lib/pendingProjects'
+import { sessionOriginFor, useSessionOrigins } from '@/lib/sessionOrigins'
+import { ApiOriginBadge } from '@/components/ui/ApiOriginBadge'
+import type { SessionOrigin } from '@shared/sessionOrigin'
 import { useBotStore } from '@/store/botStore'
 import type { Bot } from '@/types'
-import { harkProjectDone, harkProjectStatus, harkProjectTitle, harkProjectsByRecency, harkWorkingProjects, parseHarkConversations, parseHarkStatuses, shouldAutoOpenHarkProject, splitAwaitingAction, type HarkProjectSummary } from '@shared/harkProjects'
+import { harkProjectDone, harkProjectStatus, harkProjectTitle, harkProjectsByRecency, harkWorkingProjects, parseHarkConversations, parseHarkStatuses, harkProjectListGroups, harkWaitingGroupLabel, shouldAutoOpenHarkProject, type HarkProjectSummary } from '@shared/harkProjects'
 
 type HarkConversation = HarkProjectSummary
 
@@ -59,8 +62,10 @@ function StatusBadge({ status, completed }: { status: string; completed: boolean
   return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-hover px-2 py-0.5 text-[10.5px] font-medium text-ink-muted"><span className="size-1.5 rounded-full bg-ink-faint" aria-hidden />未开始</span>
 }
 
-function ConversationRow({ bot, conversation, status, statuses = {}, completedAt = 0, opening, deleting, featured = false, onOpen, onDelete }: {
+function ConversationRow({ bot, conversation, status, statuses = {}, completedAt = 0, origin = null, opening, deleting, featured = false, onOpen, onDelete }: {
   bot: Bot
+  /** 由 Agent 经 API 驱动时的来源, 行内显示「API」标记 */
+  origin?: SessionOrigin | null
   conversation: HarkConversation
   status?: string
   statuses?: Record<string, string>
@@ -91,6 +96,7 @@ function ConversationRow({ bot, conversation, status, statuses = {}, completedAt
             <span className={cn('min-w-0 max-w-full truncate font-medium text-ink', featured ? 'text-[14px]' : 'text-[13px]')}>{title}</span>
             {conversation.favorite && <Star className="size-3.5 shrink-0 fill-status-attention text-status-attention" aria-label="已收藏" />}
             <StatusBadge status={status ?? ''} completed={harkProjectDone(conversation, statuses, completedAt)} />
+            <ApiOriginBadge origin={origin} variant="pill" />
           </span>
           <span className="mt-1 flex min-w-0 items-center gap-2 text-[11.5px] text-ink-muted">
             {conversation.kind === 'main' && <span className="shrink-0">默认会话</span>}
@@ -154,7 +160,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
   const [deletingId, setDeletingId] = useState<string>()
   const [statusLoaded, setStatusLoaded] = useState(false)
   const [composerOpen, setComposerOpen] = useState(false)
-  const [awaitingExpanded, setAwaitingExpanded] = useState(false)
+  const [awaitingShowAll, setAwaitingShowAll] = useState(false)
   const [draftTitle, setDraftTitle] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string>()
@@ -164,6 +170,13 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
   const setHarkResumeLast = useBotStore((state) => state.setHarkResumeLastConversation)
   const setHarkProjectData = useBotStore((state) => state.setHarkProjectData)
   const projectReadAt = useProjectReadAt()
+  const waitingExpanded = useBotStore((state) => state.waitingGroupExpanded)
+  const setWaitingExpanded = useBotStore((state) => state.setWaitingGroupExpanded)
+  const sessionOrigins = useSessionOrigins()
+  const originOf = useCallback(
+    (conversation: HarkConversation) => sessionOriginFor(sessionOrigins, accountId, conversation.id),
+    [accountId, sessionOrigins]
+  )
 
   const refreshStatuses = useCallback(async () => {
     const hark = getBridge()?.hark
@@ -235,21 +248,16 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
   const projects = useMemo(() => (conversations ? harkProjectsByRecency(conversations) : []), [conversations])
   const openedAt = useMemo(() => openedAtByProject(bot.id, projectReadAt), [bot.id, projectReadAt])
   const completedAtByProject = useMemo(() => bot.harkProjectCompletedAt ?? {}, [bot.harkProjectCompletedAt])
-  const filteredProjects = useMemo(() => {
-    const keyword = query.trim().toLowerCase()
-    const matches = keyword ? projects.filter((item) => conversationTitle(item).toLowerCase().includes(keyword)) : projects
-    const split = splitAwaitingAction(matches, statuses, openedAt, completedAtByProject)
-    // Completed projects are rendered in the pinned "已完成 · 待处理" section;
-    // do not repeat them in the regular project list below.
-    return split.rest
-  }, [completedAtByProject, openedAt, projects, query, statuses])
+  // 已完成 · 待我处理的项目收进底部「等待中」分组 (默认折叠), 主列表只留其余项目, 两边不重复
+  const listGroups = useMemo(
+    () => harkProjectListGroups({ projects, statuses, openedAt, completedAt: completedAtByProject, query }),
+    [completedAtByProject, openedAt, projects, query, statuses]
+  )
+  const filteredProjects = listGroups.active
+  const awaitingProjects = listGroups.waiting
   const workingProjects = useMemo(
     () => harkWorkingProjects(projects, statuses),
     [projects, statuses]
-  )
-  const awaitingProjects = useMemo(
-    () => splitAwaitingAction(projects, statuses, openedAt, completedAtByProject).awaiting,
-    [completedAtByProject, openedAt, projects, statuses]
   )
 
   const openConversation = useCallback(async (conversation: HarkConversation) => {
@@ -430,27 +438,6 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
             error ? null : <ProjectsSkeleton />
           ) : (
             <>
-              <section className="flex flex-col gap-2">
-                <div className="flex items-center gap-2 px-1">
-                  <h2 className="text-[12px] font-medium text-ink-secondary">已完成 · 待处理</h2>
-                  <span className="rounded-full bg-status-attention/10 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-status-attention-ink">{awaitingProjects.length}</span>
-                </div>
-                {awaitingProjects.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-line bg-surface/50 px-4 py-3 text-[12px] text-ink-muted">暂无已完成待处理</div>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    {(awaitingExpanded ? awaitingProjects : awaitingProjects.slice(0, 5)).map((conversation) => (
-                      <ConversationRow key={`awaiting-${conversation.id}`} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
-                    ))}
-                    {awaitingProjects.length > 5 && (
-                      <button type="button" className="self-start rounded-xl px-2 py-1 text-[11.5px] font-medium text-accent-600 hover:bg-hover" onClick={() => setAwaitingExpanded((value) => !value)}>
-                        {awaitingExpanded ? '收起' : `查看全部 ${awaitingProjects.length} 条`}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </section>
-
               {workingProjects.length > 0 && (
                 <section className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2 px-1">
@@ -459,7 +446,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
                   </div>
                   <div className="flex flex-col gap-2">
                     {workingProjects.map((conversation) => (
-                      <ConversationRow key={`working-${conversation.id}`} bot={bot} conversation={conversation} status="working" statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
+                      <ConversationRow key={`working-${conversation.id}`} bot={bot} conversation={conversation} status="working" statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} origin={originOf(conversation)} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
                     ))}
                   </div>
                 </section>
@@ -468,7 +455,7 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
               {mainConversation && (
                 <section className="flex flex-col gap-2">
                   <h2 className="px-1 text-[11.5px] font-medium tracking-wide text-ink-muted">主对话</h2>
-                  <ConversationRow bot={bot} conversation={mainConversation} status={harkProjectStatus(mainConversation, statuses)} statuses={statuses} completedAt={completedAtByProject[mainConversation.id] ?? 0} opening={openingId === mainConversation.id} featured onOpen={(conversation) => void openConversation(conversation)} />
+                  <ConversationRow bot={bot} conversation={mainConversation} status={harkProjectStatus(mainConversation, statuses)} statuses={statuses} completedAt={completedAtByProject[mainConversation.id] ?? 0} origin={originOf(mainConversation)} opening={openingId === mainConversation.id} featured onOpen={(conversation) => void openConversation(conversation)} />
                 </section>
               )}
 
@@ -484,15 +471,44 @@ export function HarkProjectsPage({ bot }: HarkProjectsPageProps) {
                 {projects.length === 0 ? (
                   <EmptyProjects onCreate={openComposer} />
                 ) : filteredProjects.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-line bg-surface/50 px-4 py-8 text-center text-[12.5px] text-ink-muted">没有匹配的项目</div>
+                  <div className="rounded-2xl border border-dashed border-line bg-surface/50 px-4 py-8 text-center text-[12.5px] text-ink-muted">{awaitingProjects.length > 0 ? '其余项目都已完成，收在下方「等待中」' : '没有匹配的项目'}</div>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {filteredProjects.map((conversation) => (
-                      <ConversationRow key={conversation.id} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
+                      <ConversationRow key={conversation.id} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} origin={originOf(conversation)} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
                     ))}
                   </div>
                 )}
               </section>
+
+              {awaitingProjects.length > 0 && (
+                <section className="flex flex-col gap-2" data-testid="waiting-group">
+                  <button
+                    type="button"
+                    aria-expanded={waitingExpanded}
+                    onClick={() => setWaitingExpanded(!waitingExpanded)}
+                    title="已完成 · 待我处理：已经做完、等你回来看的项目。展开状态会被记住。"
+                    className="press flex h-8 items-center gap-2 self-stretch rounded-xl px-2 text-left text-ink-secondary hover:bg-hover"
+                  >
+                    <Inbox className="size-3.5 shrink-0" aria-hidden />
+                    <span className="text-[12px] font-medium">{harkWaitingGroupLabel(awaitingProjects.length)}</span>
+                    <span className="truncate text-[11px] text-ink-muted">已完成 · 待我处理</span>
+                    <ChevronDown className={cn('ml-auto size-3.5 shrink-0 transition-transform', waitingExpanded && 'rotate-180')} aria-hidden />
+                  </button>
+                  {waitingExpanded && (
+                    <div className="flex flex-col gap-2">
+                      {(awaitingShowAll ? awaitingProjects : awaitingProjects.slice(0, 5)).map((conversation) => (
+                        <ConversationRow key={`awaiting-${conversation.id}`} bot={bot} conversation={conversation} status={harkProjectStatus(conversation, statuses)} statuses={statuses} completedAt={completedAtByProject[conversation.id] ?? 0} origin={originOf(conversation)} opening={openingId === conversation.id} deleting={deletingId === conversation.id} onOpen={(next) => void openConversation(next)} onDelete={(next) => void deleteConversation(next)} />
+                      ))}
+                      {awaitingProjects.length > 5 && (
+                        <button type="button" className="self-start rounded-xl px-2 py-1 text-[11.5px] font-medium text-accent-600 hover:bg-hover" onClick={() => setAwaitingShowAll((value) => !value)}>
+                          {awaitingShowAll ? '收起' : `查看全部 ${awaitingProjects.length} 条`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
             </>
           )}
         </div>

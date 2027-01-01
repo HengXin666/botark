@@ -29,6 +29,7 @@ import { captureIpcHandlers, setIpcHostWindow } from './web/ipcCapture'
 import { desktopApiConfig } from './web/desktopApi'
 import { startDesktopApi, stopDesktopApi } from './web/desktopApiMain'
 import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
+import { registerSessionOriginIpc } from './web/sessionOriginIpc'
 import { registerAccountLogIpc, stopAccountSync } from './accountLog/accountLogIpc'
 import { registerAccountExportIpc } from './accountExport/accountExportIpc'
 import { closeFloatingWindow, ensureFloatingWindow, registerFloatingWindow } from './floatingWindow'
@@ -347,6 +348,7 @@ app.whenReady().then(async () => {
   registerMobileSyncIpc()
   registerVaultIpc()
   registerApiKeyIpc()
+  registerSessionOriginIpc()
   registerAccountLogIpc()
   registerAccountExportIpc()
   registerWorkspaceIpc(() => mainWindow)

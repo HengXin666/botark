@@ -81,6 +81,7 @@ import type {
   MobileWorkspaceSnapshot
 } from './mobileSync'
 import type { ApiKeysBridge } from './apiKeys'
+import type { SessionOriginsBridge } from './sessionOrigin'
 import type { WorkspaceBridge } from './workspace'
 import type { WorkspaceMetadataBridge } from './workspaceMetadata'
 import type { AccountOpsBridge } from './accountOps'
@@ -370,6 +371,8 @@ export interface BotHubBridge {
   readonly heymomo: HeyMomoBridge
   readonly mobileSync?: MobileSyncBridge
   readonly apiKeys?: ApiKeysBridge
+  /** 经 REST API 驱动过的会话 (界面标记用) */
+  readonly sessionOrigins?: SessionOriginsBridge
   readonly vault?: VaultBridge
   readonly workspace?: WorkspaceBridge
   readonly workspacePortal?: PortalBridge

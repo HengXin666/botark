@@ -21,6 +21,7 @@ import {
   VAULT_CHANNELS
 } from '@shared/ipc'
 import { API_KEY_CHANNELS, type ApiKeyAuditEntry, type ApiKeyCreateResult, type ApiKeyView } from '@shared/apiKeys'
+import { SESSION_ORIGIN_CHANNELS, type SessionOrigin } from '@shared/sessionOrigin'
 import { MOBILE_SYNC_CHANNELS } from '@shared/mobileSync'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
 import { WORKSPACE_METADATA_CHANNEL } from '@shared/workspaceMetadata'
@@ -375,6 +376,12 @@ export function installWebBridge(): void {
       revoke: (id: string) => invoke(API_KEY_CHANNELS.revoke, [id]) as Promise<ApiKeyView>,
       audit: (id: string, limit?: number) =>
         invoke(API_KEY_CHANNELS.audit, [id, limit]) as Promise<ApiKeyAuditEntry[]>
+    },
+    sessionOrigins: {
+      list: () => invoke(SESSION_ORIGIN_CHANNELS.list, []) as Promise<SessionOrigin[]>,
+      markUi: (accountId: string, sessionId: string) =>
+        invoke(SESSION_ORIGIN_CHANNELS.markUi, [accountId, sessionId]) as Promise<void>,
+      onChanged: (listener: Listener) => subscribe(SESSION_ORIGIN_CHANNELS.changed, listener)
     },
     mobileSync: {
       getState: () => invoke(MOBILE_SYNC_CHANNELS.getState, []),
