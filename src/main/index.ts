@@ -24,7 +24,10 @@ import { persistMihomoBindings, restoreMihomoFromFile, stopMihomo } from './prox
 import { hardenVaultFilePermissions, registerVaultIpc } from './securityVault'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
-import { captureIpcHandlers, startWebGateway, stopWebGateway } from './web/webGateway'
+import { startWebGateway, stopWebGateway } from './web/webGateway'
+import { captureIpcHandlers, setIpcHostWindow } from './web/ipcCapture'
+import { desktopApiConfig } from './web/desktopApi'
+import { startDesktopApi, stopDesktopApi } from './web/desktopApiMain'
 import { registerApiKeyIpc } from './apiKeys/apiKeyIpc'
 import { registerAccountLogIpc, stopAccountSync } from './accountLog/accountLogIpc'
 import { registerAccountExportIpc } from './accountExport/accountExportIpc'
@@ -37,6 +40,8 @@ import { skipKdeProxyWatcher } from './kdeProxyWatcher'
 skipKdeProxyWatcher(session)
 app.setName('BotArk')
 const WEB_MODE = process.env['BOTARK_WEB'] === '1' || process.argv.includes('--web')
+// Desktop mode also serves the local REST API on 127.0.0.1 unless BOTARK_DESKTOP_API=0.
+const DESKTOP_API = !WEB_MODE && desktopApiConfig().enabled
 const configuredDataDir = process.env['BOTARK_DATA_DIR']?.trim()
 app.setPath(
   'userData',
@@ -144,6 +149,7 @@ function createHostWindow(): BrowserWindow {
   win.webContents.on('render-process-gone', (_event, details) => {
     console.error('[botark-web] host renderer gone:', details.reason, 'exitCode=', details.exitCode)
   })
+  setIpcHostWindow(win)
 
   // No UI is loaded here; about:blank is enough for IPC dispatch.
   void win.loadURL('about:blank')
@@ -202,6 +208,9 @@ function createMainWindow(): BrowserWindow {
     if (mainWindow === win) mainWindow = null
     closeFloatingWindow()
   })
+  // The local REST API dispatches IPC handlers as if this window sent them
+  // and relays what main pushes to it; a re-created window takes over.
+  if (DESKTOP_API) setIpcHostWindow(win)
 
   // Never open new Electron windows from the renderer; hand http(s) links to the OS.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -281,6 +290,7 @@ app.on('before-quit', () => {
   cancelAllHermesRuns('*')
   cancelAllAntigravityRuns('*')
   void stopWebGateway()
+  void stopDesktopApi()
   void stopMobileSyncServer()
   void stopWorkspaces()
   void stopWorkspacePortals()
@@ -324,7 +334,7 @@ app.whenReady().then(async () => {
     }, urSyncIntervalMs).unref()
   }
   void restoreMihomoFromFile()
-  if (WEB_MODE) captureIpcHandlers()
+  if (WEB_MODE || DESKTOP_API) captureIpcHandlers()
   registerWebViewIpc()
   registerMuseIpc()
   if (!WEB_MODE) registerUpdaterIpc()
@@ -357,6 +367,7 @@ app.whenReady().then(async () => {
     }
   } else {
     startAutoUpdater()
+    if (DESKTOP_API) void startDesktopApi()
   }
 
   app.on('activate', () => {

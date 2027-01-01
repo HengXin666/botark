@@ -11,7 +11,7 @@
  * every registerXxxIpc() call still registers its normal Electron handler;
  * captureIpcHandlers() only records the same handlers for remote dispatch.
  */
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
@@ -25,94 +25,39 @@ import {
   sessionIdFromRequest,
   WebAuth
 } from './webAuth'
-import { HARK_CHANNELS } from '../../shared/ipc'
-import { RestApi } from './restApi'
 import { startWsHeartbeat } from './wsHeartbeat'
-import { WebhookStore } from './webhookStore'
-import { LoaiAliasStore } from './loaiAliasStore'
-import { WebhookService } from './webhookService'
 import {
-  getChatLogStore,
-  getMobileWorkspaceSnapshot,
-  setMuseAccountStatus,
-  subscribeMobileSyncEvents
-} from '../mobileSync/mobileSyncIpc'
-import { getApiKeyStore } from '../apiKeys/apiKeyIpc'
+  captureIpcHandlers,
+  capturedEventHandler,
+  fakeIpcEvent as fakeEvent,
+  hasCapturedHandler,
+  invokeCapturedHandler,
+  onHostWindowSend,
+  serializeError,
+  setIpcHostWindow
+} from './ipcCapture'
+import { createRestApiHost, type RestApiHost } from './restApiHost'
 import {
   applyWorkspaceMetadataPatch as applyWorkspaceMetadataToRenderer,
   initWorkspaceMetadata,
   readSavedWorkspaceMetadata
 } from './workspaceMetadata'
 
-type IpcHandler = (event: unknown, ...args: unknown[]) => unknown
-
 export const WEB_GATEWAY_WS_PATH = '/api/web/v1/ws'
 const DEFAULT_PORT = 29178
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 
-let captured = false
-let hostWindow: BrowserWindow | null = null
+// Re-exported for callers that imported the plumbing from here before it moved.
+export { captureIpcHandlers, invokeCapturedHandler }
+
 let httpServer: Server | null = null
 let wsServer: WebSocketServer | null = null
 let listeningPort = 0
 let webAuth: WebAuth | null = null
-let restApi: RestApi | null = null
-let webhookService: WebhookService | null = null
-let apiKeyRevokeUnsub: (() => void) | null = null
+let restHost: RestApiHost | null = null
+let hostSendUnsub: (() => void) | null = null
 const sockets = new Set<WebSocket>()
 const socketSessionTimers = new WeakMap<WebSocket, ReturnType<typeof setInterval>>()
-
-const invokeHandlers = new Map<string, IpcHandler>()
-const eventHandlers = new Map<string, IpcHandler>()
-
-/**
- * Record the handlers that registerXxxIpc() installs. Call this before any
- * registerXxxIpc() call in the web entrypoint.
- */
-export function captureIpcHandlers(): void {
-  if (captured) return
-  captured = true
-
-  const originalHandle = ipcMain.handle.bind(ipcMain)
-  ;(ipcMain as any).handle = (channel: string, listener: IpcHandler) => {
-    invokeHandlers.set(channel, listener)
-    return originalHandle(channel, listener as never)
-  }
-
-  const originalOn = ipcMain.on.bind(ipcMain)
-  ;(ipcMain as any).on = (channel: string, listener: IpcHandler) => {
-    eventHandlers.set(channel, listener)
-    return originalOn(channel, listener as never)
-  }
-}
-
-function fakeEvent(): unknown {
-  if (!hostWindow) throw new Error('Web gateway host window is not ready')
-  return {
-    sender: hostWindow.webContents,
-    senderFrame: hostWindow.webContents.mainFrame,
-    frameId: 0,
-    processId: 0,
-    ports: []
-  }
-}
-
-/** Dispatch one captured ipcMain handler directly; used by the REST API. */
-export async function invokeCapturedHandler(channel: string, args: unknown[] = []): Promise<unknown> {
-  const handler = invokeHandlers.get(channel)
-  if (!handler) throw new Error('No IPC handler registered for ' + channel)
-  return await handler(fakeEvent(), ...args)
-}
-
-function serializeError(error: unknown): Record<string, unknown> {
-  const err = error as { name?: string; message?: string; code?: unknown; status?: unknown }
-  return {
-    name: err?.name || 'Error',
-    message: err?.message || String(error),
-    ...(err?.code !== undefined ? { code: err.code } : {}),
-    ...(err?.status !== undefined ? { status: err.status } : {})
-  }
-}
 
 function broadcastEvent(channel: string, args: unknown[]): void {
   if (sockets.size === 0) return
@@ -130,35 +75,6 @@ function broadcastEvent(channel: string, args: unknown[]): void {
       /* broken pipe; the close handler removes it */
     }
   }
-}
-
-/**
- * Every main-process module emits renderer events through BrowserWindow's
- * webContents.send(). Patch the hidden host window so the same event is also
- * forwarded to every browser client.
- */
-function patchHostWindowSend(window: BrowserWindow): void {
-  const contents = window.webContents as unknown as {
-    send: (channel: string, ...args: unknown[]) => void
-    __botarkWebPatched?: boolean
-  }
-  if (contents.__botarkWebPatched) return
-  const original = contents.send.bind(contents)
-  const patched = (channel: string, ...args: unknown[]): void => {
-    try {
-      original(channel, ...args)
-    } catch {
-      /* the hidden window may be closing */
-    }
-    broadcastEvent(channel, args)
-    if (channel === HARK_CHANNELS.event) restApi?.relayHarkEvent(args[0])
-  }
-  try {
-    contents.send = patched
-  } catch {
-    Object.defineProperty(contents, 'send', { configurable: true, value: patched })
-  }
-  contents.__botarkWebPatched = true
 }
 
 function sendJson(res: ServerResponse, status: number, value: unknown): void {
@@ -545,7 +461,7 @@ async function handlePasswordChange(req: IncomingMessage, res: ServerResponse): 
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url || '/', 'http://localhost')
 
-  if (restApi && (await restApi.handle(req, res, url))) return
+  if (restHost && (await restHost.restApi.handle(req, res, url))) return
 
   if (req.method === 'GET' && url.pathname === '/api/web/v1/health') {
     sendJson(res, 200, {
@@ -663,7 +579,7 @@ function handleWsMessage(ws: WebSocket, raw: Buffer): void {
   if (message['type'] === 'send') {
     const channel = String(message['channel'] || '')
     const args = Array.isArray(message['args']) ? message['args'] : []
-    const listener = eventHandlers.get(channel)
+    const listener = capturedEventHandler(channel)
     if (listener) {
       Promise.resolve(listener(fakeEvent(), ...args)).catch((error) => {
         console.warn('[web] send ' + channel + ' failed', serializeError(error))
@@ -679,7 +595,7 @@ function handleWsMessage(ws: WebSocket, raw: Buffer): void {
 
   if (message['type'] === 'notify') {
     const channel = String(message['channel'] || '')
-    const listener = eventHandlers.get(channel)
+    const listener = capturedEventHandler(channel)
     if (!listener) return
     try {
       listener(fakeEvent(), ...(Array.isArray(message['args']) ? message['args'] : []))
@@ -694,8 +610,7 @@ function handleWsMessage(ws: WebSocket, raw: Buffer): void {
   const channel = String(message['channel'] || '')
   const args = Array.isArray(message['args']) ? message['args'] : []
 
-  const handler = invokeHandlers.get(channel)
-  if (!handler) {
+  if (!hasCapturedHandler(channel)) {
     sendWs(ws, {
       type: 'result',
       id: id,
@@ -705,7 +620,7 @@ function handleWsMessage(ws: WebSocket, raw: Buffer): void {
     return
   }
 
-  Promise.resolve(handler(fakeEvent(), ...args))
+  invokeCapturedHandler(channel, args)
     .then((value) => sendWs(ws, { type: 'result', id: id, ok: true, value: value ?? null }))
     .catch((error) => sendWs(ws, { type: 'result', id: id, ok: false, error: serializeError(error) }))
 }
@@ -797,9 +712,12 @@ function listen(server: Server, host: string, port: number): Promise<number> {
 
 export async function startWebGateway(window: BrowserWindow): Promise<number> {
   if (httpServer) return listeningPort
-  hostWindow = window
   captureIpcHandlers()
-  patchHostWindowSend(window)
+  setIpcHostWindow(window)
+  hostSendUnsub?.()
+  // Every main-process module emits renderer events through the host window's
+  // webContents.send(); forward the same events to every browser client.
+  hostSendUnsub = onHostWindowSend(broadcastEvent)
 
   const sessionHours = Number(process.env['BOTARK_WEB_SESSION_HOURS'] || 12)
   const password = process.env['BOTARK_WEB_PASSWORD']
@@ -816,33 +734,12 @@ export async function startWebGateway(window: BrowserWindow): Promise<number> {
     trustProxy: process.env['BOTARK_WEB_TRUST_PROXY'] === '1'
   })
   webAuth = auth
-  const apiKeys = getApiKeyStore()
   initWorkspaceMetadata({
     broadcast: broadcastEvent,
     invokeIpc: invokeCapturedHandler,
     logError: (message, detail) => console.error(message, serializeError(detail))
   })
-  webhookService = new WebhookService(new WebhookStore(app.getPath('userData')))
-  restApi = new RestApi({
-    version: app.getVersion(),
-    getSnapshot: getMobileWorkspaceSnapshot,
-    invokeIpc: invokeCapturedHandler,
-    authenticateKey: (token) => apiKeys.authenticate(token),
-    isKeyActive: (keyId) => keyId === 'env-bootstrap' || apiKeys.isActive(keyId),
-    onRequest: (entry) => apiKeys.recordRequest(entry),
-    onUsage: (keyId, usage) => apiKeys.recordUsage(keyId, usage),
-    applyWorkspaceMetadata: applyWorkspaceMetadataToRenderer,
-    applyAccountStatus: (accountId, view) => setMuseAccountStatus(accountId, view.status, view.detail),
-    subscribeEvents: subscribeMobileSyncEvents,
-    webhooks: webhookService,
-    chatLog: getChatLogStore(),
-    loaiAliases: new LoaiAliasStore(app.getPath('userData'))
-  })
-  // Seed the 7-day chat cache from platform history, then keep it synced hourly.
-  void restApi.backfillChatLog().catch(() => undefined)
-  const chatLogTimer = setInterval(() => void restApi?.backfillChatLog().catch(() => undefined), 60 * 60 * 1000)
-  chatLogTimer.unref?.()
-  apiKeyRevokeUnsub = apiKeys.onRevoke((keyId) => restApi?.closeKeyStreams(keyId))
+  restHost = createRestApiHost({ mode: 'web', applyWorkspaceMetadata: applyWorkspaceMetadataToRenderer })
 
   const server = createServer((req, res) => {
     void handleHttp(req, res).catch((error: unknown) => {
@@ -896,13 +793,10 @@ export async function stopWebGateway(): Promise<void> {
   listeningPort = 0
   webAuth?.revokeAllSessions()
   webAuth = null
-  apiKeyRevokeUnsub?.()
-  apiKeyRevokeUnsub = null
-  restApi?.dispose()
-  restApi = null
-  webhookService?.close()
-  webhookService = null
-  hostWindow = null
+  restHost?.dispose()
+  restHost = null
+  hostSendUnsub?.()
+  hostSendUnsub = null
 }
 
 export function currentWebGatewayPort(): number {

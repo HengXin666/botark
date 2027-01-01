@@ -116,6 +116,27 @@ function syncStatus(): AccountSyncStatus {
   }
 }
 
+/**
+ * Cheap account-replication facts for the REST health check: which role this
+ * node plays, its own node id, the primary it follows and how far each side is.
+ * Comparing these across nodes is the quickest way to spot a desync.
+ */
+export function accountSyncHealth(): Record<string, unknown> {
+  const status = syncStatus()
+  const store = accountLog()
+  return {
+    role: status.role,
+    nodeId: store.nodeId,
+    primaryNodeId: isPrimary ? store.nodeId : replica?.primaryNodeId() ?? '',
+    accountHead: status.head,
+    pushedSeq: status.pushedSeq,
+    pulledSeq: status.pulledSeq,
+    connected: status.connected,
+    lastSyncAt: status.lastSyncAt,
+    ...(status.lastError ? { lastError: status.lastError } : {})
+  }
+}
+
 export function registerAccountLogIpc(): void {
   const store = accountLog()
   store.onAppend((ops) => broadcast(ACCOUNT_OPS_CHANNELS.appended, ops))

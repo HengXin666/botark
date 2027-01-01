@@ -41,15 +41,55 @@ CORS.
 https://your-domain.example.com/api/v1
 ```
 
+### Desktop app (local only)
+
+The desktop app (AppImage, not `--web`) serves the same `/api/v1/*` routes,
+including the `GET /api/v1/events` SSE stream, on the loopback interface only:
+
+```text
+http://127.0.0.1:29179/api/v1
+```
+
+No web UI, password login or WebSocket bridge runs there. Bearer credentials:
+
+- the local token in `<userData>/local-api-token` (Linux default
+  `~/.config/botark/local-api-token`, or `$BOTARK_DATA_DIR/local-api-token`),
+  generated with mode `0600` on first start and kept across restarts; it
+  authenticates as `desktop-local-token`. Delete the file and restart to rotate it;
+- managed `bk_` keys created in the desktop's own **API 密钥与审计** page
+  (`<userData>/api-keys.json`);
+- `BOTARK_API_TOKEN` / `BOTARK_API_TOKEN_FILE`, as in web mode.
+
+`BOTARK_DESKTOP_API_PORT` changes the port (`0` = any free port, printed in the
+log); `BOTARK_DESKTOP_API=0` turns it off. A busy port only logs a warning; the
+desktop keeps running without the API. Requests whose `Host` header is not
+`127.0.0.1`/`localhost` are refused (421). `POST /api/v1/workspace/metadata`
+is not available in desktop mode (the desktop UI owns groups and bot names).
+Calls run the same main-process handlers the desktop UI uses, as if the
+desktop window had sent them.
+
 ## Workspace and accounts
 
 ### `GET /api/v1/health`
 
-Public. Returns API status and version.
+Public. Returns API status, version and which runtime serves it (`mode`:
+`web` or `desktop`).
 
 ```json
-{"ok":true,"app":"botark","api":"v1","version":"1.0.0","auth":"bearer"}
+{"ok":true,"app":"botark","api":"v1","mode":"desktop","version":"1.13.33","auth":"bearer"}
 ```
+
+With a valid bearer it also returns `node`, cheap account-replication and
+workspace facts for spotting a desync between nodes:
+
+```json
+{"node":{"role":"replica","nodeId":"…","primaryNodeId":"…","accountHead":412,
+ "pushedSeq":410,"pulledSeq":412,"connected":true,"lastSyncAt":1767300000000,
+ "groupsRev":37,"snapshotAtMs":1767300001000}}
+```
+
+`role` is `primary` (web/VPS), `replica` (desktop syncing to a primary) or
+`off`; `primaryNodeId` is the primary's node id this replica last synced with.
 
 ### `GET /api/v1/workspace`
 
