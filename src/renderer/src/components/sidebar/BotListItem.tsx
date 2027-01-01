@@ -14,6 +14,8 @@ import { t } from '@/lib/i18n'
 import { useQuotaFetchStatusSnapshot, useQuotaSampleSnapshot } from '@/lib/quotaSnapshot'
 import { quotaFreshness, type QuotaFetchStatus } from '@/lib/quotaFetchStatus'
 import { countPendingForBot, useProjectReadAt } from '@/lib/pendingProjects'
+import { useBotSessionOrigin } from '@/lib/sessionOrigins'
+import { ApiOriginBadge } from '@/components/ui/ApiOriginBadge'
 import { formatTokensShort, nextResetText, type QuotaSample } from '@shared/quotaUsage'
 import { isBotLocallyLocked } from '@shared/localLock'
 import {
@@ -184,6 +186,7 @@ export const BotListItem = memo(function BotListItem({
   const projectReadAt = useProjectReadAt()
   const pageSync = useBotStore((s) => s.harkPageSync[bot.id])
   const pendingCount = countPendingForBot(bot, projectReadAt)
+  const apiOrigin = useBotSessionOrigin(bot)
   const quota = useMemo(
     () => accountQuotaAvailability(quotaSamples, bot.activeAccountId),
     [quotaSamples, bot.activeAccountId]
@@ -259,13 +262,14 @@ export const BotListItem = memo(function BotListItem({
           </span>
         )}
         {pendingCount > 0 && (
-          <span className="absolute -bottom-0.5 -left-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-status-attention px-1 text-[10px] font-semibold text-white tabular-nums shadow-soft" title={'待我处理 ' + pendingCount}>
+          <span className="absolute -bottom-0.5 -left-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-surface px-1 text-[10px] font-semibold text-ink-secondary tabular-nums shadow-soft ring-1 ring-line" title={'等待中 · 已完成待我处理 ' + pendingCount}>
             {pendingCount > 99 ? '99+' : pendingCount}
           </span>
         )}
       </div>
-      <span className="mt-1.5 block w-full truncate text-center text-[12px] leading-4 font-medium text-ink">
-        {displayName}
+      <span className="mt-1.5 flex w-full min-w-0 items-center justify-center gap-1 text-[12px] leading-4 font-medium text-ink">
+        <ApiOriginBadge origin={apiOrigin} className="[&_svg]:size-3" />
+        <span className="truncate">{displayName}</span>
       </span>
     </>
   ) : isCollapsedRail ? (
@@ -289,8 +293,13 @@ export const BotListItem = memo(function BotListItem({
           {bot.unread > 9 ? '9+' : bot.unread}
         </span>
       )}
+      {apiOrigin && (
+        <span className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-surface ring-1 ring-line">
+          <ApiOriginBadge origin={{ ...apiOrigin, lastUiAt: 0 }} className="[&_svg]:size-2.5" />
+        </span>
+      )}
       {pendingCount > 0 && (
-        <span className="absolute -bottom-1 -left-1 grid h-4 min-w-4 place-items-center rounded-full bg-status-attention px-1 text-[10px] font-semibold text-white tabular-nums" title={'待我处理 ' + pendingCount}>
+        <span className="absolute -bottom-1 -left-1 grid h-4 min-w-4 place-items-center rounded-full bg-surface px-1 text-[10px] font-semibold text-ink-secondary tabular-nums ring-1 ring-line" title={'等待中 · 已完成待我处理 ' + pendingCount}>
           {pendingCount > 9 ? '9+' : pendingCount}
         </span>
       )}
@@ -327,13 +336,14 @@ export const BotListItem = memo(function BotListItem({
           <span className="flex items-baseline justify-between gap-1.5">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-[14px] leading-5 font-medium text-ink">{displayName}</span>
+              <ApiOriginBadge origin={apiOrigin} />
               {locallyLocked && (
                 <span title={t('Remote dispatch locked (local only)')} className="flex shrink-0 self-center">
                   <Lock aria-hidden className="size-3.5 text-ink-muted" />
                 </span>
               )}
               {pendingCount > 0 && (
-                <span className="grid h-[15px] min-w-[15px] shrink-0 place-items-center rounded-full bg-status-attention px-1 text-[9.5px] font-semibold leading-none text-white tabular-nums" title={'待我处理 ' + pendingCount}>
+                <span className="grid h-[15px] min-w-[15px] shrink-0 place-items-center rounded-full bg-hover px-1 text-[9.5px] font-semibold leading-none text-ink-secondary tabular-nums" title={'等待中 · 已完成待我处理 ' + pendingCount}>
                   {pendingCount > 99 ? '99+' : pendingCount}
                 </span>
               )}

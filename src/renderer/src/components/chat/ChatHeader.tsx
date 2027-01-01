@@ -16,6 +16,8 @@ import { useBotStore } from '@/store/botStore'
 import { adapterRegistry } from '@adapters/registry'
 import type { Bot, BotAccount } from '@/types'
 import { t } from '@/lib/i18n'
+import { useBotSessionOrigin } from '@/lib/sessionOrigins'
+import { ApiOriginBadge } from '@/components/ui/ApiOriginBadge'
 
 interface ChatHeaderProps {
   bot: Bot
@@ -63,6 +65,7 @@ function useEnsureGrokAgentBound(bot: Bot): void {
 export function ChatHeader({ bot, accounts: _accounts }: ChatHeaderProps) {
   const allAccounts = useBotStore((s) => s.accounts)
   const displayName = botDisplayName(bot)
+  const apiOrigin = useBotSessionOrigin(bot)
   const projectName = bot.platformId === 'hark' ? (bot.activeSessionTitle?.trim() ?? '') : ''
   const showProjectLine = Boolean(projectName && !displayName.startsWith(`[${projectName}]`))
   const infoOpen = useBotStore((s) => s.infoPanelOpen)
@@ -148,6 +151,7 @@ export function ChatHeader({ bot, accounts: _accounts }: ChatHeaderProps) {
   return (
     <PaneHeader className="gap-3 pr-3">
       <div className="flex min-w-0 flex-1 items-center gap-2">
+        <ApiOriginBadge origin={apiOrigin} variant="pill" />
         {harkCompleted && (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-online/10 px-2 py-0.5 text-[10.5px] font-medium text-status-online-ink">
             <CheckCircle2 className="size-3" aria-hidden />已完成

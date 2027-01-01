@@ -17,6 +17,7 @@ import {
   subscribeMobileSyncEvents
 } from '../mobileSync/mobileSyncIpc'
 import { getApiKeyStore } from '../apiKeys/apiKeyIpc'
+import { getSessionOriginStore } from './sessionOriginIpc'
 import { accountSyncHealth } from '../accountLog/accountLogIpc'
 import type { ApiKeyIdentity } from '@shared/apiKeys'
 
@@ -58,7 +59,8 @@ export function createRestApiHost(options: RestApiHostOptions): RestApiHost {
     },
     webhooks: webhookService,
     chatLog: getChatLogStore(),
-    loaiAliases: new LoaiAliasStore(app.getPath('userData'))
+    loaiAliases: new LoaiAliasStore(app.getPath('userData')),
+    sessionOrigins: getSessionOriginStore()
   })
   // Hark's own live events reach the renderer through webContents.send; relay them to REST SSE.
   const unsubSend = onHostWindowSend((channel, args) => {

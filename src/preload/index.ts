@@ -31,6 +31,7 @@ import {
   type ApiKeyCreateResult,
   type ApiKeyView
 } from '@shared/apiKeys'
+import { SESSION_ORIGIN_CHANNELS, type SessionOrigin } from '@shared/sessionOrigin'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
 import { ACCOUNT_EXPORT_CHANNELS } from '@shared/accountExport'
 import {
@@ -263,6 +264,16 @@ const bridge: BotHubBridge = {
     revoke: (id: string) => ipcRenderer.invoke(API_KEY_CHANNELS.revoke, id) as Promise<ApiKeyView>,
     audit: (id: string, limit?: number) =>
       ipcRenderer.invoke(API_KEY_CHANNELS.audit, id, limit) as Promise<ApiKeyAuditEntry[]>
+  },
+  sessionOrigins: {
+    list: () => ipcRenderer.invoke(SESSION_ORIGIN_CHANNELS.list) as Promise<SessionOrigin[]>,
+    markUi: (accountId: string, sessionId: string) =>
+      ipcRenderer.invoke(SESSION_ORIGIN_CHANNELS.markUi, accountId, sessionId) as Promise<void>,
+    onChanged: (listener: (origins: SessionOrigin[]) => void) => {
+      const handler = (_event: unknown, payload: SessionOrigin[]) => listener(payload)
+      ipcRenderer.on(SESSION_ORIGIN_CHANNELS.changed, handler)
+      return () => ipcRenderer.removeListener(SESSION_ORIGIN_CHANNELS.changed, handler)
+    }
   },
   workspace: {
     manage: (scope, request) => ipcRenderer.invoke(WORKSPACE_CHANNEL, scope, request),

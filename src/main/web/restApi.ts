@@ -22,6 +22,8 @@ import { RunTracker, classifyRunFailure, quotaFromHarkSummary, type RunFailedRea
 import { handleAccountOpsRoute } from './restApiAccountOps'
 import { LoaiAliasStore, isLoaiAlias } from './loaiAliasStore'
 import type { ChatLogRecord, ChatLogStore } from '../chatLog/chatLogStore'
+import type { SessionOriginStore } from './sessionOriginStore'
+import type { SessionOriginVia } from '@shared/sessionOrigin'
 import * as sharedIpc from '@shared/ipc'
 
 /** Platform session channels, found by shape so this file need not name them. */
@@ -130,6 +132,8 @@ export interface RestApiOptions {
   chatLog?: ChatLogStore
   /** Loai `loai_new_*` 别名 → 真实会话的映射, 落盘后重启可恢复 (HX-AIOA#2403); 不给时只在内存。 */
   loaiAliases?: LoaiAliasStore
+  /** 记下经 REST 建出 / 驱动过的会话, 界面据此标出「由 Agent 经 API 驱动」; 不给时不记。 */
+  sessionOrigins?: SessionOriginStore
 }
 
 /** Most SSE events kept for Last-Event-ID replay. */
@@ -560,6 +564,9 @@ export class RestApi {
   private readonly corsOrigins: string[]
   private readonly webhooks?: WebhookService
   private readonly chatLog?: ChatLogStore
+  private readonly sessionOrigins?: SessionOriginStore
+  /** 见过的密钥 id → 名称, 记会话来源时带上 */
+  private readonly keyNames = new Map<string, string>()
   private backfillRunning = false
   // SSE client -> owning key, when it connected and which accounts it covers ('*' = all; today's stream is unfiltered)
   private readonly sseClients = new Map<ServerResponse, SseClient>()
@@ -627,6 +634,7 @@ export class RestApi {
     this.followErrorMaxMs = options.followErrorMaxMs ?? FOLLOW_ERROR_MAX_MS
     this.webhooks = options.webhooks
     this.chatLog = options.chatLog
+    this.sessionOrigins = options.sessionOrigins
     this.loaiAliases = options.loaiAliases ?? new LoaiAliasStore()
     this.webhooks?.setLiveCheck?.((accountId) => this.hasLiveSubscriber(accountId))
     this.corsOrigins = (process.env['BOTARK_API_CORS_ORIGIN']?.trim() || '')
@@ -1132,12 +1140,26 @@ export class RestApi {
     const account = this.findAccount(this.snapshot(), accountId)
     const platform = accountPlatform(account)
     if (platform === 'meta-muse') {
-      return this.sendLoaiMessage(accountId, botId, projectId, text, keyId, notify, media)
+      const result = await this.sendLoaiMessage(accountId, botId, projectId, text, keyId, notify, media)
+      this.noteOrigin(accountId, stringValue(result['sessionId']), 'message', keyId)
+      return result
     }
     if (platform !== 'hark') {
       throw new ApiError(501, 'platform_not_supported', '当前 REST API 发送接口支持 Hark 与 Loai；其他平台请使用 Web 客户端')
     }
-    return this.sendHarkMessage(accountId, botId, projectId, text, timezone, keyId, notify, media)
+    const result = await this.sendHarkMessage(accountId, botId, projectId, text, timezone, keyId, notify, media)
+    this.noteOrigin(accountId, stringValue(result['projectId']), 'message', keyId)
+    return result
+  }
+
+  /** 这条会话经 REST 建出或发过消息: 记下来源, 界面据此加「API 驱动」标记 */
+  private noteOrigin(accountId: string, sessionId: string, via: SessionOriginVia, keyId?: string): void {
+    if (!this.sessionOrigins || !accountId || !sessionId || !keyId) return
+    try {
+      this.sessionOrigins.recordApi({ accountId, sessionId, via, keyId, keyName: this.keyNames.get(keyId) })
+    } catch (error) {
+      console.error('[rest] session origin record failed', error instanceof Error ? error.message : error)
+    }
   }
 
   private loaiBegin(accountId: string, ids: Array<string | null | undefined>): string[] {
@@ -1245,6 +1267,8 @@ export class RestApi {
           stringValue(result?.['text']) || stringValue(result?.['reply']) || stringValue(result?.['display_text'])
         replySessionId = stringValue(result?.['session_id']) || sessionId || ''
         if (isLoaiAlias(projectId) && replySessionId) this.loaiAliases.map(accountId, projectId, replySessionId)
+        // 新会话由这第一条消息建出: 真实会话 id 到这里才知道, 补记来源 (占位别名来自 POST /projects 即算建项目)
+        if (replySessionId) this.noteOrigin(accountId, replySessionId, isLoaiAlias(projectId) ? 'project' : 'message', keyId)
         if (!replyText) throw new Error('Loai 已收到消息，但等待超时仍没有回复')
         this.runStarted(messageId)
         // chat.stream 只在回复收齐后返回: 这一回合到此结束, 先撤 working 再投 final, 下游收到 final 后查到的就是 idle
@@ -1698,6 +1722,8 @@ export class RestApi {
       return true
     }
     let identity = this.authenticate(req)
+    // SSE ticket 换出的身份名是 'events ticket', 不当密钥名记
+    if (identity?.name) this.keyNames.set(identity.id, identity.name)
     if (!identity && method === 'GET' && url.pathname === '/api/v1/events') {
       identity = this.ticketIdentity(url.searchParams.get('ticket'))
     }
@@ -2165,6 +2191,7 @@ export class RestApi {
         }
         const title = stringValue(body['title'])
         const data = (await this.harkRpc({ accountId: parts[3], op: 'createProject', ...(title ? { title } : {}) })) as Record<string, unknown>
+        this.noteOrigin(parts[3]!, stringValue(data['conversationId']), 'project', identity.id)
         sendJson(res, 200, {
           ok: true,
           accountId: parts[3],

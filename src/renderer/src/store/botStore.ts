@@ -15,6 +15,7 @@ import type { HarkActiveWork } from '@shared/harkActivity'
 import { harkToolView } from '@shared/harkSubagents'
 import { clearNoReplyFlag, createSafeStorage, sanitizePersisted, SEND_HARD_TIMEOUT_MS, SendTimeoutError, toPersistedMessages, withTimeout, deliveryAfterError, createInFlightSet, hasLostAttachments, ATTACHMENTS_LOST_TEXT } from './delivery'
 import { mergeOlderMessages, messageHistoryFromEdge, type MessageHistoryState } from '@/lib/messageHistory'
+import { markSessionUiSent } from '@/lib/sessionOrigins'
 import type { HarkPageSyncState } from '@/lib/harkPageKeepAlive'
 
 let warnedStorage = false
@@ -194,6 +195,8 @@ export interface BotHubState {
   dismissedGrokAgents: Record<string, string[]>
   /** Hark: open the last active conversation on launch instead of the project list. */
   harkResumeLastConversation: boolean
+  /** 「等待中」(已完成 · 待我处理) 分组是否展开; 默认折叠, 侧栏与项目页共用 */
+  waitingGroupExpanded: boolean
 
   // Navigation & layout
   selectBot: (botId: string) => void
@@ -305,6 +308,7 @@ export interface BotHubState {
   markHarkProjectCompleted: (botId: string, projectId: string, at?: number) => void
   /** Hark: restore the last active conversation on launch (default true). */
   setHarkResumeLastConversation: (enabled: boolean) => void
+  setWaitingGroupExpanded: (expanded: boolean) => void
 
   // Bot details
   updateNotes: (botId: string, notes: string) => void
@@ -761,6 +765,7 @@ export const useBotStore = create<BotHubState>()(
     drafts: {},
     dismissedGrokAgents: {},
     harkResumeLastConversation: true,
+    waitingGroupExpanded: false,
 
     setActiveDocument: (doc) => set({ activeDocument: doc }),
 
@@ -1223,6 +1228,8 @@ export const useBotStore = create<BotHubState>()(
           messages: { ...state.messages, [botId]: [...(state.messages[botId] ?? []), message] }
         }
       })
+      // 这条会话若由 Agent 经 API 驱动, 记下用户也在界面里发过 (标记显示两者都有)
+      markSessionUiSent(bot.activeAccountId, bot.activeSessionId)
       await deliver(botId, message.id)
     },
 
@@ -2109,6 +2116,8 @@ export const useBotStore = create<BotHubState>()(
       set({ harkResumeLastConversation: enabled })
       androidBridge()?.command('setHarkResumeLast', JSON.stringify({ enabled }))
     },
+
+    setWaitingGroupExpanded: (expanded) => set({ waitingGroupExpanded: expanded }),
 
     refreshHarkProjects: async (botId) => {
       const bot = get().bots.find((b) => b.id === botId)
@@ -3076,6 +3085,7 @@ export const useBotStore = create<BotHubState>()(
       drafts: state.drafts,
       dismissedGrokAgents: state.dismissedGrokAgents,
       harkResumeLastConversation: state.harkResumeLastConversation,
+      waitingGroupExpanded: state.waitingGroupExpanded,
       infoPanelOpen: state.infoPanelOpen,
       sidebarCollapsed: state.sidebarCollapsed,
       sidebarWidth: state.sidebarWidth,

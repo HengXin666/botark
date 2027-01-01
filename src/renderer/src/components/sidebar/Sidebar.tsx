@@ -1,10 +1,13 @@
-import { useState, type KeyboardEvent } from 'react'
+import { type KeyboardEvent } from 'react'
 import { BarChart3, ChevronDown, Inbox, MessagesSquare, PanelLeft, Plus, QrCode, Search, Settings, Sparkles } from 'lucide-react'
 import { hasSeenOnboarding } from '@/components/onboarding/OnboardingGuide'
 import { GrokBotMark } from '@/components/ui/GrokBotMark'
 import { BotAvatar } from '@/components/ui/Avatar'
 import { IconButton } from '@/components/ui/IconButton'
 import { formatPendingAge, markProjectOpened, shouldShowPendingStrip, usePendingProjects, type PendingProjectItem } from '@/lib/pendingProjects'
+import { harkWaitingGroupLabel } from '@shared/harkProjects'
+import { sessionOriginFor, useSessionOrigins } from '@/lib/sessionOrigins'
+import { ApiOriginBadge } from '@/components/ui/ApiOriginBadge'
 import { t } from '@/lib/i18n'
 import { runtimePlatform } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -39,7 +42,10 @@ async function openPendingProject(item: PendingProjectItem): Promise<void> {
 function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
   const items = usePendingProjects()
   const bots = useBotStore((s) => s.bots)
-  const [expanded, setExpanded] = useState(false)
+  const origins = useSessionOrigins()
+  // 「等待中」默认折叠, 展开与否记在工作区设置里 (与项目页共用)
+  const expanded = useBotStore((s) => s.waitingGroupExpanded)
+  const setExpanded = useBotStore((s) => s.setWaitingGroupExpanded)
   const toggleSidebarCollapsed = useBotStore((s) => s.toggleSidebarCollapsed)
   if (!shouldShowPendingStrip(items)) return null
   if (compact) {
@@ -47,9 +53,9 @@ function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
       <button
         type="button"
         onClick={toggleSidebarCollapsed}
-        aria-label={'已完成 · 待我处理 ' + items.length}
-        title={'已完成 · 待我处理 ' + items.length}
-        className="press relative grid size-9 place-items-center rounded-xl bg-status-attention/10 text-status-attention-ink hover:bg-status-attention/15"
+        aria-label={harkWaitingGroupLabel(items.length) + ' · 已完成待我处理'}
+        title={harkWaitingGroupLabel(items.length) + ' · 已完成待我处理'}
+        className="press relative mt-1 grid size-9 shrink-0 place-items-center rounded-xl text-ink-secondary opacity-80 hover:bg-hover hover:opacity-100"
       >
         {(() => {
           const bot = bots.find((candidate) => candidate.id === items[0]?.botId)
@@ -67,27 +73,29 @@ function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
             <Inbox className="size-4" aria-hidden />
           )
         })()}
-        <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-status-attention px-1 text-[10px] font-semibold text-white tabular-nums">
+        <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-surface px-1 text-[10px] font-semibold text-ink-secondary tabular-nums ring-1 ring-line">
           {items.length > 9 ? '9+' : items.length}
         </span>
       </button>
     )
   }
   return (
-    <div className="shrink-0 pb-1">
+    <div className="shrink-0 border-t border-ink/[0.06] pt-1" data-testid="waiting-group">
       <button
         type="button"
         aria-expanded={expanded}
-        onClick={() => setExpanded((value) => !value)}
-        className="press flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[12px] text-status-attention-ink hover:bg-hover"
+        onClick={() => setExpanded(!expanded)}
+        title="已完成 · 待我处理：已经做完、等你回来看的项目。展开状态会被记住。"
+        className="press flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[12px] text-ink-secondary hover:bg-hover"
       >
         <Inbox className="size-3.5 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-left font-medium">已完成 · 待我处理 {items.length}</span>
+        <span className="shrink-0 text-left font-medium">{harkWaitingGroupLabel(items.length)}</span>
+        <span className="min-w-0 flex-1 truncate text-left text-[11px] text-ink-muted">已完成 · 待我处理</span>
         <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', expanded && 'rotate-180')} aria-hidden />
       </button>
       {expanded && (
-        <div className="mt-0.5 flex flex-col gap-0.5">
-          {items.slice(0, 3).map((item) => {
+        <div className="mt-0.5 flex max-h-[40vh] flex-col gap-0.5 overflow-y-auto">
+          {items.map((item) => {
             const bot = bots.find((candidate) => candidate.id === item.botId)
             return (
               <button
@@ -111,6 +119,7 @@ function PendingProjectsStrip({ compact = false }: { compact?: boolean }) {
                 <span className="min-w-0 flex-1">
                   <span className="flex w-full min-w-0 items-center gap-1.5">
                     <span className="truncate text-[12px] font-medium text-ink">{item.title}</span>
+                    <ApiOriginBadge origin={sessionOriginFor(origins, bot?.activeAccountId, item.projectId)} className="[&_svg]:size-3" />
                     <span className="ml-auto shrink-0 text-[10.5px] tabular-nums text-ink-muted">{formatPendingAge(item.activityAt)}</span>
                   </span>
                   <span className="w-full truncate text-[11px] text-ink-muted">{item.botName}</span>
@@ -168,10 +177,10 @@ export function Sidebar({ onAddBot }: SidebarProps) {
       <div className="flex min-h-0 flex-1 flex-col items-center" onKeyDown={typeToSearch}>
         <div className="drag-region h-[42px] w-full shrink-0" />
         <div className="flex min-h-0 w-full flex-1 flex-col items-center px-1.5 pt-1 pb-2">
-          <PendingProjectsStrip compact />
           <PinnedRoomsList compact />
           <BotList />
           <RoomList compact />
+          <PendingProjectsStrip compact />
         </div>
         <div className="no-drag flex shrink-0 flex-col items-center gap-1.5 pb-3 pt-1">
           <IconButton
@@ -255,10 +264,10 @@ export function Sidebar({ onAddBot }: SidebarProps) {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col px-2 pt-0.5 pb-2">
-        <PendingProjectsStrip />
         <PinnedRoomsList />
         <BotList />
         <RoomList />
+        <PendingProjectsStrip />
       </div>
 
       <footer className="no-drag flex shrink-0 items-center justify-between gap-1.5 border-t border-ink/[0.06] px-2.5 py-2">

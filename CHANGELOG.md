@@ -8,6 +8,21 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.34] - 2027-01-02
+
+### Added
+- **Agent 经 API 驱动的会话有了标记**：经 REST API（Web 网关或桌面本地 API，含 hxoad 云端插件）建出的项目（`POST /api/v1/accounts/{id}/projects`）和发过消息的会话（`POST /bots/{id}/messages`、`POST /accounts/{id}/projects/{pid}/messages`），主进程记到数据目录 `session-origins.json`（账号 + 会话 id、建项目 / 发消息、密钥 id 与名称、首次 / 最近 API 时间），重启保留，90 天未触达或超过 2000 条按最久未动淘汰；Loai 的 `loai_new_*` 占位别名不记，首条回复建出真实会话后补记。
+  - Bot 列表行（展开 / 置顶 / 折叠栏）、聊天头和 Hark 项目页的项目行显示插头图标与「API」标记（强调色 `accent-600`），悬停提示「由 Agent 经 API 驱动（本机令牌 / 密钥名）」。
+  - 用户之后在界面里也给该会话发了消息：标记保留，并排显示小人像，提示追加「你也在界面里发过消息」。
+  - 新 IPC：`bothub:session-origins:list` / `mark-ui`，变更通过 `bothub:session-origins:changed` 广播（桌面预加载与 Web 桥都接上）。
+
+### Changed
+- **「已完成 · 待我处理」收进底部「等待中 (N)」分组，默认折叠**：侧栏顶部的提醒条挪到侧栏底部（折叠栏同样挪到底部），Hark 项目页顶部的「已完成 · 待处理」区挪到项目列表之后；两处共用一个展开开关，随工作区设置持久化（`waitingGroupExpanded`，默认折叠）。项目页搜索同时过滤「等待中」分组；全部项目都在「等待中」时主列表提示去下方查看。
+- Bot 行上的「待我处理」计数徽标改为中性配色（不再用醒目的提醒色）。
+
+### Validation
+- 新增 `sessionOriginStore.test.ts`、`restApiSessionOrigin.test.ts`、`sessionOrigins.test.ts`、`harkProjectListGroups.test.ts`；`npm run typecheck` 通过；全量 `vitest` 通过。
+
 ## [1.13.33] - 2027-01-02
 
 ### Added
