@@ -23,7 +23,6 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 ### Validation
 - 新增 `desktopApi.test.ts`、`desktopApiMain.test.ts`：只绑定 127.0.0.1、外部网卡不可达、Host 校验、端口冲突、令牌文件 `0600` 创建与复用、`BOTARK_DESKTOP_API=0` 不启动、health 的 `mode`/`node`、本地令牌与 `bk_` 密钥鉴权、`GET /workspace`、经桌面窗口 IPC 发送消息、Hark 事件转发到 SSE；`npm run typecheck` 与全量 `vitest` 通过。
 
-<<<<<<< HEAD
 ## [1.13.32] - 2027-01-01
 
 ### Fixed
@@ -63,19 +62,6 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ### Validation
 - `restApiFollow.test.ts` 新增: 过渡文本 + `working` 持续不落定、状态表瞬时缺 key 不落定、持续轮询出错投 `interrupted`、单次出错恢复后继续跟随、游标持续丢失投 `interrupted`; 新增 `wsHeartbeat.test.ts`、`wsLiveness.test.ts`, `harkActivityMonitor.test.ts` 覆盖重连节奏; 全量 `vitest` 135 文件 930 项、`npm run typecheck` 通过。
-=======
-## [1.13.29] - 2027-01-01
-
-### Fixed
-- **本地分组树丢失后账号被全部塞进「同步」组、VPS 无法自动恢复**：本地 `Local Storage` 丢失/重置后，`accountOps` 回放把数百个账号统一用 `group: { kind: 'new', name: '同步' }` 重建到「同步」暂存组，且未等 zustand persist hydration 完成就开始回放，随后 `remoteMetaSync` 还可能把残破分组树推上 VPS。修复：
-  1. 回放/对账统一等待 store hydration 完成后再执行（未就绪先缓冲）；
-  2. 新增 `groupRecovery`：检测到本地处于残破暂存状态（只剩默认组或大量账号堆在「同步」组）时，自动从 VPS `mirrorPull` 拉取完整分组树与各 handle 的分组归属，重建分组树并把账号按原分组归位（保留本地 AIOA 组，不误伤用户名为 `muse` 的正常分组）；
-  3. 单个 add op 找不到远端归属时回落到本地非暂存分组，不再默认建「同步」组；
-  4. VPS 分组双向同步覆盖全部平台（此前只同步 `hark`），并在 `autoSyncToVps` 推送前拦截残破暂存状态，避免污染 VPS。
-
-### Validation
-- 新增 `groupRecovery.test.ts`、`accountOpsApplier.test.ts`；全量 `vitest` 135 文件 923 项、`npm run typecheck` 通过。
->>>>>>> 8fb1a12 (fix(workspace): 分组树丢失后从 VPS 恢复归属，禁止回放塞入同步组 v1.13.29)
 
 ## [1.13.28] - 2026-12-29
 
