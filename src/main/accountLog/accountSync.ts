@@ -131,6 +131,11 @@ export class AccountReplica {
     }
   }
 
+  /** Node id of the primary this replica last synced with ('' before the first page). */
+  primaryNodeId(): string {
+    return this.file.primaryNodeId
+  }
+
   private notify(): void {
     this.hooks.changed(this.status())
   }

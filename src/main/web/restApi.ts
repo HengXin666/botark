@@ -83,6 +83,10 @@ export function slimSnapshot(snapshot: MobileWorkspaceSnapshot): MobileWorkspace
 
 export interface RestApiOptions {
   version: string
+  /** Which runtime hosts this API; reported by GET /api/v1/health. Default 'web'. */
+  mode?: 'web' | 'desktop'
+  /** Cheap node/sync facts (account log head, primary node, groupsRev) shown on an authenticated health check. */
+  describeNode?: () => Record<string, unknown>
   getSnapshot: () => MobileWorkspaceSnapshot | null
   invokeIpc: (channel: string, args: unknown[]) => Promise<unknown>
   apiToken?: string
@@ -538,6 +542,8 @@ export class RestApi {
   /** 本进程发过、在途都已结束且回复收齐的 Loai 会话 (`账号:会话 id`); 不在这里也不在途的会话不报状态, 不伪造 idle */
   private readonly loaiSettled = new Set<string>()
   private readonly version: string
+  private readonly mode: 'web' | 'desktop'
+  private readonly describeNode?: RestApiOptions['describeNode']
   private readonly getSnapshot: () => MobileWorkspaceSnapshot | null
   private readonly invokeIpc: (channel: string, args: unknown[]) => Promise<unknown>
   private readonly tokenHash: Buffer | null
@@ -605,6 +611,8 @@ export class RestApi {
 
   constructor(options: RestApiOptions) {
     this.version = options.version
+    this.mode = options.mode ?? 'web'
+    this.describeNode = options.describeNode
     this.getSnapshot = options.getSnapshot
     this.invokeIpc = options.invokeIpc
     this.authenticateKey = options.authenticateKey
@@ -1665,12 +1673,23 @@ export class RestApi {
       return true
     }
     if (url.pathname === '/api/v1/health') {
+      // Node/sync facts only for an authenticated caller: health itself stays public.
+      let node: Record<string, unknown> | undefined
+      if (this.describeNode && this.enabled && this.authenticate(req)) {
+        try {
+          node = this.describeNode()
+        } catch {
+          node = undefined
+        }
+      }
       sendJson(res, 200, {
         ok: true,
         app: 'botark',
         api: 'v1',
+        mode: this.mode,
         version: this.version,
-        auth: this.enabled ? 'bearer' : 'disabled'
+        auth: this.enabled ? 'bearer' : 'disabled',
+        ...(node ? { node } : {})
       })
       return true
     }

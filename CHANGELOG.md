@@ -8,6 +8,21 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.33] - 2027-01-02
+
+### Added
+- **桌面版本地 REST API**：桌面模式（AppImage，非 `--web`）现在也在 `127.0.0.1:29179` 提供与 Web 网关同一套 `/api/v1/*` REST API（含 `GET /api/v1/events` SSE 事件流），供本机工具（如 hxoad 的 cloud-agent 插件）直接驱动正在运行的桌面 BotArk。只监听回环地址，不提供 Web UI、密码登录和 WebSocket 桥；`Host` 头不是 `127.0.0.1`/`localhost` 的请求一律 421。
+  - 认证：首次启动在数据目录生成 `local-api-token`（权限 `0600`，重启保留，删除后重启即轮换），可作 Bearer 使用；同时接受桌面自己 `api-keys.json` 中的 `bk_` 托管密钥和 `BOTARK_API_TOKEN` / `BOTARK_API_TOKEN_FILE`。
+  - `BOTARK_DESKTOP_API_PORT` 改端口，`BOTARK_DESKTOP_API=0` 关闭；端口被占用只记日志，不影响桌面启动。
+  - 请求复用桌面主窗口的 IPC 处理器（与 Web 网关同一套 `captureIpcHandlers` / 发送转发），桌面界面原有 IPC 不受影响；主进程发给桌面窗口的 Hark 事件同时转发到 REST SSE。桌面模式不接受 `POST /api/v1/workspace/metadata`（分组与 Bot 名由桌面界面维护）。
+- `GET /api/v1/health` 新增 `mode`（`web` / `desktop`）；带有效 Bearer 时额外返回 `node`（账号同步角色、本节点 id、`primaryNodeId`、`accountHead`、推拉序号、`groupsRev`、快照时间），方便排查节点间不同步。
+
+### Changed
+- IPC 透传（`captureIpcHandlers`、宿主窗口 `webContents.send` 转发）抽到 `src/main/web/ipcCapture.ts`，RestApi 的组装抽到 `restApiHost.ts`，Web 网关与桌面共用，不再各写一份；宿主窗口重建后会重新接管。
+
+### Validation
+- 新增 `desktopApi.test.ts`、`desktopApiMain.test.ts`：只绑定 127.0.0.1、外部网卡不可达、Host 校验、端口冲突、令牌文件 `0600` 创建与复用、`BOTARK_DESKTOP_API=0` 不启动、health 的 `mode`/`node`、本地令牌与 `bk_` 密钥鉴权、`GET /workspace`、经桌面窗口 IPC 发送消息、Hark 事件转发到 SSE；`npm run typecheck` 与全量 `vitest` 通过。
+
 <<<<<<< HEAD
 ## [1.13.32] - 2027-01-01
 
