@@ -114,6 +114,8 @@ export interface RestApiOptions {
   isKeyActive?: (keyId: string) => boolean
   /** Per-account cap for the GET /quota fan-out (HX-AIOA#1810); default QUOTA_LIST_ACCOUNT_MS. */
   quotaListAccountMs?: number
+  /** Clock for the per-account quota cache; default Date.now (tests inject one). */
+  quotaNow?: () => number
   /** Apply a metadata-only workspace patch and report per-field counters. */
   applyWorkspaceMetadata?: (payload: unknown) => Promise<Record<string, unknown>>
   /** Grace window before a quiet, non-working Hark turn is settled as final (botark#110); default FOLLOW_IDLE_GRACE_MS. */
@@ -141,6 +143,14 @@ export interface RestApiOptions {
 // list to ~29.9 s, past HX-AIOA's 30 s fetch cap, so the list never landed (HX-AIOA#1810). Each account gets this
 // long; slower ones come back as quota_timeout and the rest of the list is returned on time.
 export const QUOTA_LIST_ACCOUNT_MS = 5_000
+// Each live quota read costs the platform ~1 s per account and HX-AIOA polls it constantly, so the last good read of
+// every account is kept: inside QUOTA_FRESH_MS it is served as is, after that it is served at once marked stale while
+// one background read (single-flight per account) refreshes it. A failed read never replaces a good one.
+export const QUOTA_FRESH_MS = 60_000
+/** Most accounts kept in the quota cache; the oldest write is dropped past this. */
+export const QUOTA_CACHE_MAX = 2048
+
+type QuotaEntry = { data: unknown; platform: string; at: number }
 
 function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -554,6 +564,11 @@ export class RestApi {
   private readonly authenticateKey?: (token: string) => ApiKeyIdentity | null
   private readonly onRequest?: RestApiOptions['onRequest']
   private readonly quotaListAccountMs: number
+  private readonly quotaNow: () => number
+  /** Last good quota read per account (insertion order = write order, for eviction). */
+  private readonly quotaCache = new Map<string, QuotaEntry>()
+  /** In-flight quota read per account, shared by every caller (single-flight). */
+  private readonly quotaInflight = new Map<string, Promise<QuotaEntry>>()
   private readonly followIdleGraceMs: number
   private readonly followRetryMs: number
   private readonly followErrorMaxMs: number
@@ -629,6 +644,7 @@ export class RestApi {
     this.applyWorkspaceMetadata = options.applyWorkspaceMetadata
     this.applyAccountStatus = options.applyAccountStatus
     this.quotaListAccountMs = options.quotaListAccountMs ?? QUOTA_LIST_ACCOUNT_MS
+    this.quotaNow = options.quotaNow ?? Date.now
     this.followIdleGraceMs = options.followIdleGraceMs ?? FOLLOW_IDLE_GRACE_MS
     this.followRetryMs = options.followRetryMs ?? REPLY_POLL_RETRY_MS
     this.followErrorMaxMs = options.followErrorMaxMs ?? FOLLOW_ERROR_MAX_MS
@@ -1653,17 +1669,17 @@ export class RestApi {
     return { cursor, ended: 'cap' }
   }
 
-  private async quotaForAccount(accountId: string): Promise<Record<string, unknown>> {
+  private async readQuota(accountId: string): Promise<{ platform: string; data: unknown }> {
     const account = this.findAccount(this.snapshot(), accountId)
     const platform = accountPlatform(account)
     if (platform === 'hark') {
       const data = await this.harkRpc({ accountId, op: 'call', method: 'GET', path: '/billing/summary' })
-      return { accountId, platform, quota: data }
+      return { platform, data }
     }
     if (platform === 'meta-muse') {
       try {
         const data = await this.invokeIpc('bothub:muse:quota:refresh', [accountId])
-        return { accountId, platform, quota: data }
+        return { platform, data }
       } catch (error) {
         throw new ApiError(
           503,
@@ -1674,13 +1690,56 @@ export class RestApi {
     }
     if (platform === 'dot') {
       const data = await this.invokeIpc('bothub:dot:rpc', [{ accountId, op: 'rateLimits' }])
-      return { accountId, platform, quota: data }
+      return { platform, data }
     }
     if (platform === 'antigravity') {
       const data = await this.invokeIpc('bothub:antigravity:rpc', [{ accountId, action: 'models' }])
-      return { accountId, platform, quota: data }
+      return { platform, data }
     }
     throw new ApiError(501, 'quota_not_supported', '该平台没有可查询的额度接口')
+  }
+
+  /** One live read per account at a time; a success is written to the cache, a failure leaves the cache alone. */
+  private refreshQuota(accountId: string): Promise<QuotaEntry> {
+    const running = this.quotaInflight.get(accountId)
+    if (running) return running
+    const work = (async () => {
+      const { platform, data } = await this.readQuota(accountId)
+      const entry: QuotaEntry = { data, platform, at: this.quotaNow() }
+      this.quotaCache.delete(accountId)
+      this.quotaCache.set(accountId, entry)
+      while (this.quotaCache.size > QUOTA_CACHE_MAX) {
+        const oldest = this.quotaCache.keys().next().value
+        if (oldest === undefined) break
+        this.quotaCache.delete(oldest)
+      }
+      return entry
+    })().finally(() => {
+      if (this.quotaInflight.get(accountId) === work) this.quotaInflight.delete(accountId)
+    })
+    this.quotaInflight.set(accountId, work)
+    return work
+  }
+
+  private quotaView(accountId: string, entry: QuotaEntry, stale: boolean): Record<string, unknown> {
+    return { accountId, platform: entry.platform, quota: entry.data, cachedAt: entry.at, stale }
+  }
+
+  /** Cached quota if there is one (stale ones kick a background refresh), else null. Never waits. */
+  private cachedQuota(accountId: string): Record<string, unknown> | null {
+    const entry = this.quotaCache.get(accountId)
+    if (!entry) return null
+    if (this.quotaNow() - entry.at < QUOTA_FRESH_MS) return this.quotaView(accountId, entry, false)
+    this.refreshQuota(accountId).catch(() => undefined)
+    return this.quotaView(accountId, entry, true)
+  }
+
+  private async quotaForAccount(accountId: string, fresh = false): Promise<Record<string, unknown>> {
+    if (!fresh) {
+      const cached = this.cachedQuota(accountId)
+      if (cached) return cached
+    }
+    return this.quotaView(accountId, await this.refreshQuota(accountId), false)
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
@@ -2340,17 +2399,22 @@ export class RestApi {
       }
 
       if (parts[2] === 'accounts' && parts[3] && parts[4] === 'quota' && parts.length === 5 && method === 'GET') {
-        sendJson(res, 200, { ok: true, ...(await this.quotaForAccount(parts[3])) })
+        const fresh = url.searchParams.get('fresh') === '1'
+        sendJson(res, 200, { ok: true, ...(await this.quotaForAccount(parts[3], fresh)) })
         return true
       }
 
       if (parts[2] === 'quota' && parts.length === 3 && method === 'GET') {
         const snapshot = this.snapshot()
         const accounts = Object.values(snapshot.accounts).map((account) => account.id)
+        const fresh = url.searchParams.get('fresh') === '1'
         const quotas = await Promise.all(
           accounts.map(async (accountId) => {
             try {
-              return await withDeadline(this.quotaForAccount(accountId), this.quotaListAccountMs)
+              // a cached account answers at once; only a live read is held to the deadline
+              const cached = fresh ? null : this.cachedQuota(accountId)
+              if (cached) return cached
+              return await withDeadline(this.quotaForAccount(accountId, true), this.quotaListAccountMs)
             } catch (error) {
               return {
                 accountId,

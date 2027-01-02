@@ -8,6 +8,11 @@ All notable changes to **BotArk** (formerly BotHub) are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.35] - 2027-01-02
+
+### Changed
+- **REST 额度按账号缓存**：`GET /api/v1/accounts/{id}/quota` 与 `/quota` 60 秒内回缓存，过期立刻回上次读数（`stale: true`）并在后台刷新（同账号单飞），刷新失败不覆盖好读数；没缓存才现查；`?fresh=1` 强制现查；响应带 `cachedAt`。hxoa 云 Agent 插件与 HX-AIOA 网关查额度不再大批超时 (#125)。
+
 ## [1.13.34] - 2027-01-02
 
 ### Added
